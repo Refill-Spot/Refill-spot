@@ -63,11 +63,15 @@ function normalizeName(value: string): string {
 }
 
 function normalizePhone(value: string | null): string | null {
-  if (value === null || !value.trim()) return null;
+  if (!value?.trim()) {
+    return null;
+  }
   let phone = normalizeText(value).replace(/[\s().-]/g, "");
   if (phone.startsWith("+82") || phone.startsWith("0082")) {
     phone = phone.slice(phone.startsWith("+82") ? 3 : 4);
-    if (!phone.startsWith("0")) phone = `0${phone}`;
+    if (!phone.startsWith("0")) {
+      phone = `0${phone}`;
+    }
   }
   return /^\+?[0-9]{7,15}$/.test(phone) ? phone : null;
 }
@@ -125,8 +129,9 @@ function addressesConflict(
   left: AddressIdentity,
   right: AddressIdentity,
 ): boolean {
-  if (left.province && right.province && left.province !== right.province)
+  if (left.province && right.province && left.province !== right.province) {
     return true;
+  }
   for (const field of [
     "municipalities",
     "districts",
@@ -137,12 +142,15 @@ function addressesConflict(
       left[field].length &&
       right[field].length &&
       !overlaps(left[field], right[field])
-    )
+    ) {
       return true;
+    }
   }
   for (const [locality, number] of left.numbers) {
     const otherNumber = right.numbers.get(locality);
-    if (otherNumber !== undefined && number !== otherNumber) return true;
+    if (otherNumber !== undefined && number !== otherNumber) {
+      return true;
+    }
   }
   return false;
 }
@@ -171,22 +179,36 @@ function explicitBranch(name: string): string | null {
 function namesPlausiblyMatch(left: string, right: string): boolean {
   const leftName = normalizeName(left);
   const rightName = normalizeName(right);
-  if (!leftName || !rightName) return false;
-  if (leftName === rightName) return true;
+  if (!leftName || !rightName) {
+    return false;
+  }
+  if (leftName === rightName) {
+    return true;
+  }
 
   // A separately stated branch must survive any brand expansion unchanged.
   const leftBranch = explicitBranch(left);
   const rightBranch = explicitBranch(right);
-  if (leftBranch && rightBranch && leftBranch !== rightBranch) return false;
-  if (leftBranch && !rightName.endsWith(leftBranch)) return false;
-  if (rightBranch && !leftName.endsWith(rightBranch)) return false;
+  if (leftBranch && rightBranch && leftBranch !== rightBranch) {
+    return false;
+  }
+  if (leftBranch && !rightName.endsWith(leftBranch)) {
+    return false;
+  }
+  if (rightBranch && !leftName.endsWith(rightBranch)) {
+    return false;
+  }
 
   const shorter = leftName.length <= rightName.length ? leftName : rightName;
   const longer = leftName.length <= rightName.length ? rightName : leftName;
-  if ([...shorter].length >= 5 && longer.endsWith(shorter)) return true;
+  if ([...shorter].length >= 5 && longer.endsWith(shorter)) {
+    return true;
+  }
 
   // Without a branch boundary, brand insertion and a changed branch are indistinguishable.
-  if (!leftBranch && !rightBranch) return false;
+  if (!leftBranch && !rightBranch) {
+    return false;
+  }
   // Only insertion into an otherwise intact name is accepted, not a fuzzy score.
   const shortCharacters = [...shorter];
   const longCharacters = [...longer];
@@ -194,15 +216,17 @@ function namesPlausiblyMatch(left: string, right: string): boolean {
   while (
     prefix < shortCharacters.length &&
     shortCharacters[prefix] === longCharacters[prefix]
-  )
+  ) {
     prefix++;
+  }
   let suffix = 0;
   while (
     suffix < shortCharacters.length - prefix &&
     shortCharacters[shortCharacters.length - suffix - 1] ===
       longCharacters[longCharacters.length - suffix - 1]
-  )
+  ) {
     suffix++;
+  }
   return (
     prefix >= 3 &&
     suffix >= 3 &&
@@ -232,8 +256,9 @@ function within100Meters(
   if (
     !validCoordinates(lat, lng) ||
     !validCoordinates(candidate.lat, candidate.lng)
-  )
+  ) {
     return false;
+  }
   // The shared display-distance helper rounds; identity matching needs a strict ceiling.
   const radians = Math.PI / 180;
   const latitudeDelta = (candidate.lat! - lat) * radians;
@@ -294,18 +319,22 @@ export function matchPlace(
     !normalizeName(store.name) ||
     !store.address.trim() ||
     hasInvalidPhone(store.phoneNumber)
-  )
+  ) {
     return { status: "unmatched", reason: "invalid-store-identity" };
+  }
 
   const unique = new Map<string, PlaceCandidate>();
   for (const candidate of candidates) {
-    if (!validPlaceId(candidate.id)) continue;
+    if (!validPlaceId(candidate.id)) {
+      continue;
+    }
     const previous = unique.get(candidate.id);
     if (previous && !consistent(previous, candidate)) {
       return { status: "ambiguous", reason: "conflicting-duplicate-place-id" };
     }
-    if (!previous || candidateKey(candidate) < candidateKey(previous))
+    if (!previous || candidateKey(candidate) < candidateKey(previous)) {
       unique.set(candidate.id, candidate);
+    }
   }
 
   const address = normalizeAddress(store.address);
@@ -316,16 +345,20 @@ export function matchPlace(
       !validPlaceUrl(candidate) ||
       !normalizeName(candidate.name) ||
       hasInvalidPhone(candidate.phoneNumber)
-    )
+    ) {
       continue;
+    }
     const candidatePhone = normalizePhone(candidate.phoneNumber);
-    if (phone && candidatePhone && phone !== candidatePhone) continue;
+    if (phone && candidatePhone && phone !== candidatePhone) {
+      continue;
+    }
     const candidateAddress = normalizeAddress(candidate.address);
     if (
       addressesConflict(address, candidateAddress) ||
       !districtsCorroborate(address, candidateAddress)
-    )
+    ) {
       continue;
+    }
 
     const localAddress =
       overlaps(address.streets, candidateAddress.streets) ||
@@ -344,11 +377,14 @@ export function matchPlace(
       matches.push({ candidate, reason: "exact-name-nearby-district" });
     }
   }
-  if (matches.length > 1)
+  if (matches.length > 1) {
     return {
       status: "ambiguous",
       reason: "multiple-high-confidence-place-ids",
     };
-  if (matches.length === 1) return { status: "matched", ...matches[0] };
+  }
+  if (matches.length === 1) {
+    return { status: "matched", ...matches[0] };
+  }
   return { status: "unmatched", reason: "no-high-confidence-match" };
 }

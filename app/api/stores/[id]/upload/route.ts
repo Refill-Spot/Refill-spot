@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isStorePublished } from "@/lib/store-publication";
 import {
   readImageUploadFormData,
   validateImageUpload,
@@ -19,6 +20,12 @@ export async function POST(
     return NextResponse.json(
       { error: "올바르지 않은 가게 ID입니다." },
       { status: 400 },
+    );
+  }
+  if (!isStorePublished(storeId)) {
+    return NextResponse.json(
+      { error: "가게를 찾을 수 없습니다." },
+      { status: 404 },
     );
   }
   try {

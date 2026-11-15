@@ -76,9 +76,13 @@ export async function fetchKakaoCandidates(
   fetchImpl: typeof fetch = fetch,
 ): Promise<PlaceCandidate[]> {
   const parsedStore = storeSchema.safeParse(store);
-  if (!parsedStore.success) throw new Error("INVALID_STORE_INPUT");
+  if (!parsedStore.success) {
+    throw new Error("INVALID_STORE_INPUT");
+  }
   const parsedKey = apiKeySchema.safeParse(apiKey);
-  if (!parsedKey.success) throw new Error("INVALID_KAKAO_API_KEY");
+  if (!parsedKey.success) {
+    throw new Error("INVALID_KAKAO_API_KEY");
+  }
 
   const url = new URL("https://dapi.kakao.com/v2/local/search/keyword.json");
   url.searchParams.set("query", searchQuery(parsedStore.data));
@@ -121,7 +125,9 @@ export async function fetchKakaoCandidates(
               : "KAKAO_REQUEST_FAILED",
           );
         }
-        if (!response.ok) throw new Error("KAKAO_HTTP_ERROR");
+        if (!response.ok) {
+          throw new Error("KAKAO_HTTP_ERROR");
+        }
         let body: unknown;
         try {
           body = await response.json();
@@ -129,13 +135,17 @@ export async function fetchKakaoCandidates(
           throw new Error("KAKAO_INVALID_RESPONSE");
         }
         const parsed = kakaoResponseSchema.safeParse(body);
-        if (!parsed.success) throw new Error("KAKAO_INVALID_RESPONSE");
+        if (!parsed.success) {
+          throw new Error("KAKAO_INVALID_RESPONSE");
+        }
         return parsed.data.documents.map((document) => {
           const address = combineAddresses(
             document.road_address_name,
             document.address_name,
           );
-          if (!address) throw new Error("KAKAO_INVALID_RESPONSE");
+          if (!address) {
+            throw new Error("KAKAO_INVALID_RESPONSE");
+          }
           return {
             id: document.id,
             name: document.place_name,
@@ -150,7 +160,9 @@ export async function fetchKakaoCandidates(
       timeout,
     ]);
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -203,7 +215,9 @@ const naverResultsSchema = z
 
 export function createNaverLookupCode(stores: StoreIdentity[]): string {
   const parsed = storesSchema.safeParse(stores);
-  if (!parsed.success) throw new Error("INVALID_STORE_INPUT");
+  if (!parsed.success) {
+    throw new Error("INVALID_STORE_INPUT");
+  }
   const requests = parsed.data.map((store) => ({
     storeId: store.id,
     query: searchQuery(store),
@@ -321,7 +335,9 @@ export function parseNaverLookupOutput(
     throw new Error("INVALID_NAVER_OUTPUT");
   }
   const output = stdout.slice(markerIndex + marker.length).trimStart();
-  if (!output.startsWith("[")) throw new Error("INVALID_NAVER_OUTPUT");
+  if (!output.startsWith("[")) {
+    throw new Error("INVALID_NAVER_OUTPUT");
+  }
   let depth = 0;
   let quoted = false;
   let escaped = false;
@@ -329,9 +345,13 @@ export function parseNaverLookupOutput(
   for (let index = 0; index < output.length; index++) {
     const character = output[index];
     if (quoted) {
-      if (escaped) escaped = false;
-      else if (character === "\\") escaped = true;
-      else if (character === '"') quoted = false;
+      if (escaped) {
+        escaped = false;
+      } else if (character === "\\") {
+        escaped = true;
+      } else if (character === '"') {
+        quoted = false;
+      }
     } else if (character === '"') {
       quoted = true;
     } else if (character === "[" || character === "{") {
@@ -344,7 +364,9 @@ export function parseNaverLookupOutput(
       }
     }
   }
-  if (end < 0) throw new Error("INVALID_NAVER_OUTPUT");
+  if (end < 0) {
+    throw new Error("INVALID_NAVER_OUTPUT");
+  }
   let value: unknown;
   try {
     value = JSON.parse(output.slice(0, end));
@@ -352,6 +374,8 @@ export function parseNaverLookupOutput(
     throw new Error("INVALID_NAVER_OUTPUT");
   }
   const parsed = naverResultsSchema.safeParse(value);
-  if (!parsed.success) throw new Error("INVALID_NAVER_OUTPUT");
+  if (!parsed.success) {
+    throw new Error("INVALID_NAVER_OUTPUT");
+  }
   return parsed.data;
 }

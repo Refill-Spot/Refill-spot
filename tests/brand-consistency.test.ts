@@ -49,7 +49,9 @@ test("the shared OG brand mark renders as a PNG without browser APIs", async () 
   runInNewContext(compiled.outputText, {
     exports,
     require(name: string) {
-      if (name === "react/jsx-runtime") return jsxRuntime;
+      if (name === "react/jsx-runtime") {
+        return jsxRuntime;
+      }
       throw Error(`Unexpected dependency ${name}`);
     },
   });

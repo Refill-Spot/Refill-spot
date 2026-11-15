@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as reviewImages from "../lib/review-images";
+import * as storePublication from "../lib/store-publication";
 
 const USER_ID = "12345678-1234-4234-9234-123456789abc";
 const OTHER_USER_ID = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
@@ -145,11 +146,15 @@ function loadRoute(options: Options = {}) {
     assert.equal(query.table, "reviews");
     if (query.operation !== "select") {
       options.beforeMutation?.(query);
-      if (options.throwMutation) throw new Error("private mutation details");
+      if (options.throwMutation) {
+        throw new Error("private mutation details");
+      }
       let data = options.mutationData;
       if (data === undefined) {
         data = { ...REVIEW, ...query.values } as Review;
-        if (options.profiles !== undefined) data.profiles = options.profiles;
+        if (options.profiles !== undefined) {
+          data.profiles = options.profiles;
+        }
       }
       return { data, error: options.mutationError ?? null };
     }
@@ -168,7 +173,9 @@ function loadRoute(options: Options = {}) {
     auth: {
       getUser: async () => {
         calls.auth += 1;
-        if (options.throwAuth) throw new Error("private auth details");
+        if (options.throwAuth) {
+          throw new Error("private auth details");
+        }
         return {
           data: {
             user: options.user === undefined ? { id: USER_ID } : options.user,
@@ -237,8 +244,9 @@ function loadRoute(options: Options = {}) {
           },
           info: async (path: string) => {
             calls.imageInfoPaths.push(path);
-            if (options.throwImageInfo)
+            if (options.throwImageInfo) {
               throw new Error("private image lookup details");
+            }
             return {
               data:
                 options.imageInfo === undefined
@@ -258,6 +266,7 @@ function loadRoute(options: Options = {}) {
   const dependencies: Record<string, unknown> = {
     "next/server": { NextRequest, NextResponse },
     "@/lib/review-images": reviewImages,
+    "@/lib/store-publication": storePublication,
     "@/lib/supabase/server": {
       createRouteHandlerSupabaseClient: (request: NextRequest) => {
         calls.clientRequests.push(request);

@@ -37,8 +37,9 @@ function assertMatched(
   reason: string,
 ): PlaceCandidate {
   assert.equal(result.status, "matched");
-  if (result.status !== "matched")
+  if (result.status !== "matched") {
     throw new Error("Expected a matched identity");
+  }
   assert.equal(result.reason, reason);
   return result.candidate;
 }
@@ -136,8 +137,9 @@ test("observed expanded 채선당 brand preserves ordered prefix and complete br
     "채선당 월남쌈&샤브샤브 신올림픽공원점",
     "채선당 월남쌈&샤브샤브 올림픽공원2호점",
     "채선당월남쌈샤브샤브잠실공원점",
-  ])
+  ]) {
     assertUnmatched(value, [{ ...place, name }]);
+  }
 });
 
 test("expanded names require disjoint three-character prefix and branch suffix", () => {
@@ -168,8 +170,9 @@ test("a shared chain phone never resolves different branches or unrelated names"
     "무한리필 신강남점",
     "무한리필 강남2호점",
     "다른식당 강남점",
-  ])
+  ]) {
     assertUnmatched(store(), [candidate({ name })]);
+  }
   assertUnmatched(store(), [candidate({ name: "무한리필" })]);
   assertUnmatched(store({ name: "무한리필" }), [
     candidate({ name: "무한리필 강남점" }),
@@ -189,8 +192,9 @@ test("district alone, a shared province or a bare street number cannot corrobora
     "강남구 10",
     "서울 강남구 삼성로 10",
     "부산 해운대구 테헤란로 10 역삼동",
-  ])
+  ]) {
     assertUnmatched(store(), [candidate({ address, lat: null, lng: null })]);
+  }
 });
 
 test("explicit province, city, district, neighborhood and same-street number disagreements veto", () => {
@@ -199,8 +203,9 @@ test("explicit province, city, district, neighborhood and same-street number dis
     "서울 서초구 테헤란로 10 역삼동",
     "서울 강남구 테헤란로 11 역삼동",
     "서울 강남구 테헤란로 10 삼성동",
-  ])
+  ]) {
     assertUnmatched(store(), [candidate({ address })]);
+  }
   assertUnmatched(store({ address: "경기 수원시 영통구 광교로 10" }), [
     candidate({ address: "경기 용인시 영통구 광교로 10" }),
   ]);
@@ -429,8 +434,9 @@ test("only exact canonical HTTPS place URLs are accepted", () => {
     "https://m.place.naver.com:443/place/123/home",
     "https://user@m.place.naver.com/place/123/home",
     "javascript:alert(1)",
-  ])
+  ]) {
     assertUnmatched(store(), [candidate({ url })]);
+  }
 });
 
 test("multiple qualifying IDs are ambiguous regardless of candidate ordering or route", () => {
@@ -527,7 +533,8 @@ test("audit reasons are stable identifiers and contain no input identity informa
   ];
   for (const result of results) {
     assert.match(result.reason, /^[a-z]+(?:-[a-z]+)*$/);
-    for (const pii of [value.name, value.address, value.phoneNumber!])
+    for (const pii of [value.name, value.address, value.phoneNumber!]) {
       assert.ok(!result.reason.includes(pii));
+    }
   }
 });

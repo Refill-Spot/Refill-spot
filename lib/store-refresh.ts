@@ -141,6 +141,36 @@ const districts = new Set([
   "중구",
   "중랑구",
 ]);
+// Full station tokens found in the reviewed legacy-name pattern. Arbitrary
+// Hangul ending in 역 could include a removed brand or branch qualifier.
+const legacyStationNames = new Set([
+  "굽은다리역",
+  "천호역",
+  "강동역",
+  "상봉역",
+  "신당역",
+  "시청역",
+  "구산역",
+  "불광역",
+  "용산역",
+  "서울역",
+  "대림역",
+  "신길역",
+  "목동역",
+  "왕십리역",
+  "강남역",
+  "사당역",
+  "교대역",
+  "쌍문역",
+  "노원역",
+  "개봉역",
+  "군자역",
+  "화곡역",
+  "미아역",
+  "수유역",
+  "선릉역",
+  "역삼역",
+]);
 const dayNames = ["월", "화", "수", "목", "금", "토", "일"];
 const maximumAge = 86_400_000;
 const numericTolerance = 1e-9;
@@ -156,26 +186,45 @@ export function normalizeStoreRefreshName(value: unknown): string {
 
 function normalizedPhone(value: unknown): string | null {
   let valueText = text(value);
-  if (!valueText || !/^[+\d\s().-]+$/.test(valueText)) return null;
+  if (!valueText || !/^[+\d\s().-]+$/.test(valueText)) {
+    return null;
+  }
   valueText = valueText.replace(/[\s().-]/g, "");
-  if (valueText.startsWith("+82")) valueText = `0${valueText.slice(3)}`;
+  if (valueText.startsWith("+82")) {
+    valueText = `0${valueText.slice(3)}`;
+  }
   return /^0\d{8,11}$/.test(valueText) ? valueText : null;
 }
 
-function seoulAddress(value: unknown) {
+function seoulAddress(value: unknown, allowLegacyDistrictOffice = false) {
   const address = text(value).replace(/\s+/g, " ");
   const region = address.match(
-    /^(?:대한민국 )?(?:서울특별시|서울시|서울) ([가-힣]+구)(?: |$)/,
+    /^(?:대한민국 )?(?:서울특별시|서울시|서울) ([가-힣]+구)(청)?(?: |$)/,
   );
-  if (!region || !districts.has(region[1])) return null;
+  if (
+    !region ||
+    !districts.has(region[1]) ||
+    (region[2] && !allowLegacyDistrictOffice)
+  ) {
+    return null;
+  }
   // A second city/district label is ambiguous, not corroborating address text.
   const rest = address.slice(region[0].length);
   if (
-    /(?:서울특별시|서울시|서울)\s|(?:^|[\s,(])[가-힣]+구(?=$|[\s,)])/.test(rest)
-  )
+    /(?:서울특별시|서울시|서울)\s|(?:^|[\s,(])[가-힣]+구(?:청)?(?=$|[\s,)])/.test(
+      rest,
+    )
+  ) {
     return null;
+  }
   const road = rest.match(
     /(?:^|[\s,(])([가-힣A-Za-z0-9·]+(?:대로|로|길))(?:\s+(\d+(?:-\d+)?))?(?=$|[\s,)])/,
+  );
+  const ambiguousRoadNumber = Boolean(
+    road?.[2] &&
+    /^[\s,]+\d+(?:-\d+)?(?=$|[\s,)])/.test(
+      rest.slice(road.index! + road[0].length),
+    ),
   );
   const lot = rest.match(
     /(?:^|[\s,(])([가-힣A-Za-z0-9·]+(?:동(?:\d+가)?|\d+가))\s+(?:산\s*)?(\d+(?:-\d+)?)(?=$|[\s,)])/,
@@ -188,8 +237,10 @@ function seoulAddress(value: unknown) {
   return {
     address,
     district: region[1],
+    legacyDistrictOffice: region[2] === "청",
     road: road?.[1],
     roadNumber: road?.[2],
+    ambiguousRoadNumber,
     lot: lot ? `${lot[1]} ${lot[2]}` : undefined,
     neighborhoods,
     complete: Boolean(road?.[2] || lot),
@@ -214,6 +265,65 @@ function addressMatches(
   return { street: sameRoad, neighborhood: sameNeighborhood };
 }
 
+function recoverMalformedSeoulAddress(
+  value: unknown,
+  source: NonNullable<ReturnType<typeof seoulAddress>>,
+) {
+  const tokens = text(value)
+    .split(/[\s,()]+/)
+    .filter(Boolean);
+  const sourceTokens = source.address.split(/[\s,()]+/).filter(Boolean);
+  const seoul = /^(?:서울특별시|서울시|서울)$/;
+  const districtTokens = tokens.filter((token) =>
+    /^[가-힣]+구(?:청)?$/.test(token),
+  );
+  if (
+    districtTokens.length !== 1 ||
+    !districts.has(districtTokens[0]) ||
+    districtTokens[0] !== source.district ||
+    tokens.filter((token) => seoul.test(token)).length > 1 ||
+    [...tokens, ...sourceTokens].some(
+      (token) =>
+        !seoul.test(token) &&
+        /^(?:[가-힣]+(?:시|도)|경기|강원|충북|충남|전북|전남|경북|경남|부산|대구|인천|광주|대전|울산|세종|제주)$/.test(
+          token,
+        ),
+    )
+  ) {
+    return null;
+  }
+  // Require one full road token and at most its one building number per address.
+  // Labelled floors/units are not building numbers; extra bare numbers are ambiguous.
+  const road = /^[가-힣A-Za-z0-9·]+(?:대로|로|길)$/;
+  const number = /^\d+(?:-\d+)?$/;
+  if (
+    tokens.filter((token) => road.test(token)).length !== 1 ||
+    sourceTokens.filter((token) => road.test(token)).length !== 1 ||
+    tokens.filter((token) => number.test(token)).length > 1 ||
+    sourceTokens.filter((token) => number.test(token)).length !== 1
+  ) {
+    return null;
+  }
+  const current = seoulAddress(
+    `서울특별시 ${districtTokens[0]} ${tokens
+      .filter(
+        (token) =>
+          token !== districtTokens[0] &&
+          token !== "대한민국" &&
+          !seoul.test(token),
+      )
+      .join(" ")}`,
+  );
+  return current &&
+    source.roadNumber &&
+    (!tokens.some((token) => number.test(token)) || current.roadNumber) &&
+    !current.ambiguousRoadNumber &&
+    !source.ambiguousRoadNumber &&
+    addressMatches(current, source).street
+    ? current
+    : null;
+}
+
 function isoTime(value: unknown): number {
   // A timezone is required: the host's local timezone is not observation evidence.
   if (
@@ -221,8 +331,9 @@ function isoTime(value: unknown): number {
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
       value,
     )
-  )
+  ) {
     return NaN;
+  }
   const time = Date.parse(value);
   // Date.parse normalizes impossible dates such as February 30; reject those too.
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
@@ -249,7 +360,9 @@ function validCoordinatePair(lat: unknown, lng: unknown): lat is number {
 }
 
 function parseMenu(value: unknown): MenuItem[] | null {
-  if (!Array.isArray(value) || !value.length) return null;
+  if (!Array.isArray(value) || !value.length) {
+    return null;
+  }
   const result: MenuItem[] = [];
   for (const item of value) {
     if (
@@ -257,8 +370,9 @@ function parseMenu(value: unknown): MenuItem[] | null {
       typeof item !== "object" ||
       typeof item.name !== "string" ||
       typeof item.price !== "string"
-    )
+    ) {
       return null;
+    }
     const name = item.name.trim();
     const price = item.price.trim();
     const amount =
@@ -275,8 +389,9 @@ function parseMenu(value: unknown): MenuItem[] | null {
         (typeof item.price_numeric !== "number" ||
           !Number.isFinite(item.price_numeric) ||
           Math.abs(item.price_numeric - amount) > numericTolerance))
-    )
+    ) {
       return null;
+    }
     // Text stays literal; scope/evidence is checked before calling this mapper.
     result.push({
       name,
@@ -294,31 +409,37 @@ function confirmedRefillMenus(value: unknown): {
   items?: MenuItem[];
   reason: string;
 } {
-  if (!value || typeof value !== "object" || Array.isArray(value))
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { reason: "refill-eligibility-not-confirmed-existing-preserved" };
+  }
   const eligibility = value as Record<string, unknown>;
-  if (eligibility.status !== "confirmed")
+  if (eligibility.status !== "confirmed") {
     return { reason: "refill-eligibility-not-confirmed-existing-preserved" };
-  if (eligibility.scope !== "main_meal" && eligibility.scope !== "buffet")
+  }
+  if (eligibility.scope !== "main_meal" && eligibility.scope !== "buffet") {
     return { reason: "refill-meal-scope-required-existing-preserved" };
-  if (!Array.isArray(eligibility.offerings) || !eligibility.offerings.length)
+  }
+  if (!Array.isArray(eligibility.offerings) || !eligibility.offerings.length) {
     return {
       reason: "refill-offerings-missing-or-malformed-existing-preserved",
     };
+  }
   for (const value of eligibility.offerings) {
-    if (!value || typeof value !== "object" || Array.isArray(value))
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
       return {
         reason: "refill-offerings-missing-or-malformed-existing-preserved",
       };
+    }
     const offering = value as Record<string, unknown>;
     if (
       (offering.scope !== "main_meal" && offering.scope !== "buffet") ||
       typeof offering.evidenceText !== "string" ||
       !offering.evidenceText.trim()
-    )
+    ) {
       return {
         reason: "refill-offering-scope-or-evidence-invalid-existing-preserved",
       };
+    }
   }
   const items = parseMenu(eligibility.offerings);
   return items
@@ -330,7 +451,9 @@ function confirmedRefillMenus(value: unknown): {
 }
 
 function storedMenus(value: unknown): unknown {
-  if (typeof value !== "string") return value;
+  if (typeof value !== "string") {
+    return value;
+  }
   try {
     return JSON.parse(value);
   } catch {
@@ -338,9 +461,18 @@ function storedMenus(value: unknown): unknown {
   }
 }
 
+function isChildOnlyMenu(item: MenuItem): boolean {
+  return (
+    /초등|미취학|어린이|아동|유아/.test(item.name) &&
+    !/성인|대인/.test(item.name)
+  );
+}
+
 function timeRange(value: string): string | null {
   const match = value.match(/^(\d{1,2}):(\d{2})\s*[-~–]\s*(\d{1,2}):(\d{2})$/);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   const [, startHour, startMinute, endHour, endMinute] = match.map(Number);
   if (
     startHour > 23 ||
@@ -349,22 +481,26 @@ function timeRange(value: string): string | null {
     endMinute > 59 ||
     (endHour === 24 && endMinute !== 0) ||
     (startHour === endHour && startMinute === endMinute)
-  )
+  ) {
     return null;
+  }
   return `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}-${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}`;
 }
 
 function recurringHours(value: unknown): { value?: string; reason: string } {
   const input = text(value);
-  if (!input) return { reason: "hours-not-observed" };
+  if (!input) {
+    return { reason: "hours-not-observed" };
+  }
   // Dated pages describe exceptions/one calendar week. Never make them evergreen.
   // Do not join an ending time's minutes to the next line's weekday (00\n일:).
   if (
     /\d[^\S\r\n]*[월일년]|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?:^|\s)\d{1,2}[./]\d{1,2}(?:[.\s(]|$)|오늘|내일|공휴일|임시|이번/.test(
       input,
     )
-  )
+  ) {
     return { reason: "dated-or-exception-hours-not-recurring" };
+  }
   const daily = input.match(/^매일\s*:?\s*(.+)$/);
   if (daily) {
     const range = timeRange(daily[1]);
@@ -385,8 +521,9 @@ function recurringHours(value: unknown): { value?: string; reason: string } {
       /^(?:매주\s*)?([월화수목금토일])(?:요일)?\s*:\s*(.+)$/,
     );
     const range = match ? timeRange(match[2]) : null;
-    if (!match || !range || schedule.has(match[1]))
+    if (!match || !range || schedule.has(match[1])) {
       return { reason: "unsupported-or-incomplete-weekly-hours" };
+    }
     schedule.set(match[1], range);
   }
   return schedule.size === 7
@@ -402,20 +539,24 @@ export function storeRefreshValuesEqual(
   expected: unknown,
   tolerance = 0,
 ): boolean {
-  if (typeof actual === "number" && typeof expected === "number")
+  if (typeof actual === "number" && typeof expected === "number") {
     return (
       Number.isFinite(actual) &&
       Number.isFinite(expected) &&
       Math.abs(actual - expected) <= tolerance
     );
-  if (actual === expected) return true;
-  if (Array.isArray(actual) && Array.isArray(expected))
+  }
+  if (actual === expected) {
+    return true;
+  }
+  if (Array.isArray(actual) && Array.isArray(expected)) {
     return (
       actual.length === expected.length &&
       actual.every((value, index) =>
         storeRefreshValuesEqual(value, expected[index], tolerance),
       )
     );
+  }
   if (
     !actual ||
     !expected ||
@@ -423,8 +564,9 @@ export function storeRefreshValuesEqual(
     typeof expected !== "object" ||
     Array.isArray(actual) ||
     Array.isArray(expected)
-  )
+  ) {
     return false;
+  }
   const a = actual as Record<string, unknown>;
   const b = expected as Record<string, unknown>;
   return (
@@ -466,36 +608,58 @@ export function buildStoreRefreshPlan(
     !Array.isArray(currentRows) ||
     !Array.isArray(mapping?.records) ||
     !Array.isArray(observations?.records)
-  )
+  ) {
     throw Error("Invalid store refresh inputs");
+  }
   const nowTime =
     now instanceof Date
       ? now.getTime()
       : typeof now === "string"
         ? isoTime(now)
         : now;
-  if (!Number.isFinite(nowTime)) throw Error("Invalid store refresh clock");
+  if (!Number.isFinite(nowTime)) {
+    throw Error("Invalid store refresh clock");
+  }
   const links = new Map<number, StoreSourceLink[]>();
   const sourceOwners = new Map<string, Set<number>>();
   const observed = new Map<string, StoreLiveObservation[]>();
   const idCounts = new Map<number, number>();
-  for (const row of currentRows)
+  const currentPhoneCounts = new Map<string, number>();
+  const observedPhoneCounts = new Map<string, number>();
+  for (const row of currentRows) {
     idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
+    const phone = normalizedPhone(row.phone_number);
+    if (phone) {
+      currentPhoneCounts.set(phone, (currentPhoneCounts.get(phone) ?? 0) + 1);
+    }
+  }
   for (const link of mapping.records) {
-    if (!link || !Number.isSafeInteger(link.storeId)) continue;
+    if (!link || !Number.isSafeInteger(link.storeId)) {
+      continue;
+    }
     links.set(link.storeId, [...(links.get(link.storeId) ?? []), link]);
     for (const candidate of Array.isArray(link.candidates)
       ? link.candidates
       : []) {
-      if (typeof candidate?.sourceId !== "string" || !candidate.sourceId.trim())
+      if (
+        typeof candidate?.sourceId !== "string" ||
+        !candidate.sourceId.trim()
+      ) {
         continue;
+      }
       const owners = sourceOwners.get(candidate.sourceId) ?? new Set<number>();
       owners.add(link.storeId);
       sourceOwners.set(candidate.sourceId, owners);
     }
   }
   for (const observation of observations.records) {
-    if (!observation || typeof observation.sourceId !== "string") continue;
+    const phone = normalizedPhone(observation?.phone);
+    if (phone) {
+      observedPhoneCounts.set(phone, (observedPhoneCounts.get(phone) ?? 0) + 1);
+    }
+    if (!observation || typeof observation.sourceId !== "string") {
+      continue;
+    }
     observed.set(observation.sourceId, [
       ...(observed.get(observation.sourceId) ?? []),
       observation,
@@ -506,85 +670,172 @@ export function buildStoreRefreshPlan(
       !Number.isSafeInteger(store.id) ||
       store.id <= 0 ||
       idCounts.get(store.id) !== 1
-    )
+    ) {
       return heldDecision(store, "invalid-or-duplicate-store-id");
+    }
     const mappings = links.get(store.id);
-    if (!mappings?.length) return heldDecision(store, "source-mapping-missing");
+    if (!mappings?.length) {
+      return heldDecision(store, "source-mapping-missing");
+    }
     const link = mappings[0];
     if (
       mappings.length !== 1 ||
       link.status !== "historical_candidate" ||
       !Array.isArray(link.candidates) ||
       link.candidates.length !== 1
-    )
+    ) {
       return heldDecision(store, "source-mapping-ambiguous");
+    }
     const sourceId = link.candidates[0]?.sourceId;
-    if (typeof sourceId !== "string" || !sourceId.trim())
+    if (typeof sourceId !== "string" || !sourceId.trim()) {
       return heldDecision(store, "source-mapping-missing");
-    if (sourceOwners.get(sourceId)?.size !== 1)
+    }
+    if (sourceOwners.get(sourceId)?.size !== 1) {
       return heldDecision(store, "source-shared-by-multiple-stores", sourceId);
+    }
     const evidence = observed.get(sourceId);
-    if (!evidence?.length)
+    if (!evidence?.length) {
       return heldDecision(store, "source-observation-missing", sourceId);
-    if (evidence.length !== 1)
+    }
+    if (evidence.length !== 1) {
       return heldDecision(store, "source-observation-ambiguous", sourceId);
+    }
     const source = evidence[0];
-    if (source.status !== "success")
+    if (source.status !== "success") {
       return heldDecision(
         store,
         `source-${["source_unavailable", "missing_menu", "parse_failure"].includes(source.status) ? source.status : "invalid-status"}`,
         sourceId,
       );
+    }
     const age = nowTime - isoTime(source.observedAt);
-    if (!Number.isFinite(age))
+    if (!Number.isFinite(age)) {
       return heldDecision(store, "observation-time-invalid", sourceId);
-    if (age < 0)
+    }
+    if (age < 0) {
       return heldDecision(store, "observation-from-future", sourceId);
-    if (age > maximumAge)
+    }
+    if (age > maximumAge) {
       return heldDecision(store, "observation-expired", sourceId);
+    }
     const name = normalizeStoreRefreshName(store.name);
-    if (!name || name !== normalizeStoreRefreshName(source.name))
-      return heldDecision(store, "current-source-name-mismatch", sourceId);
-    const currentAddress = seoulAddress(store.address);
+    const sourceName = normalizeStoreRefreshName(source.name);
+    const exactName = Boolean(name && name === sourceName);
+    const parsedCurrentAddress = seoulAddress(store.address, true);
     const sourceAddress = seoulAddress(source.address);
-    if (!sourceAddress?.complete)
+    const currentPhone = normalizedPhone(store.phone_number);
+    const sourcePhone = normalizedPhone(source.phone);
+    const samePhone = Boolean(currentPhone && currentPhone === sourcePhone);
+    const uniquePhone = Boolean(
+      samePhone &&
+      currentPhoneCounts.get(currentPhone!) === 1 &&
+      observedPhoneCounts.get(currentPhone!) === 1,
+    );
+    const legacyCorroborated = Boolean(
+      uniquePhone &&
+      sourceAddress &&
+      parsedCurrentAddress?.district === sourceAddress.district &&
+      !parsedCurrentAddress.ambiguousRoadNumber &&
+      !sourceAddress.ambiguousRoadNumber &&
+      addressMatches(parsedCurrentAddress, sourceAddress).street,
+    );
+    // A district-office token still requires the original explicit Seoul label.
+    const legacyDistrictOffice = Boolean(
+      parsedCurrentAddress?.legacyDistrictOffice && legacyCorroborated,
+    );
+    // A standalone official district in malformed text is usable only with the
+    // exact complete name, globally unshared phone and independently verified road.
+    const recoveredCurrentAddress =
+      !parsedCurrentAddress &&
+      exactName &&
+      uniquePhone &&
+      sourceAddress?.complete
+        ? recoverMalformedSeoulAddress(store.address, sourceAddress)
+        : null;
+    const currentAddress =
+      parsedCurrentAddress?.legacyDistrictOffice && !legacyDistrictOffice
+        ? null
+        : (parsedCurrentAddress ?? recoveredCurrentAddress);
+    // A legacy neighborhood suffix is identity evidence only when the entire
+    // suffix is an address token, backed by a globally unshared phone and road.
+    // This does not strip branch labels or change the stored name.
+    const suffix =
+      sourceName && name.startsWith(sourceName)
+        ? name.slice(sourceName.length)
+        : "";
+    const legacyNeighborhoodName = Boolean(
+      !exactName &&
+      suffix.endsWith("동") &&
+      currentAddress &&
+      sourceAddress &&
+      (currentAddress.neighborhoods.includes(suffix) ||
+        sourceAddress.neighborhoods.includes(suffix)) &&
+      legacyCorroborated,
+    );
+    // A known single station token may be absent from the address. The complete
+    // source name (including any branch) must still be the exact legacy prefix.
+    const legacyStationName = Boolean(
+      !exactName &&
+      legacyStationNames.has(suffix) &&
+      text(store.name).replace(/\p{P}/gu, "").trim().endsWith(suffix) &&
+      legacyCorroborated,
+    );
+    if (!exactName && !legacyNeighborhoodName && !legacyStationName) {
+      return heldDecision(store, "current-source-name-mismatch", sourceId);
+    }
+    if (!sourceAddress?.complete) {
       return heldDecision(
         store,
         "source-address-not-full-seoul-address",
         sourceId,
       );
-    if (!currentAddress)
+    }
+    if (!currentAddress) {
       return heldDecision(
         store,
         "current-seoul-district-unrecognized",
         sourceId,
       );
-    if (currentAddress.district !== sourceAddress.district)
+    }
+    if (currentAddress.district !== sourceAddress.district) {
       return heldDecision(store, "seoul-district-mismatch", sourceId);
+    }
     const addressMatch = addressMatches(currentAddress, sourceAddress);
-    const currentPhone = normalizedPhone(store.phone_number);
-    const sourcePhone = normalizedPhone(source.phone);
-    const samePhone = Boolean(currentPhone && currentPhone === sourcePhone);
     const phoneConflict = Boolean(currentPhone && sourcePhone && !samePhone);
     const virtualException =
       phoneConflict &&
       currentPhone!.startsWith("0507") !== sourcePhone!.startsWith("0507") &&
       addressMatch.street;
-    if (phoneConflict && !virtualException)
+    if (phoneConflict && !virtualException) {
       return heldDecision(store, "explicit-phone-conflict", sourceId);
-    if (!samePhone && !addressMatch.street && !addressMatch.neighborhood)
+    }
+    if (!samePhone && !addressMatch.street && !addressMatch.neighborhood) {
       return heldDecision(store, "identity-not-corroborated", sourceId);
+    }
     const decision = heldDecision(store, "no-safe-field-changes", sourceId);
     decision.observedAt = source.observedAt;
     decision.reasons = [
-      samePhone
-        ? "exact-name-district-phone-match"
-        : "exact-name-district-address-match",
+      legacyNeighborhoodName
+        ? "legacy-neighborhood-suffix-district-unique-phone-road-match"
+        : legacyStationName
+          ? "legacy-known-station-suffix-district-unique-phone-road-match"
+          : samePhone
+            ? "exact-name-district-phone-match"
+            : "exact-name-district-address-match",
     ];
-    if (virtualException)
+    if (legacyDistrictOffice) {
+      decision.reasons.push(
+        "legacy-district-office-token-district-unique-phone-road-match",
+      );
+    }
+    if (recoveredCurrentAddress) {
+      decision.reasons.push("unique-phone-exact-name-road-district-recovered");
+    }
+    if (virtualException) {
       decision.reasons.push(
         "0507-versus-actual-phone-address-corroborated-phone-preserved",
       );
+    }
     const set = <K extends StoreRefreshField>(
       field: K,
       value: StoreRefreshUpdates[K],
@@ -612,36 +863,56 @@ export function buildStoreRefreshPlan(
       decision.fields[field] = { status: "hold", reason };
     };
     set("address", sourceAddress.address, "verified-full-source-address");
-    if (!sourcePhone) hold("phone_number", "source-phone-missing-or-malformed");
-    else if (virtualException)
+    if (!sourcePhone) {
+      hold("phone_number", "source-phone-missing-or-malformed");
+    } else if (virtualException) {
       hold("phone_number", "0507-phone-not-overwritten");
-    else if (text(store.phone_number) && !samePhone)
+    } else if (text(store.phone_number) && !samePhone) {
       hold("phone_number", "existing-phone-not-replaceable");
-    else
+    } else {
       set(
         "phone_number",
         text(source.phone),
         "verified-matching-or-previously-absent-phone",
       );
+    }
     // refill_items is rendered under the unlimited-refill heading. General
     // source.menuItems remain staging only and cannot imply refill eligibility.
     const refill = confirmedRefillMenus(source.eligibility);
-    if (refill.items) set("refill_items", refill.items, refill.reason);
-    else hold("refill_items", refill.reason);
+    if (refill.items) {
+      const existing = parseMenu(storedMenus(store.refill_items));
+      // A child-price-only extract cannot replace a complete adult offering.
+      if (
+        refill.items.every(isChildOnlyMenu) &&
+        existing?.some((item) => !isChildOnlyMenu(item))
+      ) {
+        hold(
+          "refill_items",
+          "refill-partial-child-only-offerings-existing-preserved",
+        );
+      } else {
+        set("refill_items", refill.items, refill.reason);
+      }
+    } else {
+      hold("refill_items", refill.reason);
+    }
     for (const [field, value] of [
       ["open_hours", source.openHours],
       ["break_time", source.breakTime],
     ] as const) {
       const hours = recurringHours(value);
-      if (hours.value) set(field, hours.value, hours.reason);
-      else hold(field, hours.reason);
+      if (hours.value) {
+        set(field, hours.value, hours.reason);
+      } else {
+        hold(field, hours.reason);
+      }
     }
     let coordinateHold: string | undefined;
-    if (!validCoordinatePair(source.lat, source.lng))
+    if (!validCoordinatePair(source.lat, source.lng)) {
       coordinateHold = "source-coordinates-missing-or-outside-seoul";
-    else if (!validCoordinatePair(store.position_lat, store.position_lng))
+    } else if (!validCoordinatePair(store.position_lat, store.position_lng)) {
       coordinateHold = "current-coordinates-cannot-bound-movement";
-    else {
+    } else {
       const lat = source.lat!;
       const lng = source.lng!;
       const distance = coordinateDistanceMeters(
@@ -649,24 +920,29 @@ export function buildStoreRefreshPlan(
         { lat, lng },
       );
       decision.coordinateDistanceMeters = distance;
-      if (!Number.isFinite(distance) || distance > 100)
+      if (!Number.isFinite(distance) || distance > 100) {
         coordinateHold = "coordinate-movement-exceeds-100m";
-      else {
+      } else {
         set("position_lat", lat, "observed-coordinates-within-100m");
         set("position_lng", lng, "observed-coordinates-within-100m");
         set("position_x", lng, "observed-longitude-mirror");
         set("position_y", lat, "observed-latitude-mirror");
         const geometry = `SRID=4326;POINT(${lng} ${lat})`;
-        if (matchesObservedGeometry(store.geom, lng, lat))
+        if (matchesObservedGeometry(store.geom, lng, lat)) {
           decision.fields.geom = {
             status: "unchanged",
             reason: "already-matches-observation",
           };
-        else set("geom", geometry, "same-observed-wgs84-point");
+        } else {
+          set("geom", geometry, "same-observed-wgs84-point");
+        }
       }
     }
-    if (coordinateHold)
-      for (const field of coordinateFields) hold(field, coordinateHold);
+    if (coordinateHold) {
+      for (const field of coordinateFields) {
+        hold(field, coordinateHold);
+      }
+    }
     if (Object.keys(decision.updates).length) {
       decision.status = "update";
       decision.reason = "safe-verified-field-updates";
@@ -715,8 +991,9 @@ function matchesObservedGeometry(
       !geometry.crs ||
       typeof geometry.crs !== "object" ||
       Array.isArray(geometry.crs)
-    )
+    ) {
       return false;
+    }
     const crs = geometry.crs as Record<string, unknown>;
     if (
       crs.type !== "name" ||
@@ -724,20 +1001,27 @@ function matchesObservedGeometry(
       typeof crs.properties !== "object" ||
       Array.isArray(crs.properties) ||
       (crs.properties as Record<string, unknown>).name !== "EPSG:4326"
-    )
+    ) {
       return false;
+    }
     return (
       Math.abs(geometry.coordinates[0] - lng) <= numericTolerance &&
       Math.abs(geometry.coordinates[1] - lat) <= numericTolerance
     );
   }
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string") {
+    return false;
+  }
   const hex = value.replace(/^\\x/, "");
-  if (!/^[\da-f]{50}$/i.test(hex)) return false;
+  if (!/^[\da-f]{50}$/i.test(hex)) {
+    return false;
+  }
   const bytes = Uint8Array.from(hex.match(/../g)!, (pair) =>
     Number.parseInt(pair, 16),
   );
-  if (bytes[0] !== 0 && bytes[0] !== 1) return false;
+  if (bytes[0] !== 0 && bytes[0] !== 1) {
+    return false;
+  }
   const view = new DataView(bytes.buffer);
   const little = bytes[0] === 1;
   return (
@@ -780,8 +1064,9 @@ export function verifyStoreRefreshResult(
       if (
         !Number.isFinite(isoTime(after.updated_at)) ||
         isoTime(after.updated_at) !== isoTime(updatedAt)
-      )
+      ) {
         mismatches.push(field);
+      }
     } else if (field === "geom" && Object.hasOwn(updates, "geom")) {
       // PostGIS serializes EWKT as EWKB or an explicitly referenced GeoJSON point.
       if (
@@ -790,8 +1075,9 @@ export function verifyStoreRefreshResult(
           updates.position_lng ?? before.position_lng!,
           updates.position_lat ?? before.position_lat!,
         )
-      )
+      ) {
         mismatches.push(field);
+      }
     } else if (Object.hasOwn(updates, field)) {
       const tolerance =
         coordinateFields.includes(field as StoreRefreshField) ||
@@ -804,17 +1090,20 @@ export function verifyStoreRefreshResult(
           updates[field as StoreRefreshField],
           tolerance,
         )
-      )
+      ) {
         mismatches.push(field);
+      }
     } else if (!storeRefreshValuesEqual(after[field], before[field])) {
       if (
         identityChanged &&
         ["naver_place_id", "kakao_place_id"].includes(field) &&
         typeof before[field] === "string" &&
         after[field] === null
-      )
+      ) {
         invalidatedPlaceIds.push(field);
-      else mismatches.push(field);
+      } else {
+        mismatches.push(field);
+      }
     }
   }
   return { valid: mismatches.length === 0, mismatches, invalidatedPlaceIds };

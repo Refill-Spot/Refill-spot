@@ -1,4 +1,5 @@
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
+import { isStorePublished } from "@/lib/store-publication";
 import {
   getReviewImageCleanup,
   REVIEW_IMAGES_BUCKET,
@@ -29,6 +30,13 @@ export async function POST(
     return NextResponse.json(
       { error: "올바르지 않은 가게 ID입니다." },
       { status: 400 },
+    );
+  }
+
+  if (!isStorePublished(storeId)) {
+    return NextResponse.json(
+      { error: "해당 가게를 찾을 수 없습니다." },
+      { status: 404 },
     );
   }
 
@@ -376,6 +384,13 @@ export async function GET(
     return NextResponse.json(
       { error: "올바르지 않은 가게 ID입니다." },
       { status: 400 },
+    );
+  }
+
+  if (!isStorePublished(storeId)) {
+    return NextResponse.json(
+      { error: "해당 가게를 찾을 수 없습니다." },
+      { status: 404 },
     );
   }
 

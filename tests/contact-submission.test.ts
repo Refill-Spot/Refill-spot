@@ -25,11 +25,19 @@ function loadContactRoute(error: unknown = null) {
     URL,
     console,
     require(name: string) {
-      if (name === "@/lib/api-response") return responses;
-      if (name === "@/lib/validations") return validations;
-      if (name === "@/lib/logger") return { apiLogger: { error() {} } };
-      if (name === "@/lib/auth-utils") return {};
-      if (name === "@/lib/supabase/server")
+      if (name === "@/lib/api-response") {
+        return responses;
+      }
+      if (name === "@/lib/validations") {
+        return validations;
+      }
+      if (name === "@/lib/logger") {
+        return { apiLogger: { error() {} } };
+      }
+      if (name === "@/lib/auth-utils") {
+        return {};
+      }
+      if (name === "@/lib/supabase/server") {
         return {
           createRouteHandlerSupabaseClient: () => ({
             from(table: string) {
@@ -43,6 +51,7 @@ function loadContactRoute(error: unknown = null) {
             },
           }),
         };
+      }
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });

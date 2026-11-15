@@ -1,5 +1,6 @@
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { summarizeReviews } from "@/lib/review-summary";
+import { isStorePublished } from "@/lib/store-publication";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ReviewFromDb, Store } from "@/types/store";
@@ -32,6 +33,16 @@ export async function GET(
         message: "올바르지 않은 가게 ID입니다.",
       },
       400,
+    );
+  }
+
+  if (!isStorePublished(storeId)) {
+    return errorResponse(
+      {
+        code: "store_not_found",
+        message: "가게를 찾을 수 없습니다.",
+      },
+      404,
     );
   }
 

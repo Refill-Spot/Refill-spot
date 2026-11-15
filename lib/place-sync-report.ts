@@ -72,7 +72,9 @@ export function canResumeStoredResult(
 ): result is StoredSyncResult {
   try {
     const parsed = resultSchema.safeParse(result);
-    if (!parsed.success) return false;
+    if (!parsed.success) {
+      return false;
+    }
     const saved = parsed.data;
     const checkedAt = Date.parse(saved.checkedAt);
     const age = now.getTime() - checkedAt;

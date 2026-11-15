@@ -1,3 +1,4 @@
+import { isStorePublished } from "@/lib/store-publication";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { storeIdQuerySchema, favoriteSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
@@ -51,7 +52,9 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      data: favorites,
+      data:
+        favorites?.filter((favorite) => isStorePublished(favorite.store_id)) ??
+        [],
     });
   } catch (error) {
     console.error("즐겨찾기 조회 오류:", error);
@@ -88,6 +91,13 @@ export async function POST(request: NextRequest) {
       );
     }
     const { store_id } = validation.data;
+
+    if (!isStorePublished(store_id)) {
+      return NextResponse.json(
+        { error: "가게 정보를 찾을 수 없습니다." },
+        { status: 404 },
+      );
+    }
 
     // 이미 즐겨찾기에 있는지 확인
     const { data: existing, error: existingError } = await supabase

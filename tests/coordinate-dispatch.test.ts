@@ -9,6 +9,7 @@ import { create } from "zustand";
 import type { StoreFilters } from "../hooks/use-stores";
 import { extractFiltersFromURL } from "../lib/api-utils";
 import { coordinateSchema } from "../lib/validations";
+import * as storePublication from "../lib/store-publication";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Coordinates = { latitude: number; longitude: number };
@@ -142,8 +143,12 @@ function hookHarness() {
         dirty = false;
         pendingEffects = [];
         const result = callback();
-        for (const effect of pendingEffects) effect();
-        if (!dirty) return result;
+        for (const effect of pendingEffects) {
+          effect();
+        }
+        if (!dirty) {
+          return result;
+        }
       }
       throw new Error("Unexpected render loop");
     },
@@ -152,8 +157,12 @@ function hookHarness() {
 }
 
 function elements(node: unknown): Element[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  if (Array.isArray(node)) {
+    return node.flatMap(elements);
+  }
+  if (!node || typeof node !== "object" || !("props" in node)) {
+    return [];
+  }
   const element = node as Element;
   return [element, ...elements(element.props.children)];
 }
@@ -184,6 +193,7 @@ function loadStore(providerError?: Error) {
   };
   const { useStoreStore: store } = loadModule("lib/store.ts", {
     zustand: { create },
+    "@/lib/store-publication": storePublication,
     "@/lib/api-utils": {
       fetchAllStores: async () => {
         calls.push({ kind: "all" });
@@ -191,7 +201,9 @@ function loadStore(providerError?: Error) {
       },
       fetchFilteredStores: async (filters: StoreFilters) => {
         calls.push({ kind: "filtered", filters: structuredClone(filters) });
-        if (providerError) throw providerError;
+        if (providerError) {
+          throw providerError;
+        }
         return sentinel;
       },
     },
@@ -220,7 +232,9 @@ function loadStoresHook(providerError?: Error, initialFilters?: StoreFilters) {
       },
       fetchFilteredStores: async (filters: StoreFilters) => {
         calls.push({ kind: "filtered", filters: structuredClone(filters) });
-        if (providerError) throw providerError;
+        if (providerError) {
+          throw providerError;
+        }
         return [{ id: 1 }];
       },
     },

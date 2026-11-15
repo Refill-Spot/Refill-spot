@@ -96,8 +96,9 @@ test("Kakao omits all geographic parameters for invalid, nonfinite or zero coord
   ]) {
     const fetchImpl: typeof fetch = async (input) => {
       const url = new URL(String(input));
-      for (const parameter of ["x", "y", "radius"])
+      for (const parameter of ["x", "y", "radius"]) {
         assert.equal(url.searchParams.has(parameter), false);
+      }
       return new Response('{"documents":[]}');
     };
     assert.deepEqual(
@@ -230,7 +231,9 @@ test("Kakao times out after 15 seconds even if fetch ignores its abort signal", 
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const signals: AbortSignal[] = [];
   const stalled: typeof fetch = async (_input, init) => {
-    if (init?.signal) signals.push(init.signal);
+    if (init?.signal) {
+      signals.push(init.signal);
+    }
     return new Promise<Response>(() => {});
   };
   const pending = fetchKakaoCandidates(store(), "key", stalled);
@@ -389,8 +392,9 @@ async function executeLookup(
       requestIndex++;
       pollIndex = 0;
       currentUrl = url;
-      if (scenarios[requestIndex]?.gotoError)
+      if (scenarios[requestIndex]?.gotoError) {
         throw new Error(scenarios[requestIndex].gotoError);
+      }
     },
     url: () => {
       calls.push("url");
@@ -398,8 +402,9 @@ async function executeLookup(
     },
     title: async () => {
       calls.push("title");
-      if (scenarios[requestIndex]?.titleError)
+      if (scenarios[requestIndex]?.titleError) {
         throw new Error(scenarios[requestIndex].titleError);
+      }
       return scenarios[requestIndex]?.title ?? "네이버 지도";
     },
     evaluate: async (callback: () => unknown) => {
@@ -415,13 +420,17 @@ async function executeLookup(
       : {
           close: async () => {
             calls.push("close-own-page");
-            if (options.closeError) throw new Error("private close error");
+            if (options.closeError) {
+              throw new Error("private close error");
+            }
           },
         }),
   };
   sandbox.listBrowserTabs = async () => {
     calls.push("listBrowserTabs");
-    if (options.listError) throw new Error("private profile error");
+    if (options.listError) {
+      throw new Error("private profile error");
+    }
     return [
       {
         targetId: "unrelated-user-tab",
@@ -431,7 +440,9 @@ async function executeLookup(
   };
   sandbox.openTab = async (url: string) => {
     calls.push(`openTab:${url}`);
-    if (options.openError) throw new Error("private browser error");
+    if (options.openError) {
+      throw new Error("private browser error");
+    }
     requestIndex = 0;
     currentUrl = url;
     return page;

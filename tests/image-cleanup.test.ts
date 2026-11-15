@@ -129,7 +129,9 @@ function harness(options: Options = {}) {
       calls.rpc.push({ name, parameters: structuredClone(parameters) });
       if (name === MANAGED_IMAGE_RPC.claim) {
         assert.deepEqual(parameters, { p_limit: 20 });
-        if (options.throwClaim) throw new Error("private claim failure");
+        if (options.throwClaim) {
+          throw new Error("private claim failure");
+        }
         options.afterClaim?.();
         return {
           data: options.claims === undefined ? [CLAIM] : options.claims,
@@ -139,7 +141,9 @@ function harness(options: Options = {}) {
       assert.equal(name, MANAGED_IMAGE_RPC.acknowledge);
       const ack = parameters as AckParameters;
       calls.acknowledgements.push(structuredClone(ack));
-      if (options.acknowledge) return options.acknowledge(ack);
+      if (options.acknowledge) {
+        return options.acknowledge(ack);
+      }
       return {
         data: [
           {
@@ -161,16 +165,24 @@ function harness(options: Options = {}) {
             calls.info.push(path);
             const occurrence = (infoOccurrences.get(path) ?? 0) + 1;
             infoOccurrences.set(path, occurrence);
-            if (options.info) return options.info(path, occurrence);
-            if (removed.has(path)) return absent();
+            if (options.info) {
+              return options.info(path, occurrence);
+            }
+            if (removed.has(path)) {
+              return absent();
+            }
             return objectInfo(
               path === SECOND_CLAIM.object_path ? SECOND_CLAIM : CLAIM,
             );
           },
           async remove(paths) {
             calls.remove.push([...paths]);
-            if (options.remove) return options.remove(paths);
-            for (const path of paths) removed.add(path);
+            if (options.remove) {
+              return options.remove(paths);
+            }
+            for (const path of paths) {
+              removed.add(path);
+            }
             return { data: [], error: null };
           },
         };
@@ -180,7 +192,9 @@ function harness(options: Options = {}) {
   const dependencies: cleanup.ImageCleanupDependencies = {
     createClient(origin, key, clientOptions) {
       calls.clients.push({ origin, key, options: clientOptions });
-      if (options.throwClient) throw new Error("private client details");
+      if (options.throwClient) {
+        throw new Error("private client details");
+      }
       return client;
     },
     async fetch() {
@@ -491,7 +505,9 @@ test("budget exhaustion between operations stops Storage and both success/failur
             ? { data: null, error: new Error("private info failure") }
             : objectInfo();
         }
-        if (occurrence === 1) return objectInfo();
+        if (occurrence === 1) {
+          return objectInfo();
+        }
         clock = NOW + cleanup.IMAGE_CLEANUP_EXECUTION_BUDGET_MS;
         return absent();
       },
@@ -553,7 +569,9 @@ test("an expired lease after info prevents removal and after removal prevents su
   const afterConfirmation = harness({
     now: () => clock,
     info(_path, occurrence) {
-      if (occurrence === 1) return objectInfo();
+      if (occurrence === 1) {
+        return objectInfo();
+      }
       clock = NOW + 300_001;
       return absent();
     },
@@ -1053,11 +1071,15 @@ function loadRoute(
     },
     require(name: string) {
       imported.push(name);
-      if (name === "server-only") return {};
+      if (name === "server-only") {
+        return {};
+      }
       if (name === "@supabase/supabase-js") {
         return { createClient: worker.dependencies.createClient };
       }
-      if (name === "next/server") return { NextResponse };
+      if (name === "next/server") {
+        return { NextResponse };
+      }
       if (name === "@/lib/image-cleanup") {
         return {
           handleImageCleanupRequest(

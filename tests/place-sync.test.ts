@@ -249,8 +249,9 @@ test("CAS failure returns conflict; apply exceptions return sanitized error", as
       lookup: async () => [candidate()],
       apply: async () => {
         writes++;
-        if (failsWithException)
+        if (failsWithException) {
           throw Error("service-role-token raw provider body");
+        }
         return false;
       },
       now,

@@ -63,22 +63,25 @@ async function main() {
   try {
     process.loadEnvFile(values["config-env"]);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw Error("Cannot load environment file");
+    }
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = values.apply
     ? process.env.SUPABASE_SERVICE_ROLE_KEY
     : process.env.SUPABASE_SERVICE_ROLE_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key)
+  if (!url || !key) {
     throw Error("Supabase credentials missing (apply requires service role)");
+  }
   const platforms: Platform[] =
     values.platform === "both"
       ? ["kakao", "naver"]
       : [values.platform as Platform];
-  if (platforms.includes("kakao") && !process.env.KAKAO_API_KEY)
+  if (platforms.includes("kakao") && !process.env.KAKAO_API_KEY) {
     throw Error("KAKAO_API_KEY missing");
+  }
   const db = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -87,10 +90,11 @@ async function main() {
       .from("stores")
       .select("id,naver_place_id,kakao_place_id")
       .limit(1);
-    if (error)
+    if (error) {
       throw Error(
         "Place-ID schema unavailable; apply migrations before --apply",
       );
+    }
   }
 
   const stores: SyncStore[] = [];
@@ -100,11 +104,17 @@ async function main() {
       .select("*")
       .order("id")
       .range(offset, offset + 499);
-    if (ids) query = query.in("id", ids);
+    if (ids) {
+      query = query.in("id", ids);
+    }
     const { data, error } = await query;
-    if (error || !data) throw Error("Store read failed");
+    if (error || !data) {
+      throw Error("Store read failed");
+    }
     for (const row of data) {
-      if (stores.length >= limit) break;
+      if (stores.length >= limit) {
+        break;
+      }
       stores.push({
         id: row.id,
         name: row.name,
@@ -115,16 +125,21 @@ async function main() {
         kakaoPlaceId: row.kakao_place_id ?? null,
       });
     }
-    if (data.length < 500) break;
+    if (data.length < 500) {
+      break;
+    }
   }
-  if (ids && stores.length === 0) throw Error("No requested stores found");
+  if (ids && stores.length === 0) {
+    throw Error("No requested stores found");
+  }
   const reportPath = resolve(values.report!);
   const results = new Map<string, StoredSyncResult>();
   if (values.resume) {
     try {
       const saved = JSON.parse(await readFile(reportPath, "utf8"));
-      if (saved.version !== 2 || !Array.isArray(saved.results))
+      if (saved.version !== 2 || !Array.isArray(saved.results)) {
         throw Error("Invalid report");
+      }
       const storesById = new Map(stores.map((store) => [store.id, store]));
       for (const item of saved.results) {
         const store = storesById.get(item?.storeId);
@@ -133,16 +148,18 @@ async function main() {
           !platforms.includes(item.platform) ||
           !canResumeStoredResult(store, item.platform, item, new Date()) ||
           (values.apply && !item.applied)
-        )
+        ) {
           continue;
+        }
         results.set(
           `${item.storeId}:${item.platform}`,
           toStoredSyncResult(item),
         );
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         throw Error("Cannot resume invalid report");
+      }
     }
   }
   async function checkpoint() {
@@ -177,15 +194,18 @@ async function main() {
   for (let index = 0; index < stores.length; index++) {
     const store = stores[index];
     for (const platform of platforms) {
-      if (stopped.has(platform)) continue;
+      if (stopped.has(platform)) {
+        continue;
+      }
       const resultKey = `${store.id}:${platform}`;
       const previous = results.get(resultKey);
       if (
         previous &&
         canResumeStoredResult(store, platform, previous, new Date()) &&
         (!values.apply || previous.applied)
-      )
+      ) {
         continue;
+      }
       const result = await syncStorePlatform(store, platform, {
         lookup: async (identity, provider) => {
           if (provider === "kakao") {
@@ -207,18 +227,23 @@ async function main() {
                 },
               );
               const parsed = parseNaverLookupOutput(stdout);
-              for (const item of parsed) naverCache.set(item.storeId, item);
+              for (const item of parsed) {
+                naverCache.set(item.storeId, item);
+              }
             } catch {
-              for (const item of batch)
+              for (const item of batch) {
                 naverCache.set(item.id, {
                   storeId: item.id,
                   candidates: [],
                   error: "browser_lookup_failed",
                 });
+              }
             }
           }
           const found = naverCache.get(store.id);
-          if (!found || found.error) throw Error("Naver lookup unavailable");
+          if (!found || found.error) {
+            throw Error("Naver lookup unavailable");
+          }
           return found.candidates;
         },
         apply: values.apply
@@ -246,7 +271,9 @@ async function main() {
                   ? update.is(field, null)
                   : update.eq(field, previousId);
               const { data, error } = await update.select("id");
-              if (error) throw Error("Place link write failed");
+              if (error) {
+                throw Error("Place link write failed");
+              }
               return data?.length === 1;
             }
           : undefined,
@@ -288,8 +315,9 @@ async function main() {
     [...results.values()].some(
       (result) => result.status === "error" || result.status === "conflict",
     )
-  )
+  ) {
     process.exitCode = 2;
+  }
 }
 
 main().catch(() => {

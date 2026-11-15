@@ -96,10 +96,16 @@ function installAuthBackend(
   process.env.SUPABASE_URL = "https://example.supabase.co";
   process.env.SUPABASE_ANON_KEY = "test-anon-key";
   t.after(() => {
-    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
-    else process.env.SUPABASE_URL = previousUrl;
-    if (previousKey === undefined) delete process.env.SUPABASE_ANON_KEY;
-    else process.env.SUPABASE_ANON_KEY = previousKey;
+    if (previousUrl === undefined) {
+      delete process.env.SUPABASE_URL;
+    } else {
+      process.env.SUPABASE_URL = previousUrl;
+    }
+    if (previousKey === undefined) {
+      delete process.env.SUPABASE_ANON_KEY;
+    } else {
+      process.env.SUPABASE_ANON_KEY = previousKey;
+    }
   });
   t.mock.method(
     globalThis,
@@ -173,7 +179,9 @@ test("a rejected or unreachable identity backend never trusts cookie users", asy
   let unreachable = false;
   installAuthBackend(t, (url) => {
     assert.equal(url.pathname, "/auth/v1/user");
-    if (unreachable) throw new Error("authentication unavailable");
+    if (unreachable) {
+      throw new Error("authentication unavailable");
+    }
     return Response.json({ message: "invalid token" }, { status: 401 });
   });
 
@@ -195,7 +203,9 @@ test("administrator authorization uses the verified user and denies profile erro
   let profileStatus = 200;
   let isAdmin = false;
   installAuthBackend(t, (url) => {
-    if (url.pathname === "/auth/v1/user") return Response.json(VERIFIED_USER);
+    if (url.pathname === "/auth/v1/user") {
+      return Response.json(VERIFIED_USER);
+    }
     assert.equal(url.pathname, "/rest/v1/profiles");
     assert.equal(url.searchParams.get("id"), `eq.${VERIFIED_USER.id}`);
     return Response.json(

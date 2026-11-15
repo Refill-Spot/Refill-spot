@@ -2,6 +2,7 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 import { Store, StoreFromDb } from "@/types/store";
 
 import { mapStoredExternalRatings } from "@/lib/external-ratings";
+import { isStorePublished } from "@/lib/store-publication";
 import { z } from "zod";
 
 const menuItemsSchema = z.array(
@@ -95,6 +96,10 @@ export function mapStoreFromDb(
 
 // 가게 상세 정보 조회
 export async function getStoreById(id: number): Promise<Store | null> {
+  if (!isStorePublished(id)) {
+    return null;
+  }
+
   const { data, error } = await supabaseBrowser
     .from("stores")
     .select(

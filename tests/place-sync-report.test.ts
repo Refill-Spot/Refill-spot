@@ -138,11 +138,12 @@ for (const platform of ["naver", "kakao"] as const) {
       },
       { ...saved, providerResponse: "unexpected retained data" },
       { ...saved, candidates: Array(101).fill(reference) },
-    ])
+    ]) {
       assert.equal(
         canResumeStoredResult(store, platform, invalid, new Date(checkedAt)),
         false,
       );
+    }
   });
 
   test(`${platform}: resume enforces the 24-hour boundary and rejects future or invalid clocks`, () => {
@@ -156,13 +157,14 @@ for (const platform of ["naver", "kakao"] as const) {
       new Date(time + day + 1),
       new Date(time - 1),
       new Date(NaN),
-    ])
+    ]) {
       assert.equal(canResumeStoredResult(store, platform, saved, now), false);
+    }
     for (const invalidTime of [
       "not-a-date",
       "2026-02-30T00:00:00.000Z",
       "2026-10-24T15:00:00",
-    ])
+    ]) {
       assert.equal(
         canResumeStoredResult(
           store,
@@ -172,6 +174,7 @@ for (const platform of ["naver", "kakao"] as const) {
         ),
         false,
       );
+    }
     assert.equal(
       canResumeStoredResult(
         store,
@@ -217,11 +220,12 @@ for (const platform of ["naver", "kakao"] as const) {
       { ...saved, fingerprint: "forged" },
       { ...saved, status: "error" },
       { ...saved, status: "conflict" },
-    ])
+    ]) {
       assert.equal(
         canResumeStoredResult(store, platform, invalid, new Date(checkedAt)),
         false,
       );
+    }
     assert.equal(
       canResumeStoredResult(
         { ...store, address: "변경된 주소" },

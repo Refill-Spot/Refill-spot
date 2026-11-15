@@ -8,11 +8,13 @@ import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
 import * as distance from "../lib/distance";
 import * as reviewSummary from "../lib/review-summary";
+import * as storePublication from "../lib/store-publication";
 import * as validations from "../lib/validations";
 
 type Handler = (request: NextRequest) => Promise<NextResponse>;
 type StoreQuery = Promise<{ data: unknown; error: unknown }> & {
   select: () => StoreQuery;
+  not: (column: string, operator: string, value: string) => StoreQuery;
   or: (filter: string) => StoreQuery;
 };
 type TestStore = {
@@ -62,6 +64,18 @@ function loadRoute(
   };
   const storeQuery: StoreQuery = Object.assign(Promise.resolve(storeResult), {
     select: (): StoreQuery => storeQuery,
+    not: (column: string, operator: string, value: string): StoreQuery => {
+      assert.equal(column, "id");
+      assert.equal(operator, "in");
+      assert.equal(value, storePublication.excludedStoreIdsFilter);
+      const excludedIds = new Set(value.slice(1, -1).split(",").map(Number));
+      if (Array.isArray(storeResult.data)) {
+        storeResult.data = storeResult.data.filter(
+          (row) => !excludedIds.has(row.id),
+        );
+      }
+      return storeQuery;
+    },
     or: (filter: string): StoreQuery => {
       calls.search = filter;
       return storeQuery;
@@ -101,6 +115,7 @@ function loadRoute(
     "@/lib/api-response": apiResponse,
     "@/lib/distance": distance,
     "@/lib/review-summary": reviewSummary,
+    "@/lib/store-publication": storePublication,
     "@/lib/validations": validations,
     "@/lib/supabase/server": {
       createServerSupabaseClient: async () => {

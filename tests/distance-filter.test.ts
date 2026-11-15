@@ -124,8 +124,12 @@ function hookHarness() {
         dirty = false;
         pendingEffects = [];
         const result = callback();
-        for (const effect of pendingEffects) effect();
-        if (!dirty) return result;
+        for (const effect of pendingEffects) {
+          effect();
+        }
+        if (!dirty) {
+          return result;
+        }
       }
       throw new Error("Unexpected render loop");
     },
@@ -134,14 +138,20 @@ function hookHarness() {
 }
 
 function elements(node: unknown): Element[] {
-  if (Array.isArray(node)) return node.flatMap(elements);
-  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  if (Array.isArray(node)) {
+    return node.flatMap(elements);
+  }
+  if (!node || typeof node !== "object" || !("props" in node)) {
+    return [];
+  }
   const element = node as Element;
   return [element, ...elements(element.props.children)];
 }
 
 function text(node: unknown): string {
-  if (Array.isArray(node)) return node.map(text).join("");
+  if (Array.isArray(node)) {
+    return node.map(text).join("");
+  }
   if (node && typeof node === "object" && "props" in node) {
     return text((node as Element).props.children);
   }

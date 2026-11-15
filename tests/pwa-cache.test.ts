@@ -146,7 +146,9 @@ function memoryCacheStorage() {
       for (const name of names) {
         const entries = stored.get(name);
         const response = entries && match(entries, request);
-        if (response) return response;
+        if (response) {
+          return response;
+        }
       }
       return undefined;
     },
@@ -207,7 +209,9 @@ async function loadWorker(
       const request =
         input instanceof NativeRequest ? input : new Request(input, options);
       networkCalls.push({ request, options });
-      if (!online) throw new TypeError("Network unavailable");
+      if (!online) {
+        throw new TypeError("Network unavailable");
+      }
       const url = new URL(request.url);
       const body =
         url.pathname === "/offline"
@@ -230,12 +234,17 @@ async function loadWorker(
   }
   context.after(() => {
     for (const [name, descriptor] of previousGlobals) {
-      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-      else Reflect.deleteProperty(globalThis, name);
+      if (descriptor) {
+        Object.defineProperty(globalThis, name, descriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, name);
+      }
     }
-    if (previousNodeEnv === undefined)
+    if (previousNodeEnv === undefined) {
       Reflect.deleteProperty(process.env, "NODE_ENV");
-    else Reflect.set(process.env, "NODE_ENV", previousNodeEnv);
+    } else {
+      Reflect.set(process.env, "NODE_ENV", previousNodeEnv);
+    }
   });
 
   // Only the browser platform is simulated. The actual worker constructs real
@@ -251,7 +260,9 @@ async function loadWorker(
     URL,
     process,
     require: (id: string) => {
-      if (id === "serwist") return serwist;
+      if (id === "serwist") {
+        return serwist;
+      }
       assert.equal(id, "../lib/pwa-cache.mjs");
       return pwaCache;
     },
@@ -260,7 +271,9 @@ async function loadWorker(
   function dispatch(name: string, event: WorkerEvent) {
     const callbacks = listeners.get(name);
     assert.ok(callbacks?.length, `actual worker registers ${name}`);
-    for (const callback of callbacks) callback(event);
+    for (const callback of callbacks) {
+      callback(event);
+    }
     return event.done();
   }
 
@@ -333,7 +346,9 @@ test("Serwist next config retains registration, build checks and existing webpac
           },
         };
       }
-      if (id === "node:crypto") return { randomUUID: () => "offline-build-1" };
+      if (id === "node:crypto") {
+        return { randomUUID: () => "offline-build-1" };
+      }
       assert.equal(id, "./lib/pwa-cache.mjs");
       return pwaCache;
     },
@@ -624,7 +639,9 @@ test(
     const deleteCache = worker.storage.delete;
     let started = 0;
     worker.storage.delete = async (name) => {
-      if (++started === obsolete.length) signalStarted();
+      if (++started === obsolete.length) {
+        signalStarted();
+      }
       await pendingDeletion;
       return deleteCache(name);
     };
@@ -641,8 +658,9 @@ test(
     assert.equal(completed, true);
     assert.equal(worker.claims(), 1);
     assert.deepEqual(worker.deleted.sort(), obsolete.sort());
-    for (const name of obsolete)
+    for (const name of obsolete) {
       assert.equal(worker.stored.has(name), false, name);
+    }
     assert.deepEqual(
       preserved.map((name) => worker.stored.get(name)),
       originalPreservedEntries,

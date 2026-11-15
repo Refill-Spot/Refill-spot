@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { create } from "zustand";
 import type { useStoreStore } from "../lib/store";
+import * as storePublication from "../lib/store-publication";
 import * as validations from "../lib/validations";
 
 type StoreHook = typeof useStoreStore;
@@ -154,6 +155,7 @@ function loadStore(fetchMock?: typeof fetch) {
     "lib/store.ts",
     {
       zustand: { create },
+      "@/lib/store-publication": storePublication,
       "@/lib/validations": validations,
       "@/lib/supabase/client": { supabaseBrowser: supabase },
       "@/lib/api-utils": {
@@ -276,14 +278,15 @@ for (const staleOutcome of ["success", "error", "rejection"] as const) {
         await requestB;
       }
       const before = favoriteState(store);
-      if (staleOutcome === "rejection")
+      if (staleOutcome === "rejection") {
         old.reject(new Error("late A rejection"));
-      else
+      } else {
         old.resolve(
           staleOutcome === "error"
             ? failure("late A error")
             : success([{ store_id: 1 }]),
         );
+      }
       await requestA;
       assert.deepEqual(favoriteState(store), before);
       if (!finishCurrentFirst) {
@@ -545,16 +548,26 @@ const jsxRuntime = {
 };
 
 function elements(tree: unknown): Element[] {
-  if (Array.isArray(tree)) return tree.flatMap(elements);
-  if (!tree || typeof tree !== "object" || !("props" in tree)) return [];
+  if (Array.isArray(tree)) {
+    return tree.flatMap(elements);
+  }
+  if (!tree || typeof tree !== "object" || !("props" in tree)) {
+    return [];
+  }
   const element = tree as Element;
   return [element, ...elements(element.props.children)];
 }
 
 function text(tree: unknown): string {
-  if (Array.isArray(tree)) return tree.map(text).join("");
-  if (typeof tree === "string" || typeof tree === "number") return String(tree);
-  if (!tree || typeof tree !== "object" || !("props" in tree)) return "";
+  if (Array.isArray(tree)) {
+    return tree.map(text).join("");
+  }
+  if (typeof tree === "string" || typeof tree === "number") {
+    return String(tree);
+  }
+  if (!tree || typeof tree !== "object" || !("props" in tree)) {
+    return "";
+  }
   return text((tree as Element).props.children);
 }
 
@@ -800,26 +813,33 @@ function loadAuth(store: StoreHook) {
       useCallback: (callback: unknown) => callback,
       useState: (initial: unknown) => {
         const index = stateIndex++;
-        if (!(index in states)) states[index] = initial;
+        if (!(index in states)) {
+          states[index] = initial;
+        }
         return [
           states[index],
           (value: any) => {
             states[index] = value;
-            if (index === 0)
+            if (index === 0) {
               publications.push({
                 userId: value?.id ?? null,
                 ownerId: store.getState().favoritesOwnerId,
               });
+            }
           },
         ];
       },
       useRef: (initial: unknown) => {
         const index = refIndex++;
-        if (!refs[index]) refs[index] = { current: initial };
+        if (!refs[index]) {
+          refs[index] = { current: initial };
+        }
         return refs[index];
       },
       useEffect: (callback: () => void | (() => void)) => {
-        if (firstRender) effects.push(callback);
+        if (firstRender) {
+          effects.push(callback);
+        }
       },
     },
     "@/components/ui/use-toast": { useToast: () => ({ toast: () => {} }) },
@@ -895,10 +915,13 @@ test("AuthContext clears favorites before publishing changed/null user and befor
   assert.equal(store.getState().favoritesOwnerId, null);
   auth.signOutResult.resolve({ error: null });
   await signout;
-  for (const publication of auth.publications)
+  for (const publication of auth.publications) {
     assert.equal(publication.ownerId, publication.userId);
+  }
   assert.equal(auth.render().user, null);
-  if (typeof auth.cleanup === "function") auth.cleanup();
+  if (typeof auth.cleanup === "function") {
+    auth.cleanup();
+  }
 });
 
 test("SIGNED_OUT event invalidates cached and in-flight favorites before publishing null", async () => {
@@ -923,7 +946,9 @@ test("SIGNED_OUT event invalidates cached and in-flight favorites before publish
   late.resolve(failure("late after logout"));
   await request;
   assert.deepEqual(favoriteState(store), before);
-  if (typeof auth.cleanup === "function") auth.cleanup();
+  if (typeof auth.cleanup === "function") {
+    auth.cleanup();
+  }
 });
 
 test("failed signout restores only verified ownership, never cached prior-account favorites", async () => {
@@ -941,5 +966,7 @@ test("failed signout restores only verified ownership, never cached prior-accoun
   assert.equal(store.getState().favoritesLoaded, false);
   assert.deepEqual(favoriteState(store).ids, []);
   assert.equal(auth.render().user.id, "A");
-  if (typeof auth.cleanup === "function") auth.cleanup();
+  if (typeof auth.cleanup === "function") {
+    auth.cleanup();
+  }
 });

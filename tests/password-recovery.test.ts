@@ -24,7 +24,9 @@ function mockAuth() {
     async exchangeCodeForSession(_code, options) {
       calls.exchanges++;
       state.flowId = options?.flowId;
-      if (state.exchangeThrows) throw new Error("network error");
+      if (state.exchangeThrows) {
+        throw new Error("network error");
+      }
       return {
         data: {
           session: state.hasSession ? { user: { id: "recovery-user" } } : null,
@@ -74,8 +76,11 @@ test("missing code, ordinary sign-in code, and missing session all fail closed",
   assert.equal(missing.calls.exchanges, 0);
   for (const kind of ["ordinary", "missing-session"] as const) {
     const { auth, state, calls } = mockAuth();
-    if (kind === "ordinary") state.redirectType = null;
-    else state.hasSession = false;
+    if (kind === "ordinary") {
+      state.redirectType = null;
+    } else {
+      state.hasSession = false;
+    }
     await assert.rejects(createPasswordRecovery(auth)("code"), {
       message: INVALID_RECOVERY_LINK,
     });
@@ -145,7 +150,9 @@ test("account switches, sign-out, and user validation errors block updates", asy
     const { auth, state, calls } = mockAuth();
     const recovery = await createPasswordRecovery(auth)("code");
     state.currentUser = currentUser;
-    if (currentUser === "recovery-user") state.userError = new Error("expired");
+    if (currentUser === "recovery-user") {
+      state.userError = new Error("expired");
+    }
     await assert.rejects(recovery.updatePassword("new-password"), {
       message: INVALID_RECOVERY_LINK,
     });

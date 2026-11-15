@@ -23,15 +23,20 @@ test("offline screen offers retry without claiming private data is cached", () =
     exports,
     window: { location: { reload: () => reloads++ } },
     require(name: string) {
-      if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
-      if (name === "next/navigation")
+      if (name === "react/jsx-runtime") {
+        return { jsx, jsxs: jsx };
+      }
+      if (name === "next/navigation") {
         return {
           useRouter: () => ({
             push: (path: string) => destinations.push(path),
           }),
         };
-      if (name === "@/components/ui/button") return { Button: "button" };
-      if (name === "@/components/ui/card")
+      }
+      if (name === "@/components/ui/button") {
+        return { Button: "button" };
+      }
+      if (name === "@/components/ui/card") {
         return Object.fromEntries(
           [
             "Card",
@@ -41,19 +46,25 @@ test("offline screen offers retry without claiming private data is cached", () =
             "CardTitle",
           ].map((key) => [key, key]),
         );
-      if (name === "lucide-react")
+      }
+      if (name === "lucide-react") {
         return { WifiOff: "icon", RefreshCw: "icon" };
+      }
       throw Error(`Unexpected dependency ${name}`);
     },
   });
   const buttons: Element[] = [];
   const texts: string[] = [];
   function visit(node: unknown) {
-    if (typeof node === "string") texts.push(node);
-    else if (Array.isArray(node)) node.forEach(visit);
-    else if (node && typeof node === "object" && "props" in node) {
+    if (typeof node === "string") {
+      texts.push(node);
+    } else if (Array.isArray(node)) {
+      node.forEach(visit);
+    } else if (node && typeof node === "object" && "props" in node) {
       const element = node as Element;
-      if (element.type === "button") buttons.push(element);
+      if (element.type === "button") {
+        buttons.push(element);
+      }
       visit(element.props.children);
     }
   }

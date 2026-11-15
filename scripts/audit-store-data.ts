@@ -7,7 +7,9 @@ async function main() {
   const key =
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) throw Error("Missing database configuration");
+  if (!url || !key) {
+    throw Error("Missing database configuration");
+  }
   const client = createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -18,9 +20,13 @@ async function main() {
       .select("*")
       .order("id")
       .range(offset, offset + 499);
-    if (error || !data) throw Error("Store read failed");
+    if (error || !data) {
+      throw Error("Store read failed");
+    }
     rows.push(...data);
-    if (data.length < 500) break;
+    if (data.length < 500) {
+      break;
+    }
   }
   const empty = (value: unknown) =>
     value == null || (typeof value === "string" && !value.trim());
@@ -39,23 +45,31 @@ async function main() {
   const provenanceFields = new Set<string>();
   for (const row of rows) {
     const id = Number(row.id);
-    for (const field of Object.keys(row))
+    for (const field of Object.keys(row)) {
       if (
         /source|verified|checked|observed|collected|updated_at|created_at/.test(
           field,
         )
-      )
+      ) {
         provenanceFields.add(field);
-    for (const field of ["name", "address", "phone_number", "open_hours"])
-      if (empty(row[field])) flag(`missing_${field}`, id);
+      }
+    }
+    for (const field of ["name", "address", "phone_number", "open_hours"]) {
+      if (empty(row[field])) {
+        flag(`missing_${field}`, id);
+      }
+    }
     const address = String(row.address ?? "");
-    if (/아이동반|무선인터넷|단체이용|예약가능/.test(address))
+    if (/아이동반|무선인터넷|단체이용|예약가능/.test(address)) {
       flag("address_contains_non_address_label", id);
-    if (!/(?:로|길)\s*\d|(?:동|읍|면|리)\s*\d/.test(address))
+    }
+    if (!/(?:로|길)\s*\d|(?:동|읍|면|리)\s*\d/.test(address)) {
       flag("address_without_street_or_lot_number", id);
+    }
     const region = address.trim().split(/\s+/).slice(0, 2);
-    if (region.length < 2 || !/(?:시|군|구)$/.test(region[1]))
+    if (region.length < 2 || !/(?:시|군|구)$/.test(region[1])) {
       flag("unrecognized_second_address_region", id);
+    }
     const lat = row.position_lat;
     const lng = row.position_lng;
     const valid =
@@ -67,14 +81,17 @@ async function main() {
       lng !== 0 &&
       Math.abs(lat) <= 90 &&
       Math.abs(lng) <= 180;
-    if (!valid) flag("invalid_or_placeholder_coordinates", id);
-    else if (lat < 33 || lat > 39 || lng < 124 || lng > 132)
+    if (!valid) {
+      flag("invalid_or_placeholder_coordinates", id);
+    } else if (lat < 33 || lat > 39 || lng < 124 || lng > 132) {
       flag("coordinates_outside_expected_korea_bounds", id);
+    }
     if (
       typeof row.phone_number === "string" &&
       row.phone_number.replace(/\D/g, "").startsWith("0507")
-    )
+    ) {
       flag("virtual_0507_phone", id);
+    }
     const group = `${normalize(row.name)}|${normalize(row.address)}`;
     exactGroups.set(group, [...(exactGroups.get(group) ?? []), id]);
     if (valid) {
@@ -93,13 +110,17 @@ async function main() {
         menus = undefined;
       }
     }
-    if (!Array.isArray(menus) || !menus.length) flag("no_menu_items", id);
-    else {
+    if (!Array.isArray(menus) || !menus.length) {
+      flag("no_menu_items", id);
+    } else {
       for (const menu of menus) {
-        if (menu && typeof menu.type === "string") menuTypes.add(menu.type);
+        if (menu && typeof menu.type === "string") {
+          menuTypes.add(menu.type);
+        }
       }
-      if (menus.some((menu) => menu?.type === "browser_verified"))
+      if (menus.some((menu) => menu?.type === "browser_verified")) {
         flag("contains_unattributed_browser_verified_menu_label", id);
+      }
     }
   }
   const dates = (field: string) => {

@@ -113,7 +113,9 @@ function loadRoute(options: Options = {}) {
       calls.events.push(table);
       const query: Query = { table, filters: [] };
       calls.queries.push(query);
-      if (options.throwQuery) throw new Error("private backend query details");
+      if (options.throwQuery) {
+        throw new Error("private backend query details");
+      }
       if (table === "reviews") {
         const builder = {
           select: (selection: string) => {
@@ -155,8 +157,9 @@ function loadRoute(options: Options = {}) {
       assert.ok(gateVerified, "privileged RPC requires a verified admin");
       calls.events.push("rpc");
       calls.rpc.push({ name, args: structuredClone(args) });
-      if (options.throwRpc)
+      if (options.throwRpc) {
         throw new Error("private RPC implementation details");
+      }
       return { error: options.rpcError ?? null };
     },
   };
@@ -167,7 +170,9 @@ function loadRoute(options: Options = {}) {
       checkAdminAccessForAPI: async (request: NextRequest) => {
         calls.gateRequests.push(request);
         calls.events.push("adminCheck");
-        if (options.throwGate) throw new Error("private auth backend details");
+        if (options.throwGate) {
+          throw new Error("private auth backend details");
+        }
         gateVerified = adminCheck.isAdmin && !!adminCheck.user;
         return adminCheck;
       },
@@ -579,7 +584,9 @@ test("thrown auth, query and RPC failures remain generic and never report succes
         error: { code: "error", message: "서버 오류가 발생했습니다." },
       });
       assert.deepEqual(calls.rpc, []);
-      if (options.throwGate) assertNoPrivilegedAccess(calls);
+      if (options.throwGate) {
+        assertNoPrivilegedAccess(calls);
+      }
     }
   }
   const { invoke } = loadRoute({ throwRpc: true });

@@ -484,7 +484,9 @@ function loadReviewUploadRoute(
       const index = calls.uploads.length;
       calls.uploads.push({ path, file, options: structuredClone(options) });
       const outcome = outcomes[index] ?? "success";
-      if (outcome === "throw") throw new Error("private upload details");
+      if (outcome === "throw") {
+        throw new Error("private upload details");
+      }
       return {
         data:
           outcome === "success" || outcome === "error_with_data"
@@ -513,8 +515,12 @@ function loadReviewUploadRoute(
     },
     console: { error() {} },
     require(name: string) {
-      if (name === "next/server") return { NextResponse };
-      if (name === "@/lib/managed-image-upload") return managedImageUpload;
+      if (name === "next/server") {
+        return { NextResponse };
+      }
+      if (name === "@/lib/managed-image-upload") {
+        return managedImageUpload;
+      }
       if (name === "@/lib/image-utils") {
         return { readImageUploadFormData, validateImageUpload };
       }

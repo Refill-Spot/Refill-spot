@@ -134,7 +134,9 @@ globalThis.fetch = async (input, init) => {
         );
       } else if (req.method === "PATCH") {
         let body = "";
-        for await (const chunk of req) body += chunk;
+        for await (const chunk of req) {
+          body += chunk;
+        }
         patches.push({ url, body: JSON.parse(body) });
         res.end(JSON.stringify(mode === "conflict" ? [] : [{ id: store.id }]));
       } else {
@@ -164,7 +166,9 @@ globalThis.fetch = async (input, init) => {
         "--config-env",
         join(dir, "no-env"),
       ];
-      if (apply) args.push("--apply");
+      if (apply) {
+        args.push("--apply");
+      }
       const result = await new Promise<{ code: number | null; output: string }>(
         (resolve, reject) => {
           const child = spawn(process.execPath, args, {
@@ -226,8 +230,9 @@ globalThis.fetch = async (input, init) => {
             currentStore.kakaoPlaceId === null
               ? "is.null"
               : `eq.${currentStore.kakaoPlaceId}`,
-        }))
+        })) {
           assert.equal(patch.url.searchParams.get(field), expected);
+        }
       }
       const serialized = await readFile(report, "utf8");
       const saved = JSON.parse(serialized);
@@ -262,12 +267,13 @@ globalThis.fetch = async (input, init) => {
         String(candidate.lng),
         store.name,
         store.address,
-      ])
+      ]) {
         assert.equal(
           serialized.includes(value),
           false,
           `Report retained ${value}`,
         );
+      }
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

@@ -3,7 +3,9 @@ import { readFile, writeFile } from "node:fs/promises";
 async function main() {
   process.loadEnvFile(".env");
   const key = process.env.KAKAO_API_KEY;
-  if (!key) throw Error("Missing Kakao credentials");
+  if (!key) {
+    throw Error("Missing Kakao credentials");
+  }
   const audit = JSON.parse(
     await readFile("logs/store-data-audit.json", "utf8"),
   );
@@ -75,8 +77,9 @@ async function main() {
         if (
           !Array.isArray(body.documents) ||
           typeof body.meta?.is_end !== "boolean"
-        )
+        ) {
           throw Error("Invalid response");
+        }
         observations.push({
           kind: variant.kind,
           query: variant.query,

@@ -2,6 +2,7 @@ import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
 import { mapStoredExternalRatings } from "@/lib/external-ratings";
+import { excludedStoreIdsFilter } from "@/lib/store-publication";
 
 export async function GET(request: NextRequest) {
   logger.info("디버그: 모든 가게 데이터 조회 시작...");
@@ -12,7 +13,8 @@ export async function GET(request: NextRequest) {
     // 1. 전체 가게 수 조회
     const { count: totalCount, error: countError } = await supabase
       .from("stores")
-      .select("*", { count: "exact", head: true });
+      .select("*", { count: "exact", head: true })
+      .not("id", "in", excludedStoreIdsFilter);
 
     if (countError) {
       logger.error("전체 가게 수 조회 오류:", countError);
@@ -23,6 +25,7 @@ export async function GET(request: NextRequest) {
     const { data: gangnamStores, error: gangnamError } = await supabase
       .from("stores")
       .select("*")
+      .not("id", "in", excludedStoreIdsFilter)
       .like("address", "%강남구%");
 
     if (gangnamError) {
@@ -39,6 +42,7 @@ export async function GET(request: NextRequest) {
       .select(
         "id, name, address, position_lat, position_lng, naver_rating, kakao_rating",
       )
+      .not("id", "in", excludedStoreIdsFilter)
       .not("position_lat", "is", null)
       .not("position_lng", "is", null)
       .order("id");

@@ -86,7 +86,9 @@ function loadRoute(options: RouteOptions = {}) {
     errors: [] as unknown[][],
   };
   const failAt = (stage: RouteOptions["throwAt"]) => {
-    if (options.throwAt === stage) throw new Error(`private ${stage} details`);
+    if (options.throwAt === stage) {
+      throw new Error(`private ${stage} details`);
+    }
   };
   const supabase = {
     async rpc(name: string, args: Record<string, string>) {
@@ -163,7 +165,9 @@ function loadRoute(options: RouteOptions = {}) {
                 ? value === USER_ID
                 : column === "avatar_url" && value === state.avatarUrl,
             );
-          if (matches) state.avatarUrl = query.values!.avatar_url;
+          if (matches) {
+            state.avatarUrl = query.values!.avatar_url;
+          }
           if (options.commitUpdateThenFail === "throw") {
             throw new Error("private response lost after DB commit");
           }
@@ -202,7 +206,9 @@ function loadRoute(options: RouteOptions = {}) {
             const data =
               options.uploadData === undefined ? { path } : options.uploadData;
             const error = options.uploadError ?? null;
-            if (!error && data) objects.add(path);
+            if (!error && data) {
+              objects.add(path);
+            }
             return { data, error };
           },
           async remove(paths: string[]) {
@@ -219,9 +225,15 @@ function loadRoute(options: RouteOptions = {}) {
     process: { env: { SUPABASE_STORAGE_BUCKET_PROFILE_IMAGES: BUCKET } },
     console: { error: (...args: unknown[]) => calls.errors.push(args) },
     require(name: string) {
-      if (name === "@/lib/image-utils") return imageUtils;
-      if (name === "@/lib/managed-image-upload") return managedImageUpload;
-      if (name === "next/server") return { NextResponse };
+      if (name === "@/lib/image-utils") {
+        return imageUtils;
+      }
+      if (name === "@/lib/managed-image-upload") {
+        return managedImageUpload;
+      }
+      if (name === "next/server") {
+        return { NextResponse };
+      }
       if (name === "@/lib/supabase/server") {
         return {
           createServerSupabaseClient: async () => {
@@ -338,7 +350,9 @@ for (const method of ["POST", "DELETE"] as const) {
       assert.equal(body.error.includes("삭제는 보류"), false);
       assert.deepEqual(route.calls.removed, []);
       assert.equal(route.objects.has(OLD_PATH), true);
-      if (method === "POST") assert.equal(route.objects.has(NEW_PATH), true);
+      if (method === "POST") {
+        assert.equal(route.objects.has(NEW_PATH), true);
+      }
       assert.equal(
         route.state.avatarUrl,
         options.commitUpdateThenFail
@@ -355,7 +369,9 @@ for (const method of ["POST", "DELETE"] as const) {
       const route = loadRoute({
         beforeUpdate(state) {
           state.avatarUrl = OTHER_URL;
-          if (missing) state.exists = false;
+          if (missing) {
+            state.exists = false;
+          }
         },
       });
       const { response, body } = await route.invoke(method);
@@ -645,7 +661,9 @@ function loadUi(options: UiOptions = {}) {
     reloads: 0,
   };
   const failAt = (stage: UiOptions["throwAt"]) => {
-    if (options.throwAt === stage) throw new Error(`private ${stage} details`);
+    if (options.throwAt === stage) {
+      throw new Error(`private ${stage} details`);
+    }
   };
   const exported = {} as {
     handleFileSelect: (file: File) => Promise<void>;

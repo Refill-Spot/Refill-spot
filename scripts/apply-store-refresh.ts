@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 import {
   buildStoreRefreshPlan,
@@ -17,12 +17,17 @@ import {
 const usage = `Usage: node --import tsx scripts/apply-store-refresh.ts [--apply] [--resume]
   [--observations logs/store-live-verification.json]
   [--mapping logs/recovered-source-links.json]
+  [--approved-plan logs/store-refresh-dry-run.json]
   [--report logs/store-refresh-apply.json] [--config-env .env]
 
-Default: dry-run; loads all 439 current database rows, never writes the database.
+Default: dry-run; loads every current database row, never writes the database.
 --apply requires SUPABASE_SERVICE_ROLE_KEY and saves an exclusive full backup first.
+--approved-plan binds writes to an unchanged, complete dry-run no older than 24 hours.
+Its mapping, observations, full before rows and exact planned updates must match.
 Every update uses an identity/updated_at compare-and-set and full-row read-back.
+Overwritten menus, hours and coordinate mirrors also require atomic before-value CAS.
 Coordinate CAS bounds allow only +/-1e-10 numeric serialization error.
+Approved coordinate-changing rows are held pending independent geometry CAS review.
 refill_items accepts only confirmed explicit main_meal/buffet offerings with evidence.
 General menuItems stay local staging; side-refill offerings are never published here.
 --resume regenerates from current rows and current observation files, not saved updates.
@@ -57,6 +62,12 @@ interface PreviousReport {
   runId: string;
   receipts: Array<{ storeId: number; status: ReceiptStatus }>;
 }
+interface ApprovedPlan {
+  runId: string;
+  generatedAt: string;
+  rows: Map<number, StoreRefreshRow>;
+  receipts: Map<number, Receipt>;
+}
 
 class RefreshFailure extends Error {
   constructor(readonly code: string) {
@@ -72,6 +83,145 @@ async function readJson(path: string, code: string): Promise<unknown> {
   }
 }
 
+function jsonbArrayLiteral(values: unknown[]): string {
+  // refill_items is PostgreSQL jsonb[], not a single jsonb value. Quote each
+  // JSON document as one array element, escaping the array layer separately.
+  return `{${values
+    .map(
+      (value) =>
+        `"${JSON.stringify(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`,
+    )
+    .join(",")}}`;
+}
+
+async function readApprovedPlan(
+  path: string,
+  reportPath: string,
+  mapping: StoreSourceMapping,
+  observations: StoreLiveVerification,
+): Promise<ApprovedPlan> {
+  const approvalPath = resolve(path);
+  if (approvalPath === reportPath) {
+    throw new RefreshFailure("approved-plan-must-differ-from-report");
+  }
+  const approved = (await readJson(
+    approvalPath,
+    "approved-plan-unavailable",
+  )) as {
+    version: number;
+    runId: string;
+    generatedAt: string;
+    mode: string;
+    phase: string;
+    backup: string;
+    allStoresAccounted: boolean;
+    receipts: Receipt[];
+  };
+  if (
+    approved?.version !== 1 ||
+    approved.mode !== "dry-run" ||
+    approved.phase !== "dry-run" ||
+    approved.allStoresAccounted !== true ||
+    typeof approved.runId !== "string" ||
+    !approved.runId ||
+    typeof approved.generatedAt !== "string" ||
+    typeof approved.backup !== "string" ||
+    !Array.isArray(approved.receipts)
+  ) {
+    throw new RefreshFailure("approved-plan-invalid");
+  }
+  const generatedAt = Date.parse(approved.generatedAt);
+  const age = Date.now() - generatedAt;
+  if (
+    !Number.isFinite(generatedAt) ||
+    new Date(generatedAt).toISOString() !== approved.generatedAt ||
+    age < 0 ||
+    age > 86_400_000
+  ) {
+    throw new RefreshFailure("approved-plan-not-fresh");
+  }
+  if (
+    resolve(approved.backup) !== `${approvalPath}.${approved.runId}.backup.json`
+  ) {
+    throw new RefreshFailure("approved-plan-backup-mismatch");
+  }
+  if (resolve(approved.backup) === reportPath) {
+    throw new RefreshFailure("report-must-not-overwrite-approved-backup");
+  }
+  const backup = (await readJson(
+    approved.backup,
+    "approved-plan-backup-unavailable",
+  )) as {
+    version: number;
+    runId: string;
+    createdAt: string;
+    mode: string;
+    rows: StoreRefreshRow[];
+    mapping: StoreSourceMapping;
+    observations: StoreLiveVerification;
+    plan: StoreRefreshPlan;
+  };
+  if (
+    backup?.version !== 1 ||
+    backup.runId !== approved.runId ||
+    backup.mode !== "dry-run" ||
+    backup.createdAt !== approved.generatedAt ||
+    !Array.isArray(backup.rows) ||
+    backup.rows.length < 439 ||
+    backup.rows.some((row) => !row || !Number.isSafeInteger(row.id)) ||
+    new Set(backup.rows.map((row) => row.id)).size !== backup.rows.length ||
+    !Array.isArray(backup.plan?.rows) ||
+    backup.plan.generatedAt !== approved.generatedAt ||
+    approved.receipts.length !== backup.rows.length
+  ) {
+    throw new RefreshFailure("approved-plan-backup-invalid");
+  }
+  if (
+    !isDeepStrictEqual(mapping, backup.mapping) ||
+    !isDeepStrictEqual(observations, backup.observations)
+  ) {
+    throw new RefreshFailure("approved-plan-inputs-mismatch");
+  }
+  let expectedPlan: StoreRefreshPlan;
+  try {
+    expectedPlan = buildStoreRefreshPlan(
+      backup.rows,
+      backup.mapping,
+      backup.observations,
+      approved.generatedAt,
+    );
+  } catch {
+    throw new RefreshFailure("approved-plan-backup-invalid");
+  }
+  // Compare the serialized snapshot contract; optional undefined fields are absent.
+  if (
+    !isDeepStrictEqual(backup.plan, JSON.parse(JSON.stringify(expectedPlan))) ||
+    approved.receipts.some((receipt, index) => {
+      const planned = expectedPlan.rows[index];
+      return (
+        !receipt ||
+        receipt.storeId !== planned.storeId ||
+        receipt.status !== (planned.status === "update" ? "planned" : "held") ||
+        receipt.reason !== planned.reason ||
+        receipt.sourceId !== planned.sourceId ||
+        receipt.observedAt !== planned.observedAt ||
+        !isDeepStrictEqual(receipt.updates, planned.updates) ||
+        !isDeepStrictEqual(receipt.fields, planned.fields)
+      );
+    })
+  ) {
+    throw new RefreshFailure("approved-plan-receipts-mismatch");
+  }
+  return {
+    runId: approved.runId,
+    generatedAt: approved.generatedAt,
+    rows: new Map(backup.rows.map((row) => [row.id, row])),
+    receipts: new Map(
+      approved.receipts.map((receipt) => [receipt.storeId, receipt]),
+    ),
+  };
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -82,6 +232,7 @@ async function main() {
         default: "logs/store-live-verification.json",
       },
       mapping: { type: "string", default: "logs/recovered-source-links.json" },
+      "approved-plan": { type: "string" },
       report: { type: "string", default: "logs/store-refresh-apply.json" },
       "config-env": { type: "string", default: ".env" },
       help: { type: "boolean", default: false },
@@ -94,18 +245,20 @@ async function main() {
   try {
     process.loadEnvFile(values["config-env"]);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw new RefreshFailure("environment-file-unavailable");
+    }
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = values.apply
     ? process.env.SUPABASE_SERVICE_ROLE_KEY
     : process.env.SUPABASE_SERVICE_ROLE_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key)
+  if (!url || !key) {
     throw new RefreshFailure(
       "database-credentials-missing-apply-requires-service-role",
     );
+  }
   const observations = (await readJson(
     values.observations!,
     "observations-file-invalid",
@@ -119,8 +272,18 @@ async function main() {
     [values.observations!, values.mapping!, values["config-env"]!].some(
       (path) => resolve(path) === reportPath,
     )
-  )
+  ) {
     throw new RefreshFailure("report-must-not-overwrite-inputs");
+  }
+  const approval =
+    values["approved-plan"] !== undefined
+      ? await readApprovedPlan(
+          values["approved-plan"],
+          reportPath,
+          mapping,
+          observations,
+        )
+      : undefined;
   let previous: PreviousReport | undefined;
   if (values.resume) {
     const saved = (await readJson(
@@ -137,8 +300,9 @@ async function main() {
           !Number.isSafeInteger(receipt.storeId) ||
           typeof receipt.status !== "string",
       )
-    )
+    ) {
       throw new RefreshFailure("resume-report-invalid");
+    }
     previous = saved;
   }
   // Disable automatic mutation retries, including SDK retries on transient failures.
@@ -162,22 +326,30 @@ async function main() {
       .select("*", { count: "exact" })
       .order("id", { ascending: true })
       .range(offset, offset + 199);
-    if (error || !data || typeof count !== "number")
+    if (error || !data || typeof count !== "number") {
       throw new RefreshFailure("database-snapshot-read-failed");
-    if (expectedTotal === undefined) expectedTotal = count;
-    if (count !== expectedTotal)
+    }
+    if (expectedTotal === undefined) {
+      expectedTotal = count;
+    }
+    if (count !== expectedTotal) {
       throw new RefreshFailure("database-count-changed-during-snapshot");
+    }
     stores.push(...(data as StoreRefreshRow[]));
-    if (stores.length >= expectedTotal) break;
-    if (data.length !== 200)
+    if (stores.length >= expectedTotal) {
+      break;
+    }
+    if (data.length !== 200) {
       throw new RefreshFailure("database-pagination-incomplete");
+    }
   }
   if (
-    stores.length !== 439 ||
+    stores.length < 439 ||
     stores.length !== expectedTotal ||
     new Set(stores.map((store) => store.id)).size !== stores.length
-  )
+  ) {
     throw new RefreshFailure("expected-all-439-unique-stores");
+  }
   if (
     stores.some(
       (store) =>
@@ -191,8 +363,9 @@ async function main() {
         !Object.hasOwn(store, "position_lat") ||
         !Object.hasOwn(store, "position_lng"),
     )
-  )
+  ) {
     throw new RefreshFailure("database-snapshot-contract-invalid");
+  }
   let plan: StoreRefreshPlan;
   try {
     plan = buildStoreRefreshPlan(stores, mapping, observations);
@@ -284,6 +457,8 @@ async function main() {
           version: 1,
           runId,
           previousRunId: previous?.runId,
+          approvedRunId: approval?.runId,
+          approvedPlan: values["approved-plan"],
           updatedAt: new Date().toISOString(),
           generatedAt: plan.generatedAt,
           mode: values.apply ? "apply" : "dry-run",
@@ -306,15 +481,91 @@ async function main() {
     try {
       for (let index = 0; index < stores.length; index++) {
         const receipt = receipts[index];
-        if (receipt.status !== "planned") continue;
+        const approvedReceipt = approval?.receipts.get(receipt.storeId);
+        if (
+          unfinished.has(receipt.storeId) ||
+          (receipt.status !== "planned" &&
+            approvedReceipt?.status !== "planned")
+        ) {
+          continue;
+        }
         const before = stores[index];
         // Recheck freshness against the execution clock, even on a long-running apply.
-        const fresh = buildStoreRefreshPlan([before], mapping, observations)
-          .rows[0];
+        const fresh = buildStoreRefreshPlan(stores, mapping, observations).rows[
+          index
+        ];
+        if (
+          approval &&
+          (Date.now() - Date.parse(approval.generatedAt) > 86_400_000 ||
+            Date.now() < Date.parse(approval.generatedAt) ||
+            approvedReceipt?.status !== "planned" ||
+            fresh.status !== "update" ||
+            fresh.sourceId !== approvedReceipt.sourceId ||
+            fresh.observedAt !== approvedReceipt.observedAt ||
+            !isDeepStrictEqual(fresh.updates, approvedReceipt.updates) ||
+            !isDeepStrictEqual(before, approval.rows.get(before.id)))
+        ) {
+          receipt.status = "held";
+          receipt.reason = "approval-drift-before-write";
+          receipt.fields = fresh.fields;
+          receipt.updates = {};
+          await checkpoint();
+          continue;
+        }
         if (fresh.status !== "update") {
           receipt.status = "held";
           receipt.reason = fresh.reason;
           receipt.fields = fresh.fields;
+          receipt.updates = {};
+          await checkpoint();
+          continue;
+        }
+        if (
+          approval &&
+          [
+            "position_lat",
+            "position_lng",
+            "position_x",
+            "position_y",
+            "geom",
+          ].some((field) => Object.hasOwn(fresh.updates, field))
+        ) {
+          // updated_at is not enforced on every writer. Do not overwrite geom
+          // until its atomic equality contract has been independently verified.
+          receipt.status = "held";
+          receipt.reason = "coordinate-cas-review-required";
+          receipt.updates = {};
+          await checkpoint();
+          continue;
+        }
+        const invalidBusinessCas = (
+          [
+            "refill_items",
+            "open_hours",
+            "break_time",
+            "position_x",
+            "position_y",
+          ] as const
+        ).some((field) => {
+          if (!Object.hasOwn(fresh.updates, field)) {
+            return false;
+          }
+          const value = before[field];
+          if (value === null) {
+            return false;
+          }
+          if (field === "refill_items") {
+            // A top-level string is not a trustworthy jsonb[] snapshot; do not
+            // guess whether it encodes an array or one JSON string element.
+            return !Array.isArray(value);
+          }
+          return field === "position_x" || field === "position_y"
+            ? typeof value !== "number" || !Number.isFinite(value)
+            : typeof value !== "string";
+        });
+        if (invalidBusinessCas) {
+          receipt.status = "held";
+          receipt.reason = "business-field-cas-review-required";
           receipt.updates = {};
           await checkpoint();
           continue;
@@ -341,16 +592,46 @@ async function main() {
         }
         for (const field of ["position_lat", "position_lng"] as const) {
           const coordinate = before[field];
-          if (coordinate === null) query = query.is(field, null);
-          else {
-            if (!Number.isFinite(coordinate))
+          if (coordinate === null) {
+            query = query.is(field, null);
+          } else {
+            if (!Number.isFinite(coordinate)) {
               throw new RefreshFailure("invalid-coordinate-compare-and-set");
+            }
             // PostgREST can round float8 JSON output. Bound only that numeric
             // round-trip error; identity and updated_at remain exact CAS guards.
             query = query
               .gte(field, coordinate - 1e-10)
               .lte(field, coordinate + 1e-10);
           }
+        }
+        for (const field of ["position_x", "position_y"] as const) {
+          if (Object.hasOwn(fresh.updates, field)) {
+            const coordinate = before[field];
+            query =
+              coordinate === null
+                ? query.is(field, null)
+                : query
+                    .gte(field, coordinate! - 1e-10)
+                    .lte(field, coordinate! + 1e-10);
+          }
+        }
+        for (const field of ["open_hours", "break_time"] as const) {
+          if (Object.hasOwn(fresh.updates, field)) {
+            query =
+              before[field] === null
+                ? query.is(field, null)
+                : query.eq(field, before[field]!);
+          }
+        }
+        if (Object.hasOwn(fresh.updates, "refill_items")) {
+          query =
+            before.refill_items === null
+              ? query.is("refill_items", null)
+              : query.eq(
+                  "refill_items",
+                  jsonbArrayLiteral(before.refill_items as unknown[]),
+                );
         }
         const { data, error } = await query.select("id");
         if (error || !data) {
@@ -363,8 +644,9 @@ async function main() {
           await checkpoint();
           continue;
         }
-        if (data.length !== 1 || data[0].id !== before.id)
+        if (data.length !== 1 || data[0].id !== before.id) {
           throw new RefreshFailure("unexpected-write-cardinality");
+        }
         receipt.status = "written_unverified";
         receipt.reason = "awaiting-full-row-verification";
         await checkpoint();
@@ -373,8 +655,9 @@ async function main() {
           .select("*")
           .eq("id", before.id)
           .single();
-        if (readError || !after)
+        if (readError || !after) {
           throw new RefreshFailure("post-write-read-failed");
+        }
         const verification = verifyStoreRefreshResult(
           before,
           fresh.updates,
@@ -433,10 +716,15 @@ async function main() {
   if (
     receipts.some(
       (receipt) =>
-        receipt.status === "conflict" || unfinished.has(receipt.storeId),
+        receipt.status === "conflict" ||
+        receipt.reason === "approval-drift-before-write" ||
+        receipt.reason === "coordinate-cas-review-required" ||
+        receipt.reason === "business-field-cas-review-required" ||
+        unfinished.has(receipt.storeId),
     )
-  )
+  ) {
     process.exitCode = 2;
+  }
 }
 
 main().catch((error: unknown) => {

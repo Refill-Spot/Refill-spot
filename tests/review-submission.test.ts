@@ -47,16 +47,26 @@ function deferred<T>() {
 }
 
 function elements(tree: unknown): Element[] {
-  if (Array.isArray(tree)) return tree.flatMap(elements);
-  if (!tree || typeof tree !== "object" || !("props" in tree)) return [];
+  if (Array.isArray(tree)) {
+    return tree.flatMap(elements);
+  }
+  if (!tree || typeof tree !== "object" || !("props" in tree)) {
+    return [];
+  }
   const element = tree as Element;
   return [element, ...elements(element.props.children)];
 }
 
 function text(tree: unknown): string {
-  if (Array.isArray(tree)) return tree.map(text).join("");
-  if (typeof tree === "string" || typeof tree === "number") return String(tree);
-  if (!tree || typeof tree !== "object" || !("props" in tree)) return "";
+  if (Array.isArray(tree)) {
+    return tree.map(text).join("");
+  }
+  if (typeof tree === "string" || typeof tree === "number") {
+    return String(tree);
+  }
+  if (!tree || typeof tree !== "object" || !("props" in tree)) {
+    return "";
+  }
   return text((tree as Element).props.children);
 }
 
@@ -136,21 +146,26 @@ function loadUi(
   const react = {
     useState: (initial: any) => {
       const index = stateIndex++;
-      if (!(index in states))
+      if (!(index in states)) {
         states[index] = typeof initial === "function" ? initial() : initial;
+      }
       return [
         states[index],
         (value: any) => {
           const next =
             typeof value === "function" ? value(states[index]) : value;
-          if (!Object.is(next, states[index])) dirty = true;
+          if (!Object.is(next, states[index])) {
+            dirty = true;
+          }
           states[index] = next;
         },
       ];
     },
     useRef: (initial: any) => {
       const index = refIndex++;
-      if (!refs[index]) refs[index] = { current: initial };
+      if (!refs[index]) {
+        refs[index] = { current: initial };
+      }
       return refs[index];
     },
     useCallback: (callback: unknown, dependencies: unknown[]) => {
@@ -165,13 +180,17 @@ function loadUi(
       dependencies: unknown[],
     ) => {
       const index = effectIndex++;
-      if (sameDependencies(dependencies, effects[index]?.dependencies)) return;
+      if (sameDependencies(dependencies, effects[index]?.dependencies)) {
+        return;
+      }
       const previous = effects[index];
       effects[index] = { dependencies };
       pendingEffects.push(() => {
         previous?.cleanup?.();
         const cleanup = callback();
-        if (typeof cleanup === "function") effects[index].cleanup = cleanup;
+        if (typeof cleanup === "function") {
+          effects[index].cleanup = cleanup;
+        }
       });
     },
   };
@@ -184,7 +203,9 @@ function loadUi(
   }
   async function planned(plans: Outcome[], fallback: Reply): Promise<Reply> {
     const outcome = plans.length ? plans.shift()! : fallback;
-    if (outcome instanceof Error) throw outcome;
+    if (outcome instanceof Error) {
+      throw outcome;
+    }
     return outcome;
   }
   const fetch = async (url: string, options: Record<string, any> = {}) => {
@@ -286,7 +307,9 @@ function loadUi(
       ...globals,
       exports,
       require(name: string) {
-        if (Object.hasOwn(dependencies, name)) return dependencies[name];
+        if (Object.hasOwn(dependencies, name)) {
+          return dependencies[name];
+        }
         if (
           name === "lucide-react" ||
           name.startsWith("@/components/ui/") ||
@@ -299,8 +322,9 @@ function loadUi(
     });
     return exports;
   }
-  if (surface === "inline")
+  if (surface === "inline") {
     dependencies["@/hooks/use-reviews"] = load("hooks/use-reviews.ts");
+  }
   const Component =
     surface === "dialog"
       ? load("components/review-write-dialog.tsx").ReviewWriteDialog
@@ -356,7 +380,9 @@ function loadUi(
         .props.onChange({ target: { value: "Keep an unfinished menu name" } });
       render();
     }
-    if (!withImage) return;
+    if (!withImage) {
+      return;
+    }
     const file = { name: "review.png", type: "image/png", size: 100 } as File;
     elements(form())
       .find(
@@ -419,7 +445,9 @@ function loadUi(
     storeReads: () => storeReads,
     submit: () => form().props.onSubmit({ preventDefault() {} }),
     key: (key: string) => {
-      for (const listener of listeners) listener({ key });
+      for (const listener of listeners) {
+        listener({ key });
+      }
     },
     flush: async () => {
       await setImmediate();
@@ -655,8 +683,9 @@ for (const surface of ["dialog", "inline"] as const) {
         assertFailure(ui, before);
         assert.equal(ui.saves[0].method, "POST");
         assert.equal(ui.toasts.length, 1);
-        if (outcome.payload?.error)
+        if (outcome.payload?.error) {
           assert.equal(ui.toasts[0].description, outcome.payload.error);
+        }
       }
     });
   }
@@ -667,7 +696,9 @@ test("dialog menu fallback is stable across draft edits without repeated effects
   await ui.flush();
   ui.fill();
   const before = ui.draft();
-  for (let index = 0; index < 10; index++) ui.render();
+  for (let index = 0; index < 10; index++) {
+    ui.render();
+  }
   await ui.flush();
   assert.equal(ui.storeReads(), 1);
   assert.deepEqual(ui.draft(), before);
@@ -706,7 +737,9 @@ test("inline image keyboard navigation uses fresh indices without rebinding list
   ui.key("ArrowLeft");
   ui.render();
   assert.equal(enlarged(), urls[1]);
-  for (let index = 0; index < 3; index++) ui.key("ArrowRight");
+  for (let index = 0; index < 3; index++) {
+    ui.key("ArrowRight");
+  }
   ui.render();
   assert.equal(enlarged(), urls[1]);
   const thumbnail = elements(ui.tree()).find(
@@ -756,7 +789,9 @@ for (const surface of ["dialog", "inline"] as const) {
           ui.toasts[0].description.includes("파일 정리는 보류되었습니다"),
           expectedNotice,
         );
-        if (expectedNotice) assert.ok(ui.toasts[0].description.includes("2개"));
+        if (expectedNotice) {
+          assert.ok(ui.toasts[0].description.includes("2개"));
+        }
       }
     });
   }
@@ -769,7 +804,9 @@ for (const surface of ["dialog", "inline"] as const) {
     ui.render();
     const before = ui.draft();
     assert.equal(ui.content().props.required, true);
-    if (surface === "dialog") assert.match(text(ui.form()), /방문 후기.*필수/);
+    if (surface === "dialog") {
+      assert.match(text(ui.form()), /방문 후기.*필수/);
+    }
     await ui.submit();
     await ui.flush();
     assert.equal(ui.uploads.length, 0);
@@ -807,8 +844,9 @@ test("inline deletion requires HTTP and body success and displays the route's er
     assertFailure(ui, before);
     assert.equal(ui.saves[0].method, "DELETE");
     assert.equal(ui.toasts.length, 1);
-    if (outcome.payload?.error)
+    if (outcome.payload?.error) {
       assert.equal(ui.toasts[0].description, outcome.payload.error);
+    }
   }
 });
 

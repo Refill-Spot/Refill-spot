@@ -9,8 +9,9 @@ import {
 // store associations from a name-only match or historical crawler ID.
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== "--apply"))
+  if (args.some((arg) => arg !== "--apply")) {
     throw Error("Unexpected arguments");
+  }
   process.loadEnvFile(".env");
   const evidence = JSON.parse(
     await readFile("logs/registry-store1851.json", "utf8"),
@@ -20,11 +21,13 @@ async function main() {
     evidence.code !== "0" ||
     evidence.total !== 1 ||
     evidence.records.length !== 1
-  )
+  ) {
     throw Error("Invalid registry response");
+  }
   const age = Date.now() - Date.parse(evidence.observedAt);
-  if (!Number.isFinite(age) || age < 0 || age > 86400000)
+  if (!Number.isFinite(age) || age < 0 || age > 86400000) {
     throw Error("Stale registry observation");
+  }
   const item = evidence.records[0];
   if (
     item.id !== "3240000-101-2004-00022" ||
@@ -32,8 +35,9 @@ async function main() {
     item.status !== "영업/정상" ||
     item.address !== "서울특별시 강동구 강동대로 143-22, 1층 (성내동)" ||
     item.phone !== "02-484-4759"
-  )
+  ) {
     throw Error("Reviewed registry identity changed");
+  }
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -44,20 +48,24 @@ async function main() {
     .select("*")
     .eq("id", 1851)
     .single();
-  if (error || !old) throw Error("Cannot read production row");
+  if (error || !old) {
+    throw Error("Cannot read production row");
+  }
   if (
     old.name !== "채선당올림픽공원점" ||
     old.phone_number !== item.phone ||
     !["서울특별시 강동구 강동대로 성내동", item.address].includes(old.address)
-  )
+  ) {
     throw Error("Production identity mismatch");
+  }
   const coords = registryCoordinates(item.x, item.y);
   const distance = coordinateDistanceMeters(
     { lat: old.position_lat, lng: old.position_lng },
     coords,
   );
-  if (!Number.isFinite(distance) || distance > 100)
+  if (!Number.isFinite(distance) || distance > 100) {
     throw Error("Movement exceeds reviewed correction threshold");
+  }
   const update = {
     address: item.address,
     position_lat: coords.lat,
@@ -69,7 +77,9 @@ async function main() {
     typeof actual === "number" && typeof expected === "number"
       ? Math.abs(actual - expected) < 1e-10
       : actual === expected;
-  const unchanged = Object.entries(update).every(([k, v]) => sameValue(old[k], v));
+  const unchanged = Object.entries(update).every(([k, v]) =>
+    sameValue(old[k], v),
+  );
   console.log(
     JSON.stringify({
       storeId: 1851,
@@ -79,7 +89,9 @@ async function main() {
       fields: Object.keys(update),
     }),
   );
-  if (!args.includes("--apply") || unchanged) return;
+  if (!args.includes("--apply") || unchanged) {
+    return;
+  }
   await mkdir("logs", { recursive: true });
   const receipt = `logs/registry-store1851-${Date.now()}`;
   await writeFile(
@@ -111,14 +123,17 @@ async function main() {
     .eq("position_lng", old.position_lng)
     .eq("updated_at", old.updated_at)
     .select("id");
-  if (writeError || changed?.length !== 1)
+  if (writeError || changed?.length !== 1) {
     throw Error("Write failed or concurrent edit; inspect backup");
+  }
   const { data: after, error: readError } = await db
     .from("stores")
     .select("*")
     .eq("id", 1851)
     .single();
-  if (readError || !after) throw Error("Post-write read failed");
+  if (readError || !after) {
+    throw Error("Post-write read failed");
+  }
   const pass =
     Object.entries(update).every(([k, v]) => sameValue(after[k], v)) &&
     ["name", "phone_number", "refill_items", "open_hours", "image_urls"].every(
@@ -129,7 +144,9 @@ async function main() {
     JSON.stringify({ verified: pass, after }, null, 2),
     { flag: "wx" },
   );
-  if (!pass) throw Error("Post-write mismatch; inspect verification receipt");
+  if (!pass) {
+    throw Error("Post-write mismatch; inspect verification receipt");
+  }
   console.log(
     JSON.stringify({
       applied: 1,

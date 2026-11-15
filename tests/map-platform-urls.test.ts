@@ -72,7 +72,7 @@ for (const provider of providers) {
   });
 
   test(`${provider.key} safely encodes query syntax and Unicode`, () => {
-    const name = `밥집 𠮷/분점?x=1&isCorrectAnswer=true#<script>"'!()*%`;
+    const name = "밥집 𠮷/분점?x=1&isCorrectAnswer=true#<script>\"'!()*%";
     assert.equal(searchTerm(store({ name })), `서울 강남구 ${name}`);
     assert.doesNotMatch(
       provider.generate(store({ name })),
@@ -138,12 +138,18 @@ runInNewContext(
   {
     exports: componentExports,
     require(name: string) {
-      if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
-      if (name === "@/components/ui/button") return { Button: "Button" };
-      if (name === "@/lib/map-platform-urls")
+      if (name === "react/jsx-runtime") {
+        return { jsx, jsxs: jsx };
+      }
+      if (name === "@/components/ui/button") {
+        return { Button: "Button" };
+      }
+      if (name === "@/lib/map-platform-urls") {
         return { generateNaverMapUrl, generateKakaoMapUrl, hasVerifiedPlaceId };
-      if (name === "lucide-react")
+      }
+      if (name === "lucide-react") {
         return { ExternalLink: "ExternalLink", MapPin: "MapPin" };
+      }
       throw Error(`Unexpected dependency ${name}`);
     },
   },
@@ -152,9 +158,11 @@ function inspect(root: Element) {
   const elements: Element[] = [];
   const texts: string[] = [];
   function visit(node: unknown) {
-    if (typeof node === "string") texts.push(node);
-    else if (Array.isArray(node)) node.forEach(visit);
-    else if (node && typeof node === "object" && "props" in node) {
+    if (typeof node === "string") {
+      texts.push(node);
+    } else if (Array.isArray(node)) {
+      node.forEach(visit);
+    } else if (node && typeof node === "object" && "props" in node) {
       const element = node as Element;
       elements.push(element);
       visit(element.props.children);

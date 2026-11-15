@@ -65,7 +65,9 @@ function startDocker(args: string[], input?: string) {
     stderr += chunk;
   });
   child.stdin.on("error", (error: NodeJS.ErrnoException) => {
-    if (error.code !== "EPIPE") stderr += `stdin: ${error.message}\n`;
+    if (error.code !== "EPIPE") {
+      stderr += `stdin: ${error.message}\n`;
+    }
   });
   const timer = setTimeout(() => child.kill(), 45000);
   const done = new Promise<{
@@ -82,7 +84,9 @@ function startDocker(args: string[], input?: string) {
       resolveResult({ code, stdout, stderr });
     });
   });
-  if (input !== undefined) child.stdin.end(input);
+  if (input !== undefined) {
+    child.stdin.end(input);
+  }
   return { child, done, output: () => ({ stdout, stderr }) };
 }
 
@@ -220,7 +224,9 @@ function session(name: string) {
     async marker(value: string) {
       const deadline = Date.now() + 10000;
       while (Date.now() < deadline) {
-        if (running.output().stdout.includes(value)) return;
+        if (running.output().stdout.includes(value)) {
+          return;
+        }
         if (running.child.exitCode !== null) {
           throw new Error(
             `Session exited before ${value}: ${running.output().stderr}`,
@@ -233,8 +239,9 @@ function session(name: string) {
       );
     },
     close() {
-      if (!running.child.stdin.destroyed)
+      if (!running.child.stdin.destroyed) {
         running.child.stdin.end("rollback;\n\\q\n");
+      }
     },
   };
 }
@@ -245,7 +252,9 @@ async function waitForLock(name: string) {
     const waiting = await sql(`select count(*) from pg_catalog.pg_stat_activity
       where datname = current_database() and application_name = ${quote(name)}
         and state = 'active' and wait_event_type = 'Lock';`);
-    if (waiting === "1") return;
+    if (waiting === "1") {
+      return;
+    }
     await delay(25);
   }
   throw new Error(

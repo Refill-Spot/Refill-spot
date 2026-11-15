@@ -87,7 +87,9 @@ test("ordinary menus stay separate and never become refill offerings or app rows
   const input = staging(ordinaryStore());
   const parsed = parseCrawlerStaging(input, now);
   assert.deepEqual(parsed, input);
-  assert.deepEqual(parsed.stores[0].menuItems, [{ name: "냉면", price: "6000원" }]);
+  assert.deepEqual(parsed.stores[0].menuItems, [
+    { name: "냉면", price: "6000원" },
+  ]);
   assert.deepEqual(parsed.stores[0].eligibility.offerings, []);
   assert.equal("refill_items" in parsed.stores[0], false);
   assert.equal("refillItems" in parsed.stores[0], false);
@@ -124,8 +126,12 @@ test("side refills are not counted as full meals or buffets", () => {
 test("preserves verbatim conditions, evidence, opaque menus and nullable provenance", () => {
   const store = confirmedStore();
   store.eligibility.evidence[0].text = "  주말 제외\n2인 이상 / 90분  ";
-  store.eligibility.conditions = ["  주말 제외\n2인 이상 / 90분  ", "추가 주문 필수"];
-  store.eligibility.offerings[0].evidenceText = store.eligibility.evidence[0].text;
+  store.eligibility.conditions = [
+    "  주말 제외\n2인 이상 / 90분  ",
+    "추가 주문 필수",
+  ];
+  store.eligibility.offerings[0].evidenceText =
+    store.eligibility.evidence[0].text;
   store.menuItems = [
     {
       name: "냉면",
@@ -135,7 +141,13 @@ test("preserves verbatim conditions, evidence, opaque menus and nullable provena
     },
     {},
   ];
-  store.priceDetails = [null, "원문", 19000, { condition: "2인 이상" }, ["주말"]];
+  store.priceDetails = [
+    null,
+    "원문",
+    19000,
+    { condition: "2인 이상" },
+    ["주말"],
+  ];
   store.openHoursRaw = " 매일 11:00 ~ 22:00 ";
   store.breakTime = "15:00-17:00";
   store.lastOrder = "21:00";
@@ -153,13 +165,24 @@ test("preserves verbatim conditions, evidence, opaque menus and nullable provena
 
 test("unknown, needs_review and ended records cannot carry offerings", () => {
   for (const status of ["unknown", "needs_review", "ended"] as const) {
-    for (const parseStatus of ["parsed", "missing_section", "parse_error", "legacy_unverified"] as const) {
+    for (const parseStatus of [
+      "parsed",
+      "missing_section",
+      "parse_error",
+      "legacy_unverified",
+    ] as const) {
       const store = confirmedStore();
       store.eligibility.status = status;
       store.eligibility.parseStatus = parseStatus;
-      assert.throws(() => parseCrawlerStaging(staging(store), now), `${status}/${parseStatus}`);
+      assert.throws(
+        () => parseCrawlerStaging(staging(store), now),
+        `${status}/${parseStatus}`,
+      );
       store.eligibility.offerings = [];
-      assert.equal(parseCrawlerStaging(staging(store), now).stores[0].eligibility.status, status);
+      assert.equal(
+        parseCrawlerStaging(staging(store), now).stores[0].eligibility.status,
+        status,
+      );
     }
   }
 });
@@ -169,7 +192,10 @@ test("confirmed records require source identity, URL, observation, parsed eviden
     for (const value of [null, ""]) {
       const store = confirmedStore();
       store.eligibility[field] = value;
-      assert.throws(() => parseCrawlerStaging(staging(store), now), `${field}: ${value}`);
+      assert.throws(
+        () => parseCrawlerStaging(staging(store), now),
+        `${field}: ${value}`,
+      );
     }
   }
   for (const field of ["evidence", "offerings"] as const) {
@@ -177,7 +203,11 @@ test("confirmed records require source identity, URL, observation, parsed eviden
     store.eligibility[field] = [];
     assert.throws(() => parseCrawlerStaging(staging(store), now), field);
   }
-  for (const parseStatus of ["parse_error", "missing_section", "legacy_unverified"] as const) {
+  for (const parseStatus of [
+    "parse_error",
+    "missing_section",
+    "legacy_unverified",
+  ] as const) {
     const store = confirmedStore();
     store.eligibility.parseStatus = parseStatus;
     assert.throws(() => parseCrawlerStaging(staging(store), now), parseStatus);
@@ -216,7 +246,10 @@ test("rejects unsafe or malformed source URLs regardless of eligibility status",
   ]) {
     const store = confirmedStore();
     store.eligibility.sourceUrl = sourceUrl;
-    assert.equal(parseCrawlerStaging(staging(store), now).stores[0].eligibility.sourceUrl, sourceUrl);
+    assert.equal(
+      parseCrawlerStaging(staging(store), now).stores[0].eligibility.sourceUrl,
+      sourceUrl,
+    );
   }
 });
 
@@ -249,7 +282,10 @@ test("rejects invalid, incomplete, timezone-free and future observation times", 
   ]) {
     const store = confirmedStore();
     store.eligibility.observedAt = observedAt;
-    assert.equal(parseCrawlerStaging(staging(store), now).stores[0].eligibility.observedAt, observedAt);
+    assert.equal(
+      parseCrawlerStaging(staging(store), now).stores[0].eligibility.observedAt,
+      observedAt,
+    );
   }
   assert.throws(() => parseCrawlerStaging(staging(), new Date(NaN)), /clock/);
 });
@@ -257,12 +293,16 @@ test("rejects invalid, incomplete, timezone-free and future observation times", 
 test("requires every schema-v1 store and eligibility field even when nullable", () => {
   for (const field of Object.keys(ordinaryStore())) {
     const store = ordinaryStore();
-    delete (store as Partial<CrawlerStagingStore>)[field as keyof CrawlerStagingStore];
+    delete (store as Partial<CrawlerStagingStore>)[
+      field as keyof CrawlerStagingStore
+    ];
     assert.throws(() => parseCrawlerStaging(staging(store), now), field);
   }
   for (const field of Object.keys(ordinaryStore().eligibility)) {
     const store = ordinaryStore();
-    delete (store.eligibility as Partial<CrawlerStagingStore["eligibility"]>)[field as keyof CrawlerStagingStore["eligibility"]];
+    delete (store.eligibility as Partial<CrawlerStagingStore["eligibility"]>)[
+      field as keyof CrawlerStagingStore["eligibility"]
+    ];
     assert.throws(() => parseCrawlerStaging(staging(store), now), field);
   }
 });
@@ -281,7 +321,10 @@ test("rejects unexpected fields, incompatible schema versions, invalid enums and
     staging({ ...store, refill_items: store.menuItems } as CrawlerStagingStore),
     staging({ ...store, name: "" }),
     staging({ ...store, menuItems: [null] } as unknown as CrawlerStagingStore),
-    staging({ ...store, menuItems: ["menu"] } as unknown as CrawlerStagingStore),
+    staging({
+      ...store,
+      menuItems: ["menu"],
+    } as unknown as CrawlerStagingStore),
     staging({ ...store, priceDetails: {} } as unknown as CrawlerStagingStore),
   ];
   for (const eligibility of [
@@ -291,15 +334,39 @@ test("rejects unexpected fields, incompatible schema versions, invalid enums and
     { ...store.eligibility, currentness: "verified" },
     { ...store.eligibility, extra: "secret" },
     { ...store.eligibility, conditions: [null] },
-    { ...store.eligibility, evidence: [{ ...store.eligibility.evidence[0], extra: true }] },
-    { ...store.eligibility, evidence: [{ ...store.eligibility.evidence[0], text: "" }] },
-    { ...store.eligibility, evidence: [{ ...store.eligibility.evidence[0], kind: "inferred" }] },
-    { ...store.eligibility, offerings: [{ ...store.eligibility.offerings[0], scope: "unknown" }] },
-    { ...store.eligibility, offerings: [{ ...store.eligibility.offerings[0], evidenceText: "" }] },
-    { ...store.eligibility, offerings: [{ ...store.eligibility.offerings[0], extra: true }] },
-    { ...store.eligibility, offerings: [{ ...store.eligibility.offerings[0], price: 19000 }] },
+    {
+      ...store.eligibility,
+      evidence: [{ ...store.eligibility.evidence[0], extra: true }],
+    },
+    {
+      ...store.eligibility,
+      evidence: [{ ...store.eligibility.evidence[0], text: "" }],
+    },
+    {
+      ...store.eligibility,
+      evidence: [{ ...store.eligibility.evidence[0], kind: "inferred" }],
+    },
+    {
+      ...store.eligibility,
+      offerings: [{ ...store.eligibility.offerings[0], scope: "unknown" }],
+    },
+    {
+      ...store.eligibility,
+      offerings: [{ ...store.eligibility.offerings[0], evidenceText: "" }],
+    },
+    {
+      ...store.eligibility,
+      offerings: [{ ...store.eligibility.offerings[0], extra: true }],
+    },
+    {
+      ...store.eligibility,
+      offerings: [{ ...store.eligibility.offerings[0], price: 19000 }],
+    },
   ]) {
-    invalidInputs.push({ schemaVersion: 1, stores: [{ ...store, eligibility }] });
+    invalidInputs.push({
+      schemaVersion: 1,
+      stores: [{ ...store, eligibility }],
+    });
   }
   for (const input of invalidInputs) {
     assert.throws(() => parseCrawlerStaging(input, now));
@@ -307,14 +374,36 @@ test("rejects unexpected fields, incompatible schema versions, invalid enums and
 });
 
 test("validates finite coordinate ranges without rejecting valid zero or boundary coordinates", () => {
-  for (const [latitude, longitude] of [[0, 0], [-90, -180], [90, 180], [null, null]]) {
+  for (const [latitude, longitude] of [
+    [0, 0],
+    [-90, -180],
+    [90, 180],
+    [null, null],
+  ]) {
     const store = { ...ordinaryStore(), latitude, longitude };
     assert.equal(parseCrawlerStaging(staging(store), now).stores.length, 1);
   }
-  for (const [latitude, longitude] of [[90.001, 0], [-90.001, 0], [0, 180.001], [0, -180.001], [NaN, 0], [0, Infinity]]) {
-    assert.throws(() => parseCrawlerStaging(staging({ ...ordinaryStore(), latitude, longitude }), now));
+  for (const [latitude, longitude] of [
+    [90.001, 0],
+    [-90.001, 0],
+    [0, 180.001],
+    [0, -180.001],
+    [NaN, 0],
+    [0, Infinity],
+  ]) {
+    assert.throws(() =>
+      parseCrawlerStaging(
+        staging({ ...ordinaryStore(), latitude, longitude }),
+        now,
+      ),
+    );
   }
-  assert.throws(() => parseCrawlerStaging({ schemaVersion: 1, stores: [{ ...ordinaryStore(), latitude: "37.5" }] }, now));
+  assert.throws(() =>
+    parseCrawlerStaging(
+      { schemaVersion: 1, stores: [{ ...ordinaryStore(), latitude: "37.5" }] },
+      now,
+    ),
+  );
   const result = review({ ...confirmedStore(), latitude: 0, longitude: 0 });
   assert.deepEqual(result.records[0].missingRequiredPublicDetails, []);
 });
@@ -339,8 +428,18 @@ test("review counts eligibility, scope and absent public details without ever au
     parseError,
   );
   assert.equal(result.totalStores, 6);
-  assert.deepEqual(result.countsByEligibility, { confirmed: 3, needs_review: 1, ended: 1, unknown: 1 });
-  assert.deepEqual(result.countsByScope, { main_meal: 1, buffet: 1, side_refill: 1, unknown: 3 });
+  assert.deepEqual(result.countsByEligibility, {
+    confirmed: 3,
+    needs_review: 1,
+    ended: 1,
+    unknown: 1,
+  });
+  assert.deepEqual(result.countsByScope, {
+    main_meal: 1,
+    buffet: 1,
+    side_refill: 1,
+    unknown: 3,
+  });
   assert.deepEqual(result.missingRequiredPublicDetails, {
     address: 3,
     latitude: 3,
@@ -366,7 +465,14 @@ test("review counts eligibility, scope and absent public details without ever au
   }
   assert.deepEqual(result.records[0].reviewReasons, ["currentness_unverified"]);
   assert.deepEqual(result.records[1].reviewReasons, ["currentness_unverified"]);
-  assert.deepEqual(result.records[5].missingRequiredPublicDetails, ["address", "latitude", "longitude", "phoneNumber", "price", "openHours"]);
+  assert.deepEqual(result.records[5].missingRequiredPublicDetails, [
+    "address",
+    "latitude",
+    "longitude",
+    "phoneNumber",
+    "price",
+    "openHours",
+  ]);
 });
 
 test("empty staging has no queued records and still grants no publication permission", () => {
@@ -375,26 +481,48 @@ test("empty staging has no queued records and still grants no publication permis
   assert.deepEqual(result.records, []);
   assert.equal(result.publicationAllowed, false);
   assert.equal(result.reviewRequired, false);
-  assert.equal(Object.values(result.countsByEligibility).reduce((a, b) => a + b, 0), 0);
+  assert.equal(
+    Object.values(result.countsByEligibility).reduce((a, b) => a + b, 0),
+    0,
+  );
 });
 
 function runCli(args: string[], preload?: string) {
-  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, [
-      ...(preload ? ["--import", pathToFileURL(preload).href] : []),
-      "--import", "tsx", "scripts/check-crawler-staging.ts", ...args,
-    ], { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk) => { stdout += chunk; });
-    child.stderr.on("data", (chunk) => { stderr += chunk; });
-    const timer = setTimeout(() => {
-      child.kill();
-      reject(Error("Staging CLI exceeded fixture timeout"));
-    }, 30_000);
-    child.on("error", (error) => { clearTimeout(timer); reject(error); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
-  });
+  return new Promise<{ code: number | null; stdout: string; stderr: string }>(
+    (resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [
+          ...(preload ? ["--import", pathToFileURL(preload).href] : []),
+          "--import",
+          "tsx",
+          "scripts/check-crawler-staging.ts",
+          ...args,
+        ],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      const timer = setTimeout(() => {
+        child.kill();
+        reject(Error("Staging CLI exceeded fixture timeout"));
+      }, 30_000);
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ code, stdout, stderr });
+      });
+    },
+  );
 }
 
 test("offline CLI emits only sanitized aggregates with review flags and leaves the export unchanged", async () => {
@@ -405,15 +533,19 @@ test("offline CLI emits only sanitized aggregates with review flags and leaves t
     const store = confirmedStore();
     store.name = "private-business-name";
     store.eligibility.sourceId = "private-source-identity";
-    store.eligibility.sourceUrl = "https://example.org/private-source?token=private-token";
+    store.eligibility.sourceUrl =
+      "https://example.org/private-source?token=private-token";
     store.eligibility.evidence[0].text = "private-provider-text";
     const original = JSON.stringify(staging(store));
     await writeFile(file, original);
-    await writeFile(preload, `import { Socket } from "node:net";
+    await writeFile(
+      preload,
+      `import { Socket } from "node:net";
 const forbidden = () => { throw Error("Network is forbidden in offline staging validation"); };
 globalThis.fetch = forbidden;
 Socket.prototype.connect = forbidden;
-`);
+`,
+    );
     const result = await runCli([file], preload);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(result.stderr, "");
@@ -421,12 +553,20 @@ Socket.prototype.connect = forbidden;
     assert.equal(output.valid, true);
     assert.equal(output.schemaVersion, 1);
     assert.equal(output.totalStores, 1);
-    assert.deepEqual(output.countsByEligibility, { confirmed: 1, needs_review: 0, ended: 0, unknown: 0 });
+    assert.deepEqual(output.countsByEligibility, {
+      confirmed: 1,
+      needs_review: 0,
+      ended: 0,
+      unknown: 0,
+    });
     assert.deepEqual(output.publicationStatusCounts, { needs_review: 1 });
     assert.equal(output.publicationAllowed, false);
     assert.equal(output.reviewRequiredFlags.currentnessUnverified, true);
     assert.equal("records" in output, false);
-    assert.doesNotMatch(result.stdout, /private-|sourceId|sourceUrl|evidenceText|menuItems|refill_items/);
+    assert.doesNotMatch(
+      result.stdout,
+      /private-|sourceId|sourceUrl|evidenceText|menuItems|refill_items/,
+    );
     assert.equal(await readFile(file, "utf8"), original);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -439,8 +579,20 @@ test("CLI errors are nonzero, sanitized and never echo invalid values or input p
   try {
     for (const content of [
       "malformed-json-private-text",
-      JSON.stringify({ schemaVersion: 1, stores: [], "private-extra-key": "private-secret" }),
-      JSON.stringify(staging({ ...confirmedStore(), eligibility: { ...confirmedStore().eligibility, sourceUrl: "https://user:private-secret@example.org/" } })),
+      JSON.stringify({
+        schemaVersion: 1,
+        stores: [],
+        "private-extra-key": "private-secret",
+      }),
+      JSON.stringify(
+        staging({
+          ...confirmedStore(),
+          eligibility: {
+            ...confirmedStore().eligibility,
+            sourceUrl: "https://user:private-secret@example.org/",
+          },
+        }),
+      ),
     ]) {
       await writeFile(file, content);
       const result = await runCli([file]);
@@ -452,7 +604,13 @@ test("CLI errors are nonzero, sanitized and never echo invalid values or input p
       assert.equal(output.publicationAllowed, false);
       assert.doesNotMatch(result.stderr, /private-|example\.org|user|ZodError/);
     }
-    for (const args of [[], [file, file], ["https://example.org/private-token"], ["\\\\private-server\\share\\private-file.json"], ["--apply"]]) {
+    for (const args of [
+      [],
+      [file, file],
+      ["https://example.org/private-token"],
+      ["\\\\private-server\\share\\private-file.json"],
+      ["--apply"],
+    ]) {
       const result = await runCli(args);
       assert.equal(result.code, 1);
       assert.equal(result.stdout, "");

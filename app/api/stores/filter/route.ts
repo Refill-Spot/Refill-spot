@@ -1,5 +1,6 @@
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { calculateDistance } from "@/lib/distance";
+import { excludedStoreIdsFilter } from "@/lib/store-publication";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { buildStoreSearchFilter, storeFilterSchema } from "@/lib/validations";
@@ -68,12 +69,17 @@ export async function POST(request: NextRequest) {
 
   try {
     const supabase = await createServerSupabaseClient();
-    let queryBuilder = supabase.from("stores").select(`
+    let queryBuilder = supabase
+      .from("stores")
+      .select(
+        `
       *,
       categories:store_categories(
         category:categories(name)
       )
-    `);
+    `,
+      )
+      .not("id", "in", excludedStoreIdsFilter);
     if (query) {
       queryBuilder = queryBuilder.or(buildStoreSearchFilter(query));
     }

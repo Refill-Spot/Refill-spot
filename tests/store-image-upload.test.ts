@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as imageUtils from "../lib/image-utils";
+import * as storePublication from "../lib/store-publication";
 
 const FILE_ID = "11111111-1111-4111-8111-111111111111";
 const BUCKET = "custom-store-images";
@@ -54,7 +55,9 @@ function loadRoute(options: RouteOptions = {}) {
     events: [] as string[],
   };
   const failAt = (stage: RouteOptions["throwAt"]) => {
-    if (options.throwAt === stage) throw new Error(`private ${stage} details`);
+    if (options.throwAt === stage) {
+      throw new Error(`private ${stage} details`);
+    }
   };
   const supabase = {
     auth: {
@@ -139,10 +142,19 @@ function loadRoute(options: RouteOptions = {}) {
     process: { env: { SUPABASE_STORAGE_BUCKET_STORE_IMAGES: BUCKET } },
     console: { error() {} },
     require(name: string) {
-      if (name === "@/lib/image-utils") return imageUtils;
-      if (name === "next/server") return { NextResponse };
-      if (name === "uuid") return { v4: () => FILE_ID };
-      if (name === "@/lib/supabase/server")
+      if (name === "@/lib/image-utils") {
+        return imageUtils;
+      }
+      if (name === "@/lib/store-publication") {
+        return storePublication;
+      }
+      if (name === "next/server") {
+        return { NextResponse };
+      }
+      if (name === "uuid") {
+        return { v4: () => FILE_ID };
+      }
+      if (name === "@/lib/supabase/server") {
         return {
           createServerSupabaseClient: async () => {
             calls.clients++;
@@ -150,6 +162,7 @@ function loadRoute(options: RouteOptions = {}) {
             return supabase;
           },
         };
+      }
       throw new Error(`Unexpected route dependency: ${name}`);
     },
   });
@@ -292,12 +305,13 @@ test("exactly one binary file field is required, not duplicates, missing files o
   const string = new FormData();
   string.append("file", "store.jpg");
   const duplicate = new FormData();
-  for (let index = 0; index < 2; index++)
+  for (let index = 0; index < 2; index++) {
     duplicate.append(
       "file",
       new Blob([JPEG], { type: "image/jpeg" }),
       "store.jpg",
     );
+  }
   for (const formData of [empty, string, duplicate]) {
     const route = loadRoute();
     assert.equal(
@@ -464,7 +478,9 @@ function loadUi(options: UiOptions = {}) {
     events: [] as string[],
   };
   const failAt = (stage: UiOptions["throwAt"]) => {
-    if (options.throwAt === stage) throw new Error(`private ${stage} details`);
+    if (options.throwAt === stage) {
+      throw new Error(`private ${stage} details`);
+    }
   };
   const builder = {
     update(value: { image_urls: string[] }) {

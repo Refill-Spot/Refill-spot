@@ -88,7 +88,9 @@ function isProviderCandidate(
   value: unknown,
   platform: Platform,
 ): value is PlaceCandidate {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value)) {
+    return false;
+  }
   if (
     typeof value.id !== "string" ||
     value.id.trim() !== value.id ||
@@ -184,14 +186,18 @@ export async function syncStorePlatform(
   } catch {
     return { ...result, status: "error", reason: "matching-failed" };
   }
-  if (match.status !== "matched") return { ...result, ...match };
+  if (match.status !== "matched") {
+    return { ...result, ...match };
+  }
 
   const matched = { ...result, ...match };
   const currentId = existingPlaceId(snapshot, platform);
   if (currentId !== null && currentId !== match.candidate.id) {
     return { ...matched, status: "conflict", reason: "existing-id-conflict" };
   }
-  if (!deps.apply) return matched;
+  if (!deps.apply) {
+    return matched;
+  }
 
   try {
     const applied = await deps.apply(
@@ -310,10 +316,16 @@ export function canReuseResult(
         match.status === result.status
       );
     }
-    if (!isProviderCandidate(result.candidate, platform)) return false;
+    if (!isProviderCandidate(result.candidate, platform)) {
+      return false;
+    }
     const currentId = existingPlaceId(store, platform);
-    if (currentId !== null && currentId !== result.candidate.id) return false;
-    if (result.applied && currentId !== result.candidate.id) return false;
+    if (currentId !== null && currentId !== result.candidate.id) {
+      return false;
+    }
+    if (result.applied && currentId !== result.candidate.id) {
+      return false;
+    }
     return (
       match.status === "matched" &&
       sameCandidate(match.candidate, result.candidate)

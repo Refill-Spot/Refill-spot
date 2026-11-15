@@ -50,17 +50,24 @@ function loadRoute(
     URL,
     console: { error() {} },
     require(name: string) {
-      if (name === "@/lib/api-response") return responses;
-      if (name === "@/lib/validations") return validations;
-      if (name === "@/lib/logger") return { apiLogger: { error() {} } };
-      if (name === "@/lib/auth-utils")
+      if (name === "@/lib/api-response") {
+        return responses;
+      }
+      if (name === "@/lib/validations") {
+        return validations;
+      }
+      if (name === "@/lib/logger") {
+        return { apiLogger: { error() {} } };
+      }
+      if (name === "@/lib/auth-utils") {
         return {
           async checkAdminAccessForAPI() {
             calls.adminChecks++;
             return { isAdmin: options.isAdmin === true, status: 403 };
           },
         };
-      if (name === "@/lib/supabase/server")
+      }
+      if (name === "@/lib/supabase/server") {
         return {
           createRouteHandlerSupabaseClient() {
             calls.clients++;
@@ -99,6 +106,7 @@ function loadRoute(
             };
           },
         };
+      }
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });
@@ -450,15 +458,25 @@ test("contact listing remains admin-only and historical messages are not rewritt
 
 type Element = { type: unknown; props: Record<string, any> };
 function elements(tree: unknown): Element[] {
-  if (Array.isArray(tree)) return tree.flatMap(elements);
-  if (!tree || typeof tree !== "object" || !("props" in tree)) return [];
+  if (Array.isArray(tree)) {
+    return tree.flatMap(elements);
+  }
+  if (!tree || typeof tree !== "object" || !("props" in tree)) {
+    return [];
+  }
   const element = tree as Element;
   return [element, ...elements(element.props.children)];
 }
 function text(tree: unknown): string {
-  if (Array.isArray(tree)) return tree.map(text).join("");
-  if (typeof tree === "string") return tree;
-  if (!tree || typeof tree !== "object" || !("props" in tree)) return "";
+  if (Array.isArray(tree)) {
+    return tree.map(text).join("");
+  }
+  if (typeof tree === "string") {
+    return tree;
+  }
+  if (!tree || typeof tree !== "object" || !("props" in tree)) {
+    return "";
+  }
   return text((tree as Element).props.children);
 }
 function loadPage() {
@@ -476,13 +494,16 @@ function loadPage() {
       return { json: async () => ({ success: true }) };
     },
     require(name: string) {
-      if (name === "react/jsx-runtime")
+      if (name === "react/jsx-runtime") {
         return { jsx, jsxs: jsx, Fragment: "Fragment" };
-      if (name === "react")
+      }
+      if (name === "react") {
         return {
           useState(initial: unknown) {
             const index = stateIndex++;
-            if (!(index in states)) states[index] = initial;
+            if (!(index in states)) {
+              states[index] = initial;
+            }
             return [
               states[index],
               (value: any) => {
@@ -492,18 +513,24 @@ function loadPage() {
             ];
           },
         };
-      if (name === "@/lib/validations") return validations;
-      if (name === "next/navigation")
+      }
+      if (name === "@/lib/validations") {
+        return validations;
+      }
+      if (name === "next/navigation") {
         return { useRouter: () => ({ back() {} }) };
-      if (name === "@/components/ui/use-toast")
+      }
+      if (name === "@/components/ui/use-toast") {
         return {
           useToast: () => ({
             toast: (value: Record<string, string>) => toasts.push(value),
           }),
         };
-      if (name === "lucide-react")
+      }
+      if (name === "lucide-react") {
         return { ArrowLeft: "icon", Mail: "icon", Store: "icon" };
-      if (name.startsWith("@/components/ui/"))
+      }
+      if (name.startsWith("@/components/ui/")) {
         return Object.fromEntries(
           [
             "Button",
@@ -517,6 +544,7 @@ function loadPage() {
             "Textarea",
           ].map((key) => [key, key]),
         );
+      }
       throw new Error(`Unexpected dependency: ${name}`);
     },
   });

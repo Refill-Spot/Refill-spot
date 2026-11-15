@@ -37,10 +37,11 @@ const sourceUrlSchema = z
 const observedAtSchema = z
   .string()
   .datetime({ offset: true })
-  .regex(
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/,
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/)
+  .refine(
+    (value) => Number.isFinite(Date.parse(value)),
+    "Invalid observation time",
   )
-  .refine((value) => Number.isFinite(Date.parse(value)), "Invalid observation time")
   .nullable();
 
 const evidenceSchema = z
@@ -96,7 +97,8 @@ const eligibilitySchema = z
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: [field],
-          message: "Confirmed evidence requires source identity, URL and observation time",
+          message:
+            "Confirmed evidence requires source identity, URL and observation time",
         });
       }
     }
@@ -151,7 +153,9 @@ export function parseCrawlerStaging(
   now: Date = new Date(),
 ): CrawlerStaging {
   const nowTime = now.getTime();
-  if (!Number.isFinite(nowTime)) throw Error("Invalid staging validation clock");
+  if (!Number.isFinite(nowTime)) {
+    throw Error("Invalid staging validation clock");
+  }
   return crawlerStagingSchema
     .superRefine((value, context) => {
       value.stores.forEach((store, index) => {
@@ -209,13 +213,19 @@ export function buildStagingReview(data: CrawlerStaging) {
       const value = store[field];
       return value === null || (typeof value === "string" && !value.trim());
     });
-    for (const field of missing) missingRequiredPublicDetails[field] += 1;
+    for (const field of missing) {
+      missingRequiredPublicDetails[field] += 1;
+    }
     const reviewReasons: ReviewReason[] = ["currentness_unverified"];
-    if (status !== "confirmed") reviewReasons.push("eligibility_unconfirmed");
+    if (status !== "confirmed") {
+      reviewReasons.push("eligibility_unconfirmed");
+    }
     if (scope !== "main_meal" && scope !== "buffet") {
       reviewReasons.push("meal_scope_required");
     }
-    if (missing.length > 0) reviewReasons.push("missing_public_details");
+    if (missing.length > 0) {
+      reviewReasons.push("missing_public_details");
+    }
     return {
       storeIndex,
       eligibilityStatus: status,

@@ -17,7 +17,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "type-check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=2 tests/*.test.ts",
     "test:image-lifecycle": "node --import tsx --test tests/integration/image-lifecycle.test.ts",
     "places:sync": "node --import tsx scripts/sync-place-links.ts",
     "check-all": "pnpm run type-check && pnpm run lint && pnpm run format:check"

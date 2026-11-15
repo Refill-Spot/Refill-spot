@@ -78,7 +78,9 @@ function mockClient(options: MockOptions = {}, row = reservation()) {
       calls.events.push(name);
       calls.rpcs.push({ name, args });
       if (name === "reserve_managed_image") {
-        if (options.reserveThrows) throw new Error("Reservation timed out");
+        if (options.reserveThrows) {
+          throw new Error("Reservation timed out");
+        }
         return {
           data: Object.hasOwn(options, "reserveData")
             ? options.reserveData
@@ -87,7 +89,9 @@ function mockClient(options: MockOptions = {}, row = reservation()) {
         };
       }
       assert.equal(name, "finalize_managed_image");
-      if (options.finalizeThrows) throw new Error("Finalization timed out");
+      if (options.finalizeThrows) {
+        throw new Error("Finalization timed out");
+      }
       return {
         data: Object.hasOwn(options, "finalizeData")
           ? options.finalizeData
@@ -98,8 +102,9 @@ function mockClient(options: MockOptions = {}, row = reservation()) {
     storage: {
       from(bucket: string) {
         calls.buckets.push(bucket);
-        if (options.storageThrows)
+        if (options.storageThrows) {
           throw new Error("Storage client unavailable");
+        }
         return {
           async upload(
             path: string,
@@ -108,7 +113,9 @@ function mockClient(options: MockOptions = {}, row = reservation()) {
           ) {
             calls.events.push("upload");
             calls.uploads.push({ path, file, options: uploadOptions });
-            if (options.uploadThrows) throw new Error("Upload timed out");
+            if (options.uploadThrows) {
+              throw new Error("Upload timed out");
+            }
             return {
               data: Object.hasOwn(options, "uploadData")
                 ? options.uploadData

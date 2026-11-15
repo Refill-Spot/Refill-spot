@@ -22,8 +22,9 @@ test("missing, nonfinite, swapped and outside-region coordinates are rejected", 
     ["0", "447221"],
     ["447221", "210707"],
     ["1", "1"],
-  ])
+  ]) {
     assert.throws(() => registryCoordinates(x, y));
+  }
 });
 test("distance detects large movements instead of silently treating them as correction", () => {
   assert.ok(

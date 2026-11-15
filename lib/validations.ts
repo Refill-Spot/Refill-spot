@@ -130,13 +130,16 @@ const evidenceUrlSchema = z
   .trim()
   .max(2048)
   .refine((value) => {
-    if (!value) return true;
+    if (!value) {
+      return true;
+    }
     if (
       !/^https?:\/\//i.test(value) ||
       /^https?:\/\/[^/?#]*@/i.test(value) ||
       /[\s\u0000-\u001f\u007f]/.test(value)
-    )
+    ) {
       return false;
+    }
     try {
       const url = new URL(value);
       return Boolean(url.hostname) && !url.username && !url.password;
@@ -149,9 +152,12 @@ const observedDateSchema = z
   .string()
   .trim()
   .refine((value) => {
-    if (!value) return true;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000"))
+    if (!value) {
+      return true;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) {
       return false;
+    }
     const date = new Date(`${value}T00:00:00Z`);
     return (
       !Number.isNaN(date.getTime()) &&
@@ -178,7 +184,9 @@ const contactSubmissionFieldsSchema = z.object({
 export function buildContactMessage(
   value: z.infer<typeof contactSubmissionFieldsSchema>,
 ): string {
-  if (value.type !== "store_registration") return value.message;
+  if (value.type !== "store_registration") {
+    return value.message;
+  }
   const scopeLabels = {
     meal: "식사·주메뉴 무한리필",
     buffet: "뷔페",
@@ -199,10 +207,14 @@ export function buildContactMessage(
 
 export const contactSubmissionSchema =
   contactSubmissionFieldsSchema.superRefine((value, context) => {
-    if (value.type !== "store_registration") return;
+    if (value.type !== "store_registration") {
+      return;
+    }
     const issue = (path: string, message: string) =>
       context.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
-    if (!value.storeName) issue("storeName", "가게명을 입력해 주세요.");
+    if (!value.storeName) {
+      issue("storeName", "가게명을 입력해 주세요.");
+    }
     const address = seoulAddressPattern.exec(value.storeAddress || "");
     if (!address || additionalDistrictPattern.test(address[2])) {
       issue(

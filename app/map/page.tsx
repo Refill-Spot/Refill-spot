@@ -60,6 +60,21 @@ const categories = [
   "디저트",
 ];
 
+type StoreQuery = {
+  key: string;
+  filters: {
+    lat?: number;
+    lng?: number;
+    radius?: number;
+    minRating?: number;
+    categories?: string[];
+    query?: string;
+  };
+  page: number;
+  hasMore: boolean;
+  baseLoading: boolean;
+};
+
 function HomeContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -74,10 +89,11 @@ function HomeContent() {
 
   // 지도 및 페이지네이션 관련 상태
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [allStores, setAllStores] = useState<Store[]>([]);
+  const activeQueryRef = useRef<StoreQuery | null>(null);
+  const pendingRequestRef = useRef<{ cancel: () => void } | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [filterUsesSheet, setFilterUsesSheet] = useState(false);
   const [isResultsExpanded, setIsResultsExpanded] = useState(false);
@@ -226,6 +242,15 @@ function HomeContent() {
     selectionOriginRef.current = null;
   }, [selectedStore, isMapExpanded, isResultsExpanded, isDesktop]);
 
+  const cancelStoreRequest = useCallback(() => {
+    activeQueryRef.current = null;
+    const pendingRequest = pendingRequestRef.current;
+    pendingRequestRef.current = null;
+    pendingRequest?.cancel();
+  }, []);
+
+  useEffect(() => cancelStoreRequest, [cancelStoreRequest]);
+
   // 가게 목록 가져오기 (페이지네이션 지원)
   const fetchStores = useCallback(
     async (
@@ -249,78 +274,117 @@ function HomeContent() {
         query,
       });
 
-      if (!append) {
-        setLoading(true);
-        setError(null);
-        setSelectedStore(null);
-      } else {
-        setLoadingMore(true);
+      const coordinates = coordinateSchema.safeParse({
+        latitude: lat,
+        longitude: lng,
+      });
+      const params = new URLSearchParams();
+      if (coordinates.success) {
+        params.set("lat", coordinates.data.latitude.toString());
+        params.set("lng", coordinates.data.longitude.toString());
+        params.set("radius", (radius || 5).toString());
+        params.set("limit", "20");
+        if (minRating && minRating > 0) {
+          params.set("minRating", minRating.toString());
+        }
+        if (categories && categories.length > 0) {
+          params.set("categories", categories.join(","));
+        }
+        if (query?.trim()) {
+          params.set("query", query.trim());
+        }
       }
 
+      const key = params.toString();
+      let activeQuery = activeQueryRef.current;
+      if (append) {
+        if (
+          activeQuery?.key !== key ||
+          activeQuery.baseLoading ||
+          pendingRequestRef.current ||
+          !activeQuery.hasMore ||
+          page !== activeQuery.page + 1
+        ) {
+          return null;
+        }
+        setLoadingMore(true);
+      } else {
+        cancelStoreRequest();
+        activeQuery = {
+          key,
+          filters: {
+            lat,
+            lng,
+            radius,
+            minRating,
+            categories: categories && [...categories],
+            query,
+          },
+          page: 1,
+          hasMore: false,
+          baseLoading: true,
+        };
+        activeQueryRef.current = activeQuery;
+        setLoading(true);
+        setLoadingMore(false);
+        setHasMore(false);
+        setError(null);
+        setSelectedStore(null);
+      }
+
+      const queryOwner = activeQuery;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      let timedOut = false;
+      let interrupt!: (error: Error) => void;
+      const interrupted = new Promise<never>((_, reject) => {
+        interrupt = reject;
+      });
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        interrupt(new Error("Store request timed out"));
+        controller.abort();
+      }, 10000);
+      const request = {
+        cancel: () => {
+          clearTimeout(timeoutId);
+          interrupt(new Error("Store request superseded"));
+          controller.abort();
+        },
+      };
+      pendingRequestRef.current = request;
+      const ownsRequest = () =>
+        pendingRequestRef.current === request &&
+        activeQueryRef.current === queryOwner;
 
       try {
-        let url = "/api/stores";
-        const coordinates = coordinateSchema.safeParse({
-          latitude: lat,
-          longitude: lng,
-        });
         if (coordinates.success) {
-          const params = new URLSearchParams({
-            lat: coordinates.data.latitude.toString(),
-            lng: coordinates.data.longitude.toString(),
-            radius: (radius || 5).toString(),
-            page: page.toString(),
-            limit: "20",
-          });
-
-          if (minRating && minRating > 0) {
-            params.append("minRating", minRating.toString());
-          }
-
-          if (categories && categories.length > 0) {
-            params.append("categories", categories.join(","));
-          }
-
-          if (query?.trim()) {
-            params.append("query", query.trim());
-          }
-
-          url += `?${params.toString()}`;
+          params.set("page", page.toString());
         }
+        const url = `/api/stores${params.size ? `?${params.toString()}` : ""}`;
 
         apiLogger.debug("API 요청 URL", { url });
-        apiLogger.debug("API 요청 파라미터", {
-          lat: lat,
-          lng: lng,
-          radius: radius || 5,
-          page: page,
-          limit: "20",
-          minRating,
-          categories,
-          query,
-        });
-
-        const response = await fetch(url, {
-          signal: controller.signal,
-          headers: {
-            "Cache-Control": "no-cache",
-          },
-        });
-
-        apiLogger.debug("API 응답 상태", { status: response.status });
-
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(
-            `HTTP error! status: ${response.status} - ${errorText}`,
-          );
+        // The deadline also covers body parsing when the transport ignores abort.
+        const data = await Promise.race([
+          (async () => {
+            const response = await fetch(url, {
+              signal: controller.signal,
+              headers: { "Cache-Control": "no-cache" },
+            });
+            if (!response.ok) {
+              const errorText = await response.text();
+              throw new Error(
+                `HTTP error! status: ${response.status} - ${errorText}`,
+              );
+            }
+            return response.json();
+          })(),
+          interrupted,
+        ]);
+        if (!ownsRequest()) {
+          return null;
         }
 
-        const data = await response.json();
         apiLogger.debug("API 응답 데이터", data);
-
         if (!data.success || data.error) {
           throw new Error(
             data.error?.message ||
@@ -330,8 +394,6 @@ function HomeContent() {
 
         const storeData = data.data || [];
         const pagination = data.pagination || {};
-
-        apiLogger.debug("가게 데이터 개수", { count: storeData.length });
 
         if (append) {
           setStores((prevStores) => [...prevStores, ...storeData]);
@@ -344,8 +406,9 @@ function HomeContent() {
           );
         }
 
-        setHasMore(pagination.hasMore || false);
-        setCurrentPage(pagination.page || 1);
+        queryOwner.hasMore = Boolean(pagination.hasMore);
+        queryOwner.page = page;
+        setHasMore(queryOwner.hasMore);
 
         if (storeData.length === 0 && !append) {
           toast({
@@ -353,76 +416,76 @@ function HomeContent() {
             description: "해당 지역에 등록된 가게가 없습니다.",
           });
         }
+        return queryOwner;
       } catch (err) {
+        if (!ownsRequest()) {
+          return null;
+        }
         apiLogger.error("fetchStores 오류:", err);
+        const errorMessage = timedOut
+          ? "요청 시간이 초과되었습니다. 다시 시도해주세요."
+          : "가게 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.";
         if (!append) {
           setStores([]);
           setAllStores([]);
           setHasMore(false);
-        }
-        setSelectedStore(null);
-        if (err instanceof Error && err.name === "AbortError") {
-          setError("요청 시간이 초과되었습니다. 다시 시도해주세요.");
-          toast({
-            title: "시간 초과",
-            description:
-              "요청 시간이 초과되었습니다. 네트워크 상태를 확인해주세요.",
-            variant: "destructive",
-          });
-        } else {
-          const errorMessage =
-            "가게 정보를 불러오지 못했습니다. 잠시 후 다시 시도해주세요.";
+          setSelectedStore(null);
           setError(errorMessage);
-          toast({
-            title: "오류",
-            description: errorMessage,
-            variant: "destructive",
-          });
         }
+        toast({
+          title: timedOut ? "시간 초과" : "오류",
+          description: timedOut
+            ? "요청 시간이 초과되었습니다. 네트워크 상태를 확인해주세요."
+            : errorMessage,
+          variant: "destructive",
+        });
+        return null;
       } finally {
         clearTimeout(timeoutId);
-        setLoading(false);
-        setLoadingMore(false);
+        if (ownsRequest()) {
+          pendingRequestRef.current = null;
+          queryOwner.baseLoading = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [toast],
+    [toast, cancelStoreRequest],
   );
 
   // 더보기 함수
   const loadMoreStores = useCallback(() => {
-    if (!userLocation || loadingMore || !hasMore) {
+    const activeQuery = activeQueryRef.current;
+    if (!activeQuery) {
       return;
     }
-
-    // 현재 URL 파라미터에서 필터 정보 추출
-    const currentCategories = searchParams.get("categories");
-    const currentDistance = searchParams.get("distance");
-    const currentRating =
-      searchParams.get("rating") || searchParams.get("minRating");
-    const currentQuery = searchParams.get("q") || searchParams.get("query");
-
-    const nextPage = currentPage + 1;
+    const { lat, lng, radius, minRating, categories, query } =
+      activeQuery.filters;
     fetchStores(
-      userLocation.lat,
-      userLocation.lng,
-      currentDistance ? parseFloat(currentDistance) : 5,
-      currentRating ? parseFloat(currentRating) : undefined,
-      currentCategories ? currentCategories.split(",") : undefined,
-      nextPage,
+      lat,
+      lng,
+      radius,
+      minRating,
+      categories,
+      activeQuery.page + 1,
       true,
-      currentQuery || undefined,
+      query,
     );
-  }, [
-    userLocation,
-    loadingMore,
-    hasMore,
-    currentPage,
-    searchParams,
-    fetchStores,
-  ]);
+  }, [fetchStores]);
+
+  const retryStores = useCallback(() => {
+    const activeQuery = activeQueryRef.current;
+    if (!activeQuery) {
+      return;
+    }
+    const { lat, lng, radius, minRating, categories, query } =
+      activeQuery.filters;
+    fetchStores(lat, lng, radius, minRating, categories, 1, false, query);
+  }, [fetchStores]);
 
   // 초기 로드
   useEffect(() => {
+    let cancelled = false;
     const loadInitialData = async () => {
       // URL 파라미터에서 위치 정보 및 필터 정보 확인
       const urlLat = searchParams.get("lat");
@@ -448,10 +511,8 @@ function HomeContent() {
 
         if (!isNaN(lat) && !isNaN(lng)) {
           setUserLocation({ lat, lng });
-          setCurrentPage(1);
-          setHasMore(false);
 
-          await fetchStores(
+          const owner = await fetchStores(
             lat,
             lng,
             radius ?? 5,
@@ -461,6 +522,9 @@ function HomeContent() {
             false,
             query,
           );
+          if (cancelled || !owner || activeQueryRef.current !== owner) {
+            return;
+          }
 
           // URL 파라미터의 위치 정보를 저장
           saveUserLocation({
@@ -509,7 +573,7 @@ function HomeContent() {
       if (savedLocation && isLocationValid(savedLocation)) {
         // 저장된 위치 정보가 있으면 사용
         setUserLocation({ lat: savedLocation.lat, lng: savedLocation.lng });
-        await fetchStores(
+        const owner = await fetchStores(
           savedLocation.lat,
           savedLocation.lng,
           radius ?? 5,
@@ -519,6 +583,9 @@ function HomeContent() {
           false,
           query,
         );
+        if (cancelled || !owner || activeQueryRef.current !== owner) {
+          return;
+        }
 
         const sourceText =
           savedLocation.source === "gps"
@@ -543,7 +610,7 @@ function HomeContent() {
           defaultLocation,
         );
         setUserLocation(defaultLocation);
-        await fetchStores(
+        const owner = await fetchStores(
           defaultLocation.lat,
           defaultLocation.lng,
           radius ?? 10,
@@ -553,6 +620,9 @@ function HomeContent() {
           false,
           query,
         );
+        if (cancelled || !owner || activeQueryRef.current !== owner) {
+          return;
+        }
 
         // 기본 위치 저장
         saveUserLocation({
@@ -570,7 +640,11 @@ function HomeContent() {
     };
 
     loadInitialData();
-  }, [searchParams, toast, fetchStores]);
+    return () => {
+      cancelled = true;
+      cancelStoreRequest();
+    };
+  }, [searchParams, toast, fetchStores, cancelStoreRequest]);
 
   // 검색어 파라미터 처리 (별도 useEffect)
   useEffect(() => {
@@ -630,8 +704,6 @@ function HomeContent() {
 
       // 위치 설정과 동시에 가게 데이터 fetch
       setUserLocation({ lat, lng });
-      setCurrentPage(1);
-      setHasMore(false);
 
       fetchStores(lat, lng, radius, undefined, undefined, 1, false);
 
@@ -716,8 +788,6 @@ function HomeContent() {
         }
 
         // 필터가 적용된 조건으로 가게 목록 다시 로드 (페이지 초기화)
-        setCurrentPage(1);
-        setHasMore(false);
         fetchStores(
           lat,
           lng,
@@ -796,13 +866,7 @@ function HomeContent() {
               <p className="mb-4 text-sm text-destructive" role="alert">
                 {error}
               </p>
-              <Button
-                onClick={() =>
-                  fetchStores(userLocation?.lat, userLocation?.lng, 5)
-                }
-              >
-                다시 시도
-              </Button>
+              <Button onClick={retryStores}>다시 시도</Button>
             </div>
           </div>
         ) : (
@@ -849,8 +913,7 @@ function HomeContent() {
     hasMore,
     loadingMore,
     loadMoreStores,
-    fetchStores,
-    userLocation,
+    retryStores,
   ]);
 
   // 뷰 모드별 컴포넌트 메모이제이션

@@ -10,6 +10,7 @@ import { useTranslation } from "@/hooks/use-translation";
 import { useReviews } from "@/hooks/use-reviews";
 import { ReviewReportDialog } from "@/components/review-report-dialog";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
+import { isValidInternalUrl } from "@/lib/utils";
 import { FormattedReview } from "@/types/store";
 import { formatDistanceToNow } from "date-fns";
 import { enUS, ko } from "date-fns/locale";
@@ -38,6 +39,7 @@ import {
   User,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useRef } from "react";
 import { Input } from "@/components/ui/input";
 import {
@@ -74,6 +76,20 @@ export function StoreReviews({
   const { user, profile } = useAuth();
   const { toast } = useToast();
   const { t, locale } = useTranslation();
+  const router = useRouter();
+  const [loginHref, setLoginHref] = useState(
+    `/login?returnUrl=${encodeURIComponent(`/store/${storeId}`)}`,
+  );
+  const getLoginHref = useCallback(() => {
+    const fallbackUrl = `/store/${storeId}`;
+    const currentUrl =
+      typeof window !== "undefined" && window.location
+        ? window.location.pathname + window.location.search
+        : fallbackUrl;
+    const returnUrl = isValidInternalUrl(currentUrl) ? currentUrl : fallbackUrl;
+    return `/login?returnUrl=${encodeURIComponent(returnUrl)}`;
+  }, [storeId]);
+
   const [userReview, setUserReview] = useState({
     rating: 0,
     content: "",
@@ -93,6 +109,10 @@ export function StoreReviews({
     externalShowWriteForm !== undefined
       ? externalShowWriteForm
       : internalShowWriteForm;
+  useEffect(() => {
+    setLoginHref(getLoginHref());
+  }, [getLoginHref, showWriteForm]);
+
   const setShowWriteForm = (show: boolean) => {
     if (onShowWriteFormChange) {
       onShowWriteFormChange(show);
@@ -787,9 +807,17 @@ export function StoreReviews({
               <p className="text-gray-500 mb-4">
                 {t("login_required_for_review")}
               </p>
-              <Link href="/login">
-                <Button variant="outline">{t("go_to_login")}</Button>
-              </Link>
+              <Button asChild variant="outline">
+                <Link
+                  href={loginHref}
+                  onNavigate={(event) => {
+                    event.preventDefault();
+                    router.push(getLoginHref());
+                  }}
+                >
+                  {t("go_to_login")}
+                </Link>
+              </Button>
             </div>
           )}
         </div>

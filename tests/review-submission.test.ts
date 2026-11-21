@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import * as utils from "../lib/utils";
 
 type Surface = "dialog" | "inline";
 type Element = { type: unknown; props: Record<string, any> };
@@ -243,11 +244,17 @@ function loadUi(
   // Hook dependency functions retain stable identities, as in the production providers.
   const translate = (key: string) => key;
   const toast = (value: Record<string, any>) => toasts.push(value);
+  const router = {
+    push: () => {
+      throw new Error("Authenticated review submission must not navigate");
+    },
+  };
   const dependencies: Record<string, unknown> = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "next/image": { default: "Image" },
     "next/link": { default: "Link" },
+    "next/navigation": { useRouter: () => router },
     "date-fns": { formatDistanceToNow: () => "recently" },
     "date-fns/locale": { enUS: {}, ko: {} },
     "@/contexts/AuthContext": {
@@ -258,6 +265,7 @@ function loadUi(
     },
     "@/components/ui/use-toast": { useToast: () => ({ toast }) },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
+    "@/lib/utils": utils,
     "@/lib/logger": { logger: { error: () => {} } },
   };
   const globals = {
@@ -270,6 +278,11 @@ function loadUi(
     fetch,
     console: { log: () => {}, error: () => {} },
     window: {
+      location: {
+        pathname: `/store/${STORE_ID}`,
+        search: "",
+        origin: "https://refill.example.test",
+      },
       addEventListener(
         name: string,
         listener: (event: { key: string }) => void,

@@ -40,17 +40,15 @@ test("comparison distinguishes missing values from malformed data", () => {
   assert.doesNotMatch(text, /0점|9점/);
 });
 
-test("provider panels use distinct green and yellow surfaces with dark text", () => {
+test("unavailable provider details are collapsed behind a native disclosure", () => {
   const html = renderToStaticMarkup(
     createElement(ExternalRatings, { ratings: mapStoredExternalRatings({}) }),
   );
-  const naver = html.match(/<span class="([^"]+)"><strong>네이버<\/strong>/);
-  const kakao = html.match(/<span class="([^"]+)"><strong>카카오<\/strong>/);
-  assert.ok(naver);
-  assert.ok(kakao);
-  assert.match(naver[1], /\bbg-green-50\b/);
-  assert.match(naver[1], /\btext-green-900\b/);
-  assert.match(kakao[1], /\bbg-yellow-50\b/);
-  assert.match(kakao[1], /\btext-yellow-950\b/);
-  assert.doesNotMatch(kakao[1], /\btext-white\b/);
+  assert.match(
+    html,
+    /<details[^>]*><summary[^>]*>외부 평점 정보 안내<\/summary>/,
+  );
+  assert.doesNotMatch(html, /<details[^>]*\bopen\b/);
+  assert.match(html, /<li>네이버 · 평점 정보 없음<\/li>/);
+  assert.match(html, /<li>카카오 · 평점 정보 없음<\/li>/);
 });

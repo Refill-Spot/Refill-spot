@@ -53,6 +53,14 @@ function createStoreMarkerImage(selected: boolean) {
   );
 }
 
+function safelyCleanup(cleanup: () => void) {
+  try {
+    cleanup();
+  } catch {
+    console.error("지도 리소스 정리에 실패했습니다.");
+  }
+}
+
 export default function KakaoMap({
   stores = [],
   userLocation,
@@ -76,10 +84,23 @@ export default function KakaoMap({
   const previewRef = useRef<HTMLElement>(null);
   const [previewPosition, setPreviewPosition] = useState({ left: 12, top: 12 });
   const [kakaoMapLoaded, setKakaoMapLoaded] = useState(false);
+  const [isMapLoading, setIsMapLoading] = useState(true);
+  const [sdkError, setSdkError] = useState<{
+    kind: "provider" | "initialization";
+    message: string;
+    configuration: boolean;
+  } | null>(null);
+  const mountedRef = useRef(false);
+  const visibleRef = useRef(isVisible);
+  const sdkAttemptRef = useRef(0);
+  const sdkReadyAttemptRef = useRef(0);
+  const sdkPendingRef = useRef(false);
+  const locationAttemptRef = useRef(0);
   const [map, setMap] = useState<any>(null);
   const mapInstanceRef = useRef<any>(null);
   const mapCleanupRef = useRef<(() => void) | null>(null);
   const markersRef = useRef<any[]>([]);
+  const markerCleanupRef = useRef<Array<() => void>>([]);
   const markerClustersRef = useRef<any>(null);
   const markerImagesRef = useRef<{ normal: any; selected: any } | null>(null);
   const [isMapInitialized, setIsMapInitialized] = useState(false);
@@ -146,7 +167,13 @@ export default function KakaoMap({
   const relayoutMap = useCallback(() => {
     const currentMap = mapInstanceRef.current;
     const container = mapRef.current;
-    if (!currentMap || !container?.clientWidth || !container.clientHeight) {
+    if (
+      !mountedRef.current ||
+      !visibleRef.current ||
+      !currentMap ||
+      !container?.clientWidth ||
+      !container.clientHeight
+    ) {
       return;
     }
     const width = container.clientWidth;
@@ -167,31 +194,130 @@ export default function KakaoMap({
     lastMapSizeRef.current = { map: currentMap, width, height };
   }, []);
 
-  // API 키 확인
-  const kakaoApiKey = process.env.NEXT_PUBLIC_KAKAO_API_KEY?.trim();
+  const clearStoreMarkers = useCallback(() => {
+    markerCleanupRef.current.forEach(safelyCleanup);
+    markerCleanupRef.current = [];
+    safelyCleanup(() => markerClustersRef.current?.clear());
+    markerClustersRef.current = null;
+    markersRef.current.forEach((marker) =>
+      safelyCleanup(() => marker.setMap(null)),
+    );
+    markersRef.current = [];
+  }, []);
+
+  const clearMapResources = useCallback(() => {
+    if (mapCleanupRef.current) {
+      safelyCleanup(mapCleanupRef.current);
+    }
+    mapCleanupRef.current = null;
+    clearStoreMarkers();
+    safelyCleanup(() => userLocationMarkerRef.current?.setMap(null));
+    userLocationMarkerRef.current = null;
+    markerImagesRef.current = null;
+    mapInstanceRef.current = null;
+    lastMapSizeRef.current = null;
+    lastPannedSelectionRef.current = null;
+    isMapDraggingRef.current = false;
+    // Kakao Map has no destroy API; remove its owned DOM before recreating it.
+    mapRef.current?.replaceChildren();
+  }, [clearStoreMarkers]);
+
+  const isCurrentMap = useCallback(
+    (instance: any) =>
+      mountedRef.current &&
+      visibleRef.current &&
+      instance !== null &&
+      mapInstanceRef.current === instance,
+    [],
+  );
+
+  const failMapInitialization = useCallback(() => {
+    const services = window.kakao?.maps?.services;
+    const searchReady =
+      typeof services?.Places === "function" &&
+      typeof services?.Geocoder === "function";
+    clearMapResources();
+    setMap(null);
+    setIsMapInitialized(false);
+    setKakaoMapLoaded(false);
+    sdkPendingRef.current = false;
+    setIsMapLoading(false);
+    setSdkError({
+      kind: searchReady ? "initialization" : "provider",
+      configuration: false,
+      message:
+        "지도를 초기화하지 못했습니다. 지도 다시 불러오기를 눌러 재시도해주세요.",
+    });
+  }, [clearMapResources]);
 
   useEffect(() => {
-    let active = true;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      sdkAttemptRef.current += 1;
+      locationAttemptRef.current += 1;
+      sdkPendingRef.current = false;
+      clearMapResources();
+    };
+  }, [clearMapResources]);
+
+  const retryMap = useCallback(() => {
+    if (
+      !mountedRef.current ||
+      !visibleRef.current ||
+      sdkPendingRef.current ||
+      mapInstanceRef.current
+    ) {
+      return;
+    }
+    const attempt = ++sdkAttemptRef.current;
+    sdkPendingRef.current = true;
+    setIsMapLoading(true);
+    setKakaoMapLoaded(false);
+    const isCurrentAttempt = () =>
+      mountedRef.current &&
+      visibleRef.current &&
+      sdkAttemptRef.current === attempt;
     void loadKakaoMaps().then(
       () => {
-        if (active) {
+        if (isCurrentAttempt()) {
+          sdkReadyAttemptRef.current = attempt;
           setKakaoMapLoaded(true);
         }
       },
       (error: unknown) => {
-        if (active) {
-          setLocationError(
-            error instanceof Error
-              ? error.message
-              : "카카오 지도 SDK 로드 실패",
-          );
+        if (isCurrentAttempt()) {
+          sdkPendingRef.current = false;
+          setIsMapLoading(false);
+          const configuration =
+            error instanceof Error &&
+            error.name === "KakaoMapsConfigurationError";
+          setSdkError({
+            kind: "provider",
+            configuration,
+            message: configuration
+              ? "개발자 설정 확인: NEXT_PUBLIC_KAKAO_API_KEY에 유효한 카카오 JavaScript API 키를 설정한 뒤 개발 서버를 재시작하거나 다시 배포해주세요."
+              : error instanceof Error && error.name === "TimeoutError"
+                ? "카카오 지도 서비스 연결 시간이 초과되었습니다. 연결 상태를 확인하고 다시 시도해주세요."
+                : "카카오 지도 서비스를 불러오지 못했습니다. 연결 상태를 확인하고 다시 시도해주세요.",
+          });
         }
       },
     );
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    visibleRef.current = isVisible;
+    if (isVisible) {
+      retryMap();
+    }
+    return () => {
+      visibleRef.current = false;
+      sdkAttemptRef.current += 1;
+      locationAttemptRef.current += 1;
+      sdkPendingRef.current = false;
+    };
+  }, [isVisible, retryMap]);
 
   // stores props 변경 감지
   useEffect(() => {
@@ -235,7 +361,7 @@ export default function KakaoMap({
 
       // 지도가 완전히 안정화될 때까지 잠시 대기
       setTimeout(() => {
-        if (map && onManualSearch) {
+        if (isCurrentMap(map) && onManualSearch) {
           const center = map.getCenter();
           const lat = center.getLat();
           const lng = center.getLng();
@@ -259,16 +385,32 @@ export default function KakaoMap({
         }
       }, 100); // 100ms 대기
     }
-  }, [map, onManualSearch]);
+  }, [map, onManualSearch, isCurrentMap]);
 
   // 사용자 위치 가져오기
   const getCurrentLocation = useCallback(async () => {
+    if (!isCurrentMap(map)) {
+      return;
+    }
+    const attempt = ++locationAttemptRef.current;
+    let coordinates: { lat: number; lng: number };
     try {
-      const coordinates = await geolocation.getCurrentPosition({
+      coordinates = await geolocation.getCurrentPosition({
         showToast: true,
         customSuccessMessage: "현재 위치로 지도를 이동합니다.",
       });
-
+    } catch {
+      if (!isCurrentMap(map) || locationAttemptRef.current !== attempt) {
+        return;
+      }
+      setLocationError("위치 정보를 가져올 수 없습니다.");
+      return;
+    }
+    if (!isCurrentMap(map) || locationAttemptRef.current !== attempt) {
+      return;
+    }
+    setLocationError(null);
+    try {
       if (map) {
         map.setCenter(
           new window.kakao.maps.LatLng(coordinates.lat, coordinates.lng),
@@ -294,16 +436,17 @@ export default function KakaoMap({
           ),
         });
       }
-      setLocationError(null);
-    } catch (error) {
-      console.error("위치 정보 오류:", error);
-      setLocationError("위치 정보를 가져올 수 없습니다.");
+    } catch {
+      failMapInitialization();
     }
-  }, [map, geolocation]);
+  }, [map, geolocation, isCurrentMap, failMapInitialization]);
 
-  // 지도 초기화 (한 번만 실행)
+  // 준비된 SDK로 지도 초기화 (실패 후 같은 페이지에서 재시도 가능)
   useEffect(() => {
-    if (!kakaoMapLoaded || !window.kakao?.maps?.Map) {
+    if (
+      !kakaoMapLoaded ||
+      sdkReadyAttemptRef.current !== sdkAttemptRef.current
+    ) {
       return;
     }
 
@@ -318,13 +461,9 @@ export default function KakaoMap({
     }
 
     try {
-      // window.kakao가 정의되어 있는지 확인
-      if (!window.kakao?.maps) {
-        console.error("카카오 지도 API가 로드되지 않았습니다.");
-        setLocationError(
-          "지도 API를 로드하는데 실패했습니다. 페이지를 새로고침해 주세요.",
-        );
-        return;
+      const maps = window.kakao?.maps;
+      if (typeof maps?.Map !== "function") {
+        throw new Error("Kakao Maps is not ready");
       }
 
       console.log("지도 초기화 시작", { isVisible });
@@ -342,7 +481,19 @@ export default function KakaoMap({
       // 지도 생성
       const newMap = new window.kakao.maps.Map(mapRef.current, mapOptions);
       mapInstanceRef.current = newMap;
-      setMap(newMap);
+      const listeners: Array<{ name: string; callback: () => void }> = [];
+      mapCleanupRef.current = () => {
+        listeners.forEach(({ name, callback }) => {
+          safelyCleanup(() =>
+            maps.event?.removeListener(newMap, name, callback),
+          );
+        });
+      };
+      const listen = (name: string, callback: () => void) => {
+        // Register cleanup first: addListener may fail after attaching a listener.
+        listeners.push({ name, callback });
+        maps.event.addListener(newMap, name, callback);
+      };
 
       console.log("지도 초기화 완료:", newMap);
 
@@ -360,28 +511,37 @@ export default function KakaoMap({
       }
 
       // 지도 클릭 이벤트 - 선택된 가게 초기화
-      const handleMapClick = () => selectStore(null);
-      window.kakao.maps.event.addListener(newMap, "click", handleMapClick);
+      const handleMapClick = () => {
+        if (isCurrentMap(newMap)) {
+          selectStore(null);
+        }
+      };
+      listen("click", handleMapClick);
 
       // 지도 드래그 시작 이벤트
       const handleDragStart = () => {
-        isMapDraggingRef.current = true;
+        if (isCurrentMap(newMap)) {
+          isMapDraggingRef.current = true;
+        }
       };
-      window.kakao.maps.event.addListener(newMap, "dragstart", handleDragStart);
+      listen("dragstart", handleDragStart);
 
       // 지도 드래그 종료 이벤트 - 검색 버튼 표시
       const handleDragEnd = () => {
+        if (!isCurrentMap(newMap)) {
+          return;
+        }
         isMapDraggingRef.current = false;
         const center = newMap.getCenter();
         const lat = center.getLat();
         const lng = center.getLng();
         handleMapMove(lat, lng);
       };
-      window.kakao.maps.event.addListener(newMap, "dragend", handleDragEnd);
+      listen("dragend", handleDragEnd);
 
       // 지도 줌 변경 이벤트 - 검색 버튼 표시
       const handleZoomChange = () => {
-        if (!isMapDraggingRef.current) {
+        if (isCurrentMap(newMap) && !isMapDraggingRef.current) {
           // 드래그 중이 아닐 때만 위치 변경 처리 (줌만 변경된 경우)
           const center = newMap.getCenter();
           const lat = center.getLat();
@@ -389,61 +549,26 @@ export default function KakaoMap({
           handleMapMove(lat, lng);
         }
       };
-      window.kakao.maps.event.addListener(
-        newMap,
-        "zoom_changed",
-        handleZoomChange,
-      );
-
-      mapCleanupRef.current = () => {
-        window.kakao.maps.event.removeListener(newMap, "click", handleMapClick);
-        window.kakao.maps.event.removeListener(
-          newMap,
-          "dragstart",
-          handleDragStart,
-        );
-        window.kakao.maps.event.removeListener(
-          newMap,
-          "dragend",
-          handleDragEnd,
-        );
-        window.kakao.maps.event.removeListener(
-          newMap,
-          "zoom_changed",
-          handleZoomChange,
-        );
-      };
+      listen("zoom_changed", handleZoomChange);
 
       // 지도 초기화 완료를 알리는 상태 설정
+      setMap(newMap);
       setIsMapInitialized(true);
-    } catch (error) {
-      console.error("지도 초기화 오류:", error);
-      setLocationError(
-        "지도를 초기화하는데 실패했습니다. 페이지를 새로고침해 주세요.",
-      );
-      toast({
-        title: "지도 초기화 오류",
-        description: "지도를 초기화하는데 실패했습니다.",
-        variant: "destructive",
-      });
+      sdkPendingRef.current = false;
+      setIsMapLoading(false);
+      setSdkError(null);
+    } catch {
+      failMapInitialization();
     }
-  }, [kakaoMapLoaded, toast, isVisible, handleMapMove, selectStore, center]);
-
-  useEffect(
-    () => () => {
-      mapCleanupRef.current?.();
-      mapCleanupRef.current = null;
-      markerClustersRef.current?.clear();
-      markerClustersRef.current = null;
-      markersRef.current.forEach((marker) => marker.setMap(null));
-      markersRef.current = [];
-      userLocationMarkerRef.current?.setMap(null);
-      userLocationMarkerRef.current = null;
-      mapInstanceRef.current = null;
-      lastMapSizeRef.current = null;
-    },
-    [],
-  );
+  }, [
+    kakaoMapLoaded,
+    isVisible,
+    handleMapMove,
+    selectStore,
+    center,
+    failMapInitialization,
+    isCurrentMap,
+  ]);
 
   // center props로 지도 중심 이동 (지도 초기화 완료 후)
   useEffect(() => {
@@ -456,7 +581,7 @@ export default function KakaoMap({
     // 지도가 완전히 초기화될 때까지 잠시 대기
     const timer = setTimeout(() => {
       try {
-        if (selectedStoreRef.current) {
+        if (!isCurrentMap(map) || selectedStoreRef.current) {
           return;
         }
         const centerLatLng = new window.kakao.maps.LatLng(
@@ -477,7 +602,7 @@ export default function KakaoMap({
     }, 300); // 300ms 대기
 
     return () => clearTimeout(timer);
-  }, [center, map, isVisible]);
+  }, [center, map, isVisible, isCurrentMap]);
 
   // userLocation 변경 시 지도 중심 업데이트 및 마커 추가 (center prop이 없을 때만)
   useEffect(() => {
@@ -574,6 +699,9 @@ export default function KakaoMap({
       return;
     }
     const updatePosition = () => {
+      if (!isCurrentMap(map)) {
+        return;
+      }
       const point = map
         .getProjection()
         .containerPointFromCoords(
@@ -603,7 +731,7 @@ export default function KakaoMap({
         updatePosition,
       );
     };
-  }, [map, selectedId, selectedLat, selectedLng]);
+  }, [map, selectedId, selectedLat, selectedLng, isCurrentMap]);
 
   useEffect(() => {
     updateMarkerSelection();
@@ -707,10 +835,7 @@ export default function KakaoMap({
     });
 
     if (stores.length === 0) {
-      markerClustersRef.current?.clear();
-      markerClustersRef.current = null;
-      markersRef.current.forEach((marker) => marker.setMap(null));
-      markersRef.current = [];
+      clearStoreMarkers();
       if (!isControlledRef.current) {
         setInternalSelectedStore(null);
       }
@@ -742,7 +867,7 @@ export default function KakaoMap({
     // 지도가 준비될 때까지 약간의 지연
     const timeoutId = setTimeout(() => {
       // 지도가 여전히 유효한지 다시 확인
-      if (!map || !window.kakao?.maps) {
+      if (!isCurrentMap(map) || !window.kakao?.maps) {
         console.log("⚠️ 지도 상태가 변경됨. 마커 추가 중단");
         return;
       }
@@ -751,9 +876,7 @@ export default function KakaoMap({
 
       try {
         // 기존 마커 제거
-        markerClustersRef.current?.clear();
-        markerClustersRef.current = null;
-        markersRef.current.forEach((marker) => marker.setMap(null));
+        clearStoreMarkers();
         const images = (markerImagesRef.current ??= {
           normal: createStoreMarkerImage(false),
           selected: createStoreMarkerImage(true),
@@ -789,13 +912,23 @@ export default function KakaoMap({
             marker.store = store;
 
             // 마커 클릭 이벤트
-            window.kakao.maps.event.addListener(marker, "click", () => {
+            const handleMarkerClick = () => {
+              if (!isCurrentMap(map)) {
+                return;
+              }
               window.kakao.maps.event.preventMap();
               console.log("📍 마커 클릭됨:", store.name);
               selectStore(store);
-            });
-
+            };
+            const events = window.kakao.maps.event;
+            markerCleanupRef.current.push(() =>
+              events.removeListener(marker, "click", handleMarkerClick),
+            );
+            // Keep ownership even if listener registration throws.
             newMarkers.push(marker);
+            markersRef.current = newMarkers;
+            events.addListener(marker, "click", handleMarkerClick);
+
             console.log("✅ 마커 생성 완료:", store.name);
           } catch (markerError) {
             console.error("❌ 마커 생성 오류:", store.name, markerError);
@@ -862,6 +995,9 @@ export default function KakaoMap({
 
             // 모든 지도 작업이 완료된 후 줌 레벨 복원
             setTimeout(() => {
+              if (!isCurrentMap(map)) {
+                return;
+              }
               console.log("⏰ 지연된 줌 레벨 복원 실행");
               const beforeRestoreLevel = map.getLevel();
 
@@ -878,6 +1014,9 @@ export default function KakaoMap({
 
               // 복원 후 재확인
               setTimeout(() => {
+                if (!isCurrentMap(map)) {
+                  return;
+                }
                 const afterLevel = map.getLevel();
                 console.log("✅ 최종 줌 레벨 복원 완료:", {
                   복원전레벨: beforeRestoreLevel,
@@ -893,6 +1032,9 @@ export default function KakaoMap({
 
                   // 최종 확인
                   setTimeout(() => {
+                    if (!isCurrentMap(map)) {
+                      return;
+                    }
                     const finalLevel = map.getLevel();
                     console.log("🔄 재시도 후 최종 레벨:", finalLevel);
                   }, 50);
@@ -926,6 +1068,8 @@ export default function KakaoMap({
     selectStore,
     setupMarkerClustering,
     updateMarkerSelection,
+    clearStoreMarkers,
+    isCurrentMap,
     toast,
   ]);
 
@@ -937,47 +1081,49 @@ export default function KakaoMap({
     ? `https://map.kakao.com/link/to/${encodeURIComponent(selectedStore.name)},${selectedStore.position.lat},${selectedStore.position.lng}`
     : undefined;
 
-  // API 키가 없으면 에러 화면 표시
-  if (!kakaoApiKey || kakaoApiKey === "demo") {
-    return (
-      <div className="w-full h-full bg-gray-100 flex items-center justify-center">
-        <div className="text-center p-8 bg-white rounded-lg shadow-lg max-w-md">
-          <div className="text-red-500 text-6xl mb-4">🗺️</div>
-          <h3 className="text-xl font-bold text-gray-800 mb-2">
-            지도 설정 필요
-          </h3>
-          <p className="text-gray-600 mb-4">
-            카카오 지도를 사용하려면 API 키가 필요합니다.
-          </p>
-          <div className="text-left bg-gray-50 p-4 rounded text-sm">
-            <p className="font-semibold mb-2">설정 방법:</p>
-            <ol className="list-decimal list-inside space-y-1 text-gray-700">
-              <li>
-                <a
-                  href="https://developers.kakao.com/console/app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-blue-600 hover:underline"
-                >
-                  카카오 개발자 콘솔
-                </a>
-                에서 API 키 발급
-              </li>
-              <li>프로젝트 루트에 .env.local 파일 생성</li>
-              <li>NEXT_PUBLIC_KAKAO_API_KEY=발급받은키 추가</li>
-              <li>개발 서버 재시작</li>
-            </ol>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="w-full h-full bg-gray-100 relative">
+      {sdkError && (
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%_-_2rem)] max-w-md rounded-lg border border-red-300 bg-white p-4 shadow-lg">
+          <div role="alert">
+            <h3 className="mb-2 font-bold text-red-600">
+              {sdkError.kind === "initialization"
+                ? "지도를 표시할 수 없습니다."
+                : "지도와 지역/주소 검색을 사용할 수 없습니다."}
+            </h3>
+            <p className="text-sm text-gray-700">{sdkError.message}</p>
+            {sdkError.kind === "initialization" && (
+              <p className="mt-2 text-sm text-gray-700">
+                지역/주소 검색은 계속 사용할 수 있습니다.
+              </p>
+            )}
+            <p className="mt-2 text-sm text-gray-700">
+              기존 가게 목록은 목록 보기에서 확인할 수 있으며, 필터의 검색어
+              입력으로 가게 이름 등을 검색할 수 있습니다.
+            </p>
+          </div>
+          <Button
+            type="button"
+            className="mt-3"
+            onClick={retryMap}
+            disabled={isMapLoading || sdkError.configuration}
+            aria-busy={isMapLoading}
+          >
+            {isMapLoading ? "지도 불러오는 중…" : "지도 다시 불러오기"}
+          </Button>
+        </div>
+      )}
+      {isMapLoading && !sdkError && (
+        <p className="absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded bg-white px-4 py-2 text-sm shadow">
+          지도를 불러오는 중입니다.
+        </p>
+      )}
       {/* 위치 에러 안내 메시지 */}
-      {locationError && (
-        <div className="absolute top-16 left-1/2 transform -translate-x-1/2 z-50 bg-white border border-red-300 rounded shadow-lg p-4 flex flex-col items-center max-w-xs w-full">
+      {locationError && !sdkError && isMapInitialized && (
+        <div
+          role="alert"
+          className="absolute top-16 left-1/2 transform -translate-x-1/2 z-50 bg-white border border-red-300 rounded shadow-lg p-4 flex flex-col items-center max-w-xs w-full"
+        >
           <div className="text-red-500 font-bold mb-2">위치 정보 오류</div>
           <div className="text-sm text-gray-700 mb-3 text-center">
             {locationError}
@@ -993,6 +1139,7 @@ export default function KakaoMap({
         ref={mapRef}
         className="w-full h-full"
         aria-label="카카오 지도"
+        aria-busy={isMapLoading}
       ></div>
 
       {/* 선택된 가게의 간결한 지도 미리보기 */}
@@ -1044,14 +1191,16 @@ export default function KakaoMap({
                 )}
               </p>
               <strong className="max-w-[45%] flex-shrink-0 break-words text-right font-medium tabular-nums">
-                {selectedMenu.price?.trim() || "가격 미등록"}
+                {selectedMenu.price.trim()}
               </strong>
             </div>
           ) : (
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               {selectedStore.categories.slice(0, 2).join(" · ")}
               {selectedStore.categories.length > 0 && " · "}
-              메뉴·가격 미등록
+              {selectedStore.refillItems?.length
+                ? "이용요금 상세 확인"
+                : "메뉴·가격 미등록"}
             </p>
           )}
 
@@ -1102,7 +1251,7 @@ export default function KakaoMap({
       )}
 
       {/* 수동 검색 버튼 */}
-      {showSearchButton && (
+      {showSearchButton && isMapInitialized && !sdkError && (
         <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-30">
           <Button
             onClick={handleManualSearch}
@@ -1119,6 +1268,7 @@ export default function KakaoMap({
           variant="secondary"
           size="icon"
           className="bg-white shadow-md h-8 w-8"
+          disabled={!isMapInitialized || isMapLoading}
           onClick={() => map?.setLevel(map.getLevel() - 1)}
           aria-label="확대"
         >
@@ -1128,6 +1278,7 @@ export default function KakaoMap({
           variant="secondary"
           size="icon"
           className="bg-white shadow-md h-8 w-8"
+          disabled={!isMapInitialized || isMapLoading}
           onClick={() => map?.setLevel(map.getLevel() + 1)}
           aria-label="축소"
         >
@@ -1137,6 +1288,7 @@ export default function KakaoMap({
           variant="secondary"
           size="icon"
           className="bg-white shadow-md h-8 w-8"
+          disabled={!isMapInitialized || isMapLoading}
           onClick={getCurrentLocation}
           aria-label="현재 위치"
         >

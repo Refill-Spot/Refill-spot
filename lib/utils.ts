@@ -47,7 +47,7 @@ export function isValidInternalUrl(url: string, origin?: string): boolean {
 
 /**
  * returnUrl을 안전하게 처리하여 유효한 내부 URL만 반환합니다.
- * @param returnUrl - 검사할 returnUrl
+ * @param returnUrl - URLSearchParams.get 등으로 전달받은 내부 URL (추가 디코딩하지 않음)
  * @param fallbackUrl - 유효하지 않을 때 사용할 기본 URL
  * @returns 유효한 URL 또는 fallbackUrl
  */
@@ -62,8 +62,13 @@ export function getSafeReturnUrl(
 
   try {
     const decodedUrl = decodeURIComponent(returnUrl);
-    if (isValidInternalUrl(decodedUrl, origin)) {
-      return decodedUrl;
+    if (
+      isValidInternalUrl(returnUrl, origin) &&
+      isValidInternalUrl(decodedUrl, origin)
+    ) {
+      // Inspect decoded characters for unsafe redirects, but preserve escaped
+      // query delimiters and path segments in the actual destination.
+      return returnUrl;
     }
   } catch {
     // Malformed percent escapes must not break login or redirect validation.

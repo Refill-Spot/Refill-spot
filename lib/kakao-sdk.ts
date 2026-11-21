@@ -25,9 +25,11 @@ export function loadKakaoMaps(): Promise<any> {
 
   const key = process.env.NEXT_PUBLIC_KAKAO_API_KEY?.trim();
   if (!key || !/^[a-f0-9]{32}$/i.test(key)) {
-    return Promise.reject(
-      new Error("카카오 지도 JavaScript API 키를 올바르게 설정해주세요."),
+    const error = new Error(
+      "카카오 지도 JavaScript API 키를 올바르게 설정해주세요.",
     );
+    error.name = "KakaoMapsConfigurationError";
+    return Promise.reject(error);
   }
 
   if (loadingPromise) {

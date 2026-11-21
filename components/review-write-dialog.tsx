@@ -14,10 +14,12 @@ import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
+import { isValidInternalUrl } from "@/lib/utils";
 import { Star, Upload, X, ImageIcon, Plus, Minus } from "lucide-react";
 import Image from "next/image";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -55,6 +57,24 @@ export function ReviewWriteDialog({
   const { user } = useAuth();
   const { toast } = useToast();
   const { t } = useTranslation();
+  const router = useRouter();
+  const [loginHref, setLoginHref] = useState(
+    `/login?returnUrl=${encodeURIComponent(`/store/${storeId}`)}`,
+  );
+  const getLoginHref = useCallback(() => {
+    const fallbackUrl = `/store/${storeId}`;
+    const currentUrl =
+      typeof window !== "undefined" && window.location
+        ? window.location.pathname + window.location.search
+        : fallbackUrl;
+    const returnUrl = isValidInternalUrl(currentUrl) ? currentUrl : fallbackUrl;
+    return `/login?returnUrl=${encodeURIComponent(returnUrl)}`;
+  }, [storeId]);
+
+  useEffect(() => {
+    setLoginHref(getLoginHref());
+  }, [getLoginHref, open]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submissionInFlight = useRef(false);
   const uploadedImages = useRef(new Map<File, string>());
@@ -757,11 +777,20 @@ export function ReviewWriteDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               취소
             </Button>
-            <Link href="/login">
-              <Button className="bg-[#FF5722] hover:bg-[#E64A19] text-white">
+            <Button
+              asChild
+              className="bg-[#FF5722] hover:bg-[#E64A19] text-white"
+            >
+              <Link
+                href={loginHref}
+                onNavigate={(event) => {
+                  event.preventDefault();
+                  router.push(getLoginHref());
+                }}
+              >
                 로그인하기
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

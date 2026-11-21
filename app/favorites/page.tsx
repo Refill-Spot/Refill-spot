@@ -25,6 +25,7 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
+import { summarizeBusinessHours } from "@/lib/business-hours";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
 import { useStoreStore } from "@/lib/store";
 import { Store } from "@/types/store";
@@ -142,6 +143,7 @@ export default function FavoritesPage() {
     );
   }
 
+  const today = ["일", "월", "화", "수", "목", "금", "토"][new Date().getDay()];
   return (
     <div className="container max-w-4xl mx-auto py-8 px-4">
       <div className="flex items-center mb-6">
@@ -265,21 +267,10 @@ export default function FavoritesPage() {
                   </address>
 
                   {store.openHours && (
-                    <div className="mt-2 text-sm text-gray-600">
-                      <span className="font-medium">영업시간: </span>
-                      <time>{store.openHours}</time>
-                    </div>
+                    <p className="mt-2 text-sm text-gray-600">
+                      {summarizeBusinessHours(store.openHours, today)}
+                    </p>
                   )}
-
-                  {/* 가격 정보는 현재 Store 타입에 없어서 주석 처리 */}
-                  {/* {store.price && (
-                    <div className="mt-2 text-sm text-gray-600">
-                      <span className="font-medium">가격: </span>
-                      <span className="font-semibold text-[#FF5722]">
-                        {store.price}
-                      </span>
-                    </div>
-                  )} */}
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     {store.categories.map((category: string, index: number) => (
@@ -295,7 +286,7 @@ export default function FavoritesPage() {
                       <div className="mt-3">
                         <div className="flex items-center gap-1 text-sm text-[#FF5722]">
                           <Utensils className="h-4 w-4" />
-                          <span className="font-medium">무한리필 메뉴</span>
+                          <span className="font-medium">등록 메뉴 및 옵션</span>
                         </div>
                         <ul className="mt-1 text-sm text-gray-600 pl-5 grid grid-cols-2 gap-x-2">
                           {store.refillItems

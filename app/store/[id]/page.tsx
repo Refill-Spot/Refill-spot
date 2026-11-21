@@ -32,6 +32,7 @@ import { ReviewWriteDialog } from "@/components/review-write-dialog";
 import { PlatformLinks } from "@/components/platform-links";
 import { ExternalRatings } from "@/components/external-ratings";
 import { BrandMark } from "@/components/brand-mark";
+import { parseBusinessHours } from "@/lib/business-hours";
 import { getUserLocation, isLocationValid } from "@/lib/location-storage";
 import type { LocationResult } from "@/lib/location-search";
 import { Store } from "@/types/store";
@@ -307,6 +308,11 @@ export default function StorePage() {
     store.avgRating > 0
       ? store.avgRating
       : null;
+  const businessHours = parseBusinessHours(store.openHours);
+  const todayName = ["일", "월", "화", "수", "목", "금", "토"][
+    new Date().getDay()
+  ];
+  const todayHours = businessHours.find((item) => item.day === todayName);
   const saved = isFavorite(store.id);
   const handlePhotoError = (url: string) => {
     setFailedImages((previous) => new Set(previous).add(url));
@@ -593,9 +599,6 @@ export default function StorePage() {
                         </span>
                       )}
                     </div>
-                    <div className="mt-3">
-                      <ExternalRatings ratings={store.rating} />
-                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -681,7 +684,7 @@ export default function StorePage() {
                     className="h-5 w-5 text-primary"
                     aria-hidden="true"
                   />
-                  무한리필 메뉴와 가격
+                  등록된 메뉴와 가격
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -755,14 +758,12 @@ export default function StorePage() {
           <div className="max-w-4xl mx-auto px-4">
             <Card className="border-border shadow-none">
               <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Clock
-                      className="w-5 h-5 text-primary"
-                      aria-hidden="true"
-                    />
-                    운영 정보
-                  </CardTitle>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Clock className="w-5 h-5 text-primary" aria-hidden="true" />
+                  운영 정보
+                </CardTitle>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <ExternalRatings ratings={store.rating} />
                   <PlatformLinks store={store} />
                 </div>
               </CardHeader>
@@ -835,249 +836,132 @@ export default function StorePage() {
                         <h4 className="font-medium text-foreground mb-1">
                           운영시간
                         </h4>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setShowAllHours(!showAllHours)}
-                          className="h-10 w-10 p-2 text-muted-foreground hover:text-primary"
-                          aria-label={
-                            showAllHours
-                              ? "주간 운영시간 접기"
-                              : "주간 운영시간 보기"
-                          }
-                          aria-expanded={showAllHours}
-                          aria-controls="store-business-hours"
-                        >
-                          {showAllHours ? (
-                            <ChevronUp className="w-4 h-4" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
-                          )}
-                        </Button>
+                        {businessHours.length > 0 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setShowAllHours(!showAllHours)}
+                            className="h-10 w-10 p-2 text-muted-foreground hover:text-primary"
+                            aria-label={
+                              showAllHours
+                                ? "주간 운영시간 접기"
+                                : "주간 운영시간 보기"
+                            }
+                            aria-expanded={showAllHours}
+                            aria-controls="store-business-hours"
+                          >
+                            {showAllHours ? (
+                              <ChevronUp className="w-4 h-4" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4" />
+                            )}
+                          </Button>
+                        )}
                       </div>
                       <div
                         id="store-business-hours"
                         className="text-foreground text-sm"
                       >
-                        {showAllHours ? (
+                        {businessHours.length === 0 ? (
+                          <p className="text-muted-foreground">
+                            요일별 영업시간을 확인하지 못했습니다. 아래 원문은
+                            확인되지 않은 등록 정보입니다.
+                          </p>
+                        ) : showAllHours ? (
                           <div className="space-y-3">
-                            {(() => {
-                              // 운영시간 파싱 로직
-                              const parseBusinessHours = () => {
-                                if (!store.openHours) {
-                                  return [];
-                                }
-
-                                const hoursString = store.openHours;
-                                const dayPatterns = [
-                                  "월",
-                                  "화",
-                                  "수",
-                                  "목",
-                                  "금",
-                                  "토",
-                                  "일",
-                                ];
-                                const parsedHours = [];
-
-                                // 라스트오더 정보 추출
-                                const lastOrderMatch =
-                                  hoursString.match(
-                                    /\(라스트오더:\s*([^)]+)\)/,
-                                  );
-                                const lastOrderTime = lastOrderMatch
-                                  ? lastOrderMatch[1].trim()
-                                  : null;
-
-                                // 휴무일 정보 확인
-                                const closedDays = [];
-                                if (hoursString.includes("휴무")) {
-                                  const closedMatch =
-                                    hoursString.match(
-                                      /매주\s*([가-힣]+)요일\s*휴무/,
-                                    );
-                                  if (closedMatch) {
-                                    const closedDayName = closedMatch[1];
-                                    closedDays.push(closedDayName);
-                                  }
-                                }
-
-                                // 각 요일별로 시간 정보 파싱
-                                for (const day of dayPatterns) {
-                                  // 휴무일인지 확인
-                                  if (closedDays.includes(day)) {
-                                    parsedHours.push({
-                                      day,
-                                      hours: "휴무",
-                                      isClosed: true,
-                                      lastOrder: null,
-                                    });
-                                    continue;
-                                  }
-
-                                  // "월: 11:30-23:30" 패턴 찾기
-                                  const regex = new RegExp(
-                                    `${day}:\\s*([\\d:]+\\s*-\\s*[\\d:]+)`,
-                                  );
-                                  const match = hoursString.match(regex);
-
-                                  if (match) {
-                                    let hours = match[1].trim();
-
-                                    // 24시간 표기법 처리 (00:00-24:00)
-                                    if (hours.includes("00:00-24:00")) {
-                                      hours = "24시간 영업";
-                                    }
-
-                                    parsedHours.push({
-                                      day,
-                                      hours,
-                                      isClosed: false,
-                                      lastOrder: lastOrderTime,
-                                    });
-                                  } else {
-                                    // 해당 요일이 없으면 정보 없음으로 처리
-                                    parsedHours.push({
-                                      day,
-                                      hours: "정보 없음",
-                                      isClosed: false,
-                                      lastOrder: null,
-                                    });
-                                  }
-                                }
-
-                                return parsedHours;
-                              };
-
-                              const businessHours = parseBusinessHours();
-                              const today = new Date().getDay();
-                              const days = [
-                                "일",
-                                "월",
-                                "화",
-                                "수",
-                                "목",
-                                "금",
-                                "토",
-                              ];
-                              const todayName = days[today];
-                              if (
-                                businessHours.every(
-                                  (item) => item.hours === "정보 없음",
-                                )
-                              ) {
-                                return (
-                                  <p className="whitespace-pre-line">
-                                    {store.openHours}
-                                  </p>
-                                );
-                              }
-
-                              return businessHours.map((item, index) => (
-                                <div
-                                  key={index}
-                                  className={`p-3 rounded-lg border ${
-                                    item.day === todayName
-                                      ? "border-primary/40 bg-primary/5"
-                                      : "border-border bg-muted/40"
-                                  }`}
-                                >
-                                  <div className="flex flex-wrap justify-between items-start gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <span
-                                        className={`font-semibold ${
-                                          item.day === todayName
-                                            ? "text-primary"
-                                            : "text-foreground"
-                                        }`}
-                                      >
-                                        {item.day}요일
+                            {businessHours.map((item) => (
+                              <div
+                                key={item.day}
+                                className={`p-3 rounded-lg border ${
+                                  item.day === todayName
+                                    ? "border-primary/40 bg-primary/5"
+                                    : "border-border bg-muted/40"
+                                }`}
+                              >
+                                <div className="flex flex-wrap justify-between items-start gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`font-semibold ${
+                                        item.day === todayName
+                                          ? "text-primary"
+                                          : "text-foreground"
+                                      }`}
+                                    >
+                                      {item.day}요일
+                                    </span>
+                                    {item.day === todayName && (
+                                      <span className="text-xs bg-primary text-primary-foreground px-2 py-0.5 rounded-full">
+                                        오늘
                                       </span>
-                                      {item.day === todayName && (
-                                        <span className="text-xs bg-primary text-primary-foreground px-2 py-0.5 rounded-full">
-                                          오늘
-                                        </span>
-                                      )}
+                                    )}
+                                  </div>
+                                  <div className="text-right">
+                                    <div
+                                      className={`font-medium tabular-nums ${
+                                        item.isClosed
+                                          ? "text-muted-foreground"
+                                          : "text-foreground"
+                                      }`}
+                                    >
+                                      {item.hours}
                                     </div>
-                                    <div className="text-right">
-                                      <div
-                                        className={`font-medium ${
-                                          item.isClosed
-                                            ? "text-muted-foreground"
-                                            : "text-foreground"
-                                        }`}
-                                      >
-                                        {item.hours}
+                                    {item.lastOrderNeedsReview ? (
+                                      <div className="text-xs text-muted-foreground mt-1">
+                                        라스트오더 확인 필요
                                       </div>
-                                      {item.lastOrder && !item.isClosed && (
-                                        <div className="text-xs text-muted-foreground mt-1">
-                                          라스트오더: {item.lastOrder}
-                                        </div>
-                                      )}
-                                    </div>
+                                    ) : item.lastOrder && !item.isClosed ? (
+                                      <div className="text-xs text-muted-foreground mt-1 tabular-nums">
+                                        라스트오더: {item.lastOrder}
+                                      </div>
+                                    ) : null}
                                   </div>
                                 </div>
-                              ));
-                            })()}
+                              </div>
+                            ))}
                           </div>
                         ) : (
                           <div>
-                            {(() => {
-                              const today = new Date().getDay();
-                              const days = [
-                                "일",
-                                "월",
-                                "화",
-                                "수",
-                                "목",
-                                "금",
-                                "토",
-                              ];
-                              const todayName = days[today];
-
-                              // 오늘 요일에 해당하는 운영시간 찾기
-                              const regex = new RegExp(
-                                `${todayName}:\\s*([\\d:]+\\s*-\\s*[\\d:]+)`,
-                              );
-                              const match = store.openHours.match(regex);
-
-                              // 라스트오더 정보 추출
-                              const lastOrderMatch =
-                                store.openHours.match(
-                                  /\(라스트오더:\s*([^)]+)\)/,
-                                );
-                              const lastOrderTime = lastOrderMatch
-                                ? lastOrderMatch[1].trim()
-                                : null;
-
-                              return (
-                                <div>
-                                  <span className="font-medium text-primary">
-                                    {match
-                                      ? `오늘 (${todayName})`
-                                      : "등록된 운영시간"}
-                                  </span>
-                                  <br />
-                                  {match ? (
-                                    <div>
-                                      {match[1]}
-                                      {lastOrderTime && (
-                                        <span className="text-muted-foreground ml-2">
-                                          (라스트오더: {lastOrderTime})
-                                        </span>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <p className="whitespace-pre-line">
-                                      {store.openHours}
-                                    </p>
-                                  )}
-                                </div>
-                              );
-                            })()}
+                            <p className="font-medium text-primary">
+                              오늘 ({todayName})
+                            </p>
+                            <p
+                              className={`tabular-nums ${
+                                todayHours?.isClosed
+                                  ? "text-muted-foreground"
+                                  : "text-foreground"
+                              }`}
+                            >
+                              {todayHours?.hours ?? "정보 없음"}
+                            </p>
+                            {todayHours?.lastOrderNeedsReview ? (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                라스트오더 확인 필요
+                              </p>
+                            ) : todayHours?.lastOrder &&
+                              !todayHours.isClosed ? (
+                              <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                                라스트오더: {todayHours.lastOrder}
+                              </p>
+                            ) : null}
                           </div>
                         )}
                       </div>
+                      <details
+                        className="mt-3"
+                        open={businessHours.length === 0}
+                      >
+                        <summary className="cursor-pointer rounded-sm text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          등록된 영업시간 원문
+                        </summary>
+                        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                          등록된 원문이며 확인되지 않은 정보가 포함될 수
+                          있습니다. 영업시간과 라스트오더는 방문 전 매장에
+                          확인해주세요.
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground">
+                          {store.openHours}
+                        </p>
+                      </details>
                     </div>
                   </div>
                 )}

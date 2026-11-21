@@ -117,12 +117,14 @@ function StoreList({
                         )}
                       </span>
                       <span className="break-words text-base font-semibold tabular-nums text-foreground">
-                        {menu.price?.trim() || "가격 정보 없음"}
+                        {menu.price.trim()}
                       </span>
                     </div>
                   ) : (
                     <p className="mt-1 text-xs text-muted-foreground">
-                      메뉴·가격 정보 미등록
+                      {store.refillItems?.length
+                        ? "이용요금 상세 확인"
+                        : "메뉴·가격 정보 미등록"}
                     </p>
                   )}
 

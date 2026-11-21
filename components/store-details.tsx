@@ -20,6 +20,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { parseBusinessHours } from "@/lib/business-hours";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
 import { useStoreStore } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -67,6 +68,15 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const photoTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [loginHref, setLoginHref] = useState(
+    `/login?returnUrl=${encodeURIComponent(`/store/${storeId}`)}`,
+  );
+
+  useEffect(() => {
+    setLoginHref(
+      `/login?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+    );
+  }, [storeId]);
 
   // 관리자 여부 (user_metadata.role 기반)
   const isAdmin = user && user.user_metadata?.role === "admin";
@@ -419,85 +429,16 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
   const today = new Date();
   const todayDayOfWeek = DAYS_OF_WEEK[today.getDay()];
 
-  // openHours 문자열을 파싱하여 요일별 시간 정보로 변환
-  const parseBusinessHours = () => {
-    if (!storeData.openHours) {
-      return [];
-    }
-
-    const hoursString = storeData.openHours;
-    const dayPatterns = ["월", "화", "수", "목", "금", "토", "일"];
-    const parsedHours = [];
-
-    // 라스트오더 정보 추출
-    const lastOrderMatch = hoursString.match(/\(라스트오더:\s*([^)]+)\)/);
-    const lastOrderTime = lastOrderMatch ? lastOrderMatch[1].trim() : null;
-
-    // 휴무일 정보 확인
-    const closedDays = [];
-    if (hoursString.includes("휴무")) {
-      // "매주 일요일 휴무" 패턴 찾기
-      const closedMatch = hoursString.match(/매주\s*([가-힣]+)요일\s*휴무/);
-      if (closedMatch) {
-        const closedDayName = closedMatch[1];
-        closedDays.push(closedDayName);
-      }
-    }
-
-    // 각 요일별로 시간 정보 파싱
-    for (const day of dayPatterns) {
-      // 휴무일인지 확인
-      if (closedDays.includes(day)) {
-        parsedHours.push({
-          day,
-          hours: "휴무",
-          isClosed: true,
-          lastOrder: null,
-        });
-        continue;
-      }
-
-      // "월: 11:30-23:30" 패턴 찾기
-      const regex = new RegExp(`${day}:\\s*([\\d:]+\\s*-\\s*[\\d:]+)`);
-      const match = hoursString.match(regex);
-
-      if (match) {
-        let hours = match[1].trim();
-
-        // 24시간 표기법 처리 (00:00-24:00)
-        if (hours.includes("00:00-24:00")) {
-          hours = "24시간 영업";
-        }
-
-        parsedHours.push({
-          day,
-          hours,
-          isClosed: false,
-          lastOrder: lastOrderTime,
-        });
-      } else {
-        // 해당 요일이 없으면 정보 없음으로 처리
-        parsedHours.push({
-          day,
-          hours: "정보 없음",
-          isClosed: false,
-          lastOrder: null,
-        });
-      }
-    }
-
-    return parsedHours.every((item) => item.hours === "정보 없음")
-      ? []
-      : parsedHours;
-  };
-
-  const businessHours = parseBusinessHours();
+  const businessHours = parseBusinessHours(storeData.openHours);
+  const todayHours = businessHours.find((item) => item.day === todayDayOfWeek);
 
   // 오늘 요일의 영업시간 가져오기
   const getTodayHours = () => {
     const todayInfo = businessHours.find((h) => h.day === todayDayOfWeek);
     if (!todayInfo) {
-      return storeData.openHours || "영업시간 정보가 없습니다.";
+      return storeData.openHours
+        ? "요일별 영업시간 확인 필요"
+        : "영업시간 정보가 없습니다.";
     }
 
     if (todayInfo.isClosed) {
@@ -618,10 +559,6 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                 <span>자체 리뷰 {reviews.length}개</span>
                 {distanceLabel && <span>{distanceLabel}</span>}
               </div>
-              <section className="mt-3" aria-label="외부 플랫폼 정보">
-                <ExternalRatings ratings={storeData.rating} />
-                <PlatformLinks store={storeData} />
-              </section>
             </div>
             <Button
               variant="outline"
@@ -645,7 +582,7 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
           className="border-t border-border py-6"
         >
           <h3 id="refill-menu-heading" className="mb-3 text-lg font-semibold">
-            무한리필 메뉴와 가격
+            등록된 메뉴와 가격
           </h3>
           {storeData.refillItems &&
           Array.isArray(storeData.refillItems) &&
@@ -761,6 +698,16 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                       <p className="whitespace-pre-line leading-relaxed">
                         {getTodayHours()}
                       </p>
+                      {todayHours?.lastOrder && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          라스트오더: {todayHours.lastOrder}
+                        </p>
+                      )}
+                      {todayHours?.lastOrderNeedsReview && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          라스트오더 확인 필요
+                        </p>
+                      )}
                     </>
                   ) : (
                     <>
@@ -800,6 +747,11 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                                   라스트오더: {item.lastOrder}
                                 </p>
                               )}
+                              {item.lastOrderNeedsReview && (
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                  라스트오더 확인 필요
+                                </p>
+                              )}
                             </div>
                           </div>
                         ))}
@@ -828,9 +780,30 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                     )}
                   </Button>
                 )}
+                {storeData.openHours && (
+                  <details
+                    className="mt-3 text-xs text-muted-foreground"
+                    open={businessHours.length === 0}
+                  >
+                    <summary className="cursor-pointer py-2 focus-visible:outline focus-visible:outline-2">
+                      등록된 영업시간 원문
+                    </summary>
+                    <p className="whitespace-pre-line break-words leading-relaxed">
+                      {storeData.openHours}
+                    </p>
+                    <p className="mt-2">
+                      등록 원문은 최신 영업정보를 보증하지 않습니다. 방문 전
+                      매장에 확인해주세요.
+                    </p>
+                  </details>
+                )}
               </dd>
             </div>
           </dl>
+          <section className="mt-5 space-y-3" aria-label="외부 플랫폼 정보">
+            <ExternalRatings ratings={storeData.rating} />
+            <PlatformLinks store={storeData} />
+          </section>
         </section>
 
         <section
@@ -1091,7 +1064,19 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                     리뷰를 작성하려면 로그인이 필요합니다.
                   </p>
                   <Button variant="outline" asChild>
-                    <Link href="/login">로그인하러 가기</Link>
+                    <Link
+                      href={loginHref}
+                      onNavigate={(event) => {
+                        event.preventDefault();
+                        const returnUrl =
+                          window.location.pathname + window.location.search;
+                        router.push(
+                          `/login?returnUrl=${encodeURIComponent(returnUrl)}`,
+                        );
+                      }}
+                    >
+                      로그인하러 가기
+                    </Link>
                   </Button>
                 </div>
               )}

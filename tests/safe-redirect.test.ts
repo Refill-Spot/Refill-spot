@@ -11,12 +11,27 @@ test("internal return paths work without a browser and malformed escapes never t
     getSafeReturnUrl("/map?query=강남 역", "/"),
     "/map?query=강남 역",
   );
-  assert.equal(getSafeReturnUrl("%2Ffavorites", "/"), "/favorites");
+  assert.equal(getSafeReturnUrl("%2Ffavorites", "/"), "/");
   assert.equal(getSafeReturnUrl("/map?query=%", "/"), "/");
   assert.equal(
     getSafeReturnUrl(`${origin}/favorites`, "/", origin),
     `${origin}/favorites`,
   );
+});
+
+test("login return URLs preserve encoded query delimiters and path segments", () => {
+  for (const destination of [
+    "/store/17?query=a%26b&from=map",
+    "/store/17?query=%ED%99%8D%EB%8C%80&discount=10%25",
+    "/guide/part%2Fone?value=a%3Db%23c",
+  ]) {
+    const login = new URL("/login", origin);
+    login.searchParams.set("returnUrl", destination);
+    assert.equal(
+      getSafeReturnUrl(login.searchParams.get("returnUrl"), "/", origin),
+      destination,
+    );
+  }
 });
 
 test("external, encoded and control-character redirect targets fail closed", () => {

@@ -7,6 +7,8 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { create } from "zustand";
 import type { useStoreStore } from "../lib/store";
+import * as businessHours from "../lib/business-hours";
+import { getSafeReturnUrl } from "../lib/utils";
 import * as storePublication from "../lib/store-publication";
 import * as validations from "../lib/validations";
 
@@ -613,6 +615,7 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
       }),
     },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
+    "@/lib/business-hours": businessHours,
   };
   for (const [id, names] of [
     ["@/components/external-ratings", ["ExternalRatings"]],
@@ -648,6 +651,33 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
   const Page = loadModule("app/favorites/page.tsx", dependencies).default;
   return { render: () => Page() as Element, effects, toasts, redirects };
 }
+
+test("favorites card labels mixed menus neutrally and does not assert an unverified last order", () => {
+  const { store } = loadStore();
+  const favorite = {
+    ...savedStore(1),
+    refillItems: [{ name: "샤브 뷔페" }, { name: "반반냄비 (전 인원 추가)" }],
+  };
+  const page = loadPage(store, "A");
+  for (const [openHours, expected] of [
+    ["매일 11:00-22:00 (라스트오더: 11:00)", "라스트오더 확인 필요"],
+    [
+      "임시 운영 (라스트오더: 11:00)",
+      "요일별 영업시간 확인 필요 · 라스트오더 확인 필요",
+    ],
+    ["매일 11:00-22:00 (라스트오더: 21:00)", "라스트오더: 21:00"],
+  ]) {
+    store.setState({
+      favoritesOwnerId: "A",
+      favoritesLoaded: true,
+      favorites: [{ ...favorite, openHours }] as any,
+    });
+    const card = text(page.render());
+    assert.ok(card.includes(expected));
+    assert.doesNotMatch(card, /라스트오더: 11:00|무한리필 메뉴/);
+    assert.match(card, /등록 메뉴 및 옵션.*샤브 뷔페.*반반냄비/);
+  }
+});
 
 test("favorites page hides unauthenticated, loading and mismatched-owner cached data before redirect", () => {
   const { store } = loadStore();
@@ -771,7 +801,11 @@ test("late delete from the previous account cannot toast or refresh the new acco
   assert.deepEqual(page.toasts, []);
 });
 
-function loadAuth(store: StoreHook) {
+function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
+  const oauthRequests: Array<{
+    provider: string;
+    options: { redirectTo: string };
+  }> = [];
   const states: any[] = [];
   const refs: Array<{ current: any }> = [];
   const publications: Array<{ userId: string | null; ownerId: string | null }> =
@@ -793,6 +827,10 @@ function loadAuth(store: StoreHook) {
       },
       getUser: async () => ({ data: { user: verifiedUser }, error: null }),
       signOut: () => signOutResult.promise,
+      signInWithOAuth: async (request: (typeof oauthRequests)[number]) => {
+        oauthRequests.push(request);
+        return { error: null };
+      },
     },
     from: (table: string) => {
       assert.equal(table, "profiles");
@@ -846,7 +884,7 @@ function loadAuth(store: StoreHook) {
     "@/lib/logger": { authLogger: { error: () => {}, debug: () => {} } },
     "@/lib/store": { useStoreStore: store },
     "@/lib/supabase/client": { supabaseBrowser: supabase },
-    "@/lib/utils": { getSafeReturnUrl: () => "/" },
+    "@/lib/utils": { getSafeReturnUrl },
     "@supabase/supabase-js": { AuthError: class extends Error {} },
     "next/navigation": {
       useRouter: () => ({ replace: () => {}, refresh: () => {} }),
@@ -857,11 +895,7 @@ function loadAuth(store: StoreHook) {
     dependencies,
     {
       window: {
-        location: {
-          origin: "https://test.invalid",
-          pathname: "/favorites",
-          search: "",
-        },
+        location: new URL(url),
       },
       setTimeout: (callback: () => void, delay: number) => {
         const id = nextTimer++;
@@ -897,9 +931,29 @@ function loadAuth(store: StoreHook) {
     publications,
     listener,
     signOutResult,
+    oauthRequests,
     cleanup,
   };
 }
+
+test("Google login from localhost requests a callback on the same port and preserves the original store", async () => {
+  const { store } = loadStore();
+  const destination = "/store/2087?tab=reviews";
+  const auth = loadAuth(
+    store,
+    `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
+  );
+  await auth.render().signInWithGoogle();
+  assert.equal(auth.oauthRequests.length, 1);
+  const [request] = auth.oauthRequests;
+  assert.equal(request.provider, "google");
+  const redirect = new URL(request.options.redirectTo);
+  assert.equal(
+    redirect.origin + redirect.pathname,
+    "http://localhost:3100/auth/callback",
+  );
+  assert.equal(redirect.searchParams.get("returnUrl"), destination);
+});
 
 test("AuthContext clears favorites before publishing changed/null user and before signout resolves", async () => {
   const { store } = loadStore();

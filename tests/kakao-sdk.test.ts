@@ -246,6 +246,7 @@ test("invalid or missing keys cause no script request and never enter errors", a
       process.env.NEXT_PUBLIC_KAKAO_API_KEY = key;
     }
     await assert.rejects(loadKakaoMaps(), (error: Error) => {
+      assert.equal(error.name, "KakaoMapsConfigurationError");
       assert.match(error.message, /API 키/);
       if (key?.trim()) {
         assert.ok(!error.message.includes(key));
@@ -275,6 +276,41 @@ test("script failure removes only the owned script and a later call can retry", 
   assert.equal(await retry, maps);
   assert.equal(harness.appendCount, 2);
   assert.equal(harness.scripts.length, 2);
+});
+
+test("map retry after an SDK outage also restores real region search on the same page", async (t) => {
+  const harness = installHarness(t);
+  const initialMap = loadKakaoMaps();
+  const initialSearch = searchLocations("홍대입구");
+  const mapFailure = assert.rejects(initialMap, /불러오지 못/);
+  const searchFailure = assert.rejects(initialSearch, /불러오지 못/);
+  harness.scripts[0].dispatchEvent(new Event("error"));
+  await Promise.all([mapFailure, searchFailure]);
+  assert.equal(harness.scripts.length, 0);
+
+  const mapRetry = loadKakaoMaps();
+  const searchRetry = searchLocations("홍대입구");
+  assert.equal(harness.appendCount, 2);
+  const maps = harness.complete();
+  let calls = 0;
+  maps.services.Places = class {
+    keywordSearch(
+      query: string,
+      callback: (data: unknown, status: string) => void,
+    ) {
+      calls += 1;
+      assert.equal(query, "홍대입구");
+      callback(
+        [{ id: "19", place_name: "홍대입구", y: "37.557", x: "126.924" }],
+        "OK",
+      );
+    }
+  };
+  assert.equal(await mapRetry, maps);
+  assert.equal((await searchRetry)[0].id, "kakao:place:19");
+  assert.equal((await searchLocations("홍대입구"))[0].id, "kakao:place:19");
+  assert.equal(calls, 2);
+  assert.equal(harness.appendCount, 2);
 });
 
 test("script and initialization timeouts clean up and ignore stale callbacks", async (t) => {

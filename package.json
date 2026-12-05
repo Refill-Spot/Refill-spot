@@ -2,6 +2,9 @@
   "name": "refill-spot",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -105,6 +108,9 @@
     "webpack": "^5.113.0"
   },
   "pnpm": {
+    "executionEnv": {
+      "nodeVersion": "24.23.0"
+    },
     "overrides": {
       "next>postcss": "^8.5.29",
       "postcss-load-config>yaml": "^2.8.3",

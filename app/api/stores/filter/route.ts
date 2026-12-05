@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       {
         code: "validation_error",
         message: "요청 데이터가 유효하지 않습니다.",
-        details: parsedFilters.error.errors,
+        details: parsedFilters.error.issues,
       },
       400,
     );

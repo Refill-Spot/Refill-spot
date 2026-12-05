@@ -18,12 +18,12 @@ const numericQuerySchema = z
   .string()
   .trim()
   .regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/)
-  .pipe(z.coerce.number().finite());
+  .pipe(z.coerce.number<string>().finite());
 const integerQuerySchema = z
   .string()
   .trim()
   .regex(/^\d+$/)
-  .pipe(z.coerce.number().finite().int());
+  .pipe(z.coerce.number<string>().finite().int());
 
 // 좌표 스키마 (위도, 경도)
 export const coordinateSchema = z.object({
@@ -73,8 +73,8 @@ export const storeFilterSchema = z
 
 // GET /api/stores 반경은 km 단위이며, 문자열 전체를 검증한 후 숫자로 변환합니다.
 export const paginationQuerySchema = z.object({
-  page: integerQuerySchema.pipe(pageSchema).default("1"),
-  limit: integerQuerySchema.pipe(limitSchema).default("20"),
+  page: integerQuerySchema.pipe(pageSchema).prefault("1"),
+  limit: integerQuerySchema.pipe(limitSchema).prefault("20"),
 });
 
 export const contactQuerySchema = paginationQuerySchema.extend({
@@ -240,8 +240,8 @@ export const storeQuerySchema = z
   .object({
     lat: numericQuerySchema.pipe(latitudeSchema).optional(),
     lng: numericQuerySchema.pipe(longitudeSchema).optional(),
-    radius: numericQuerySchema.pipe(distanceKmSchema).default("5"),
-    minRating: numericQuerySchema.pipe(minRatingSchema).default("0"),
+    radius: numericQuerySchema.pipe(distanceKmSchema).prefault("5"),
+    minRating: numericQuerySchema.pipe(minRatingSchema).prefault("0"),
     categories: z
       .string()
       .max(1019)

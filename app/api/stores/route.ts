@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
       {
         code: "validation_error",
         message: "요청 데이터가 유효하지 않습니다.",
-        details: parsedQuery.error.errors,
+        details: parsedQuery.error.issues,
       },
       400,
     );

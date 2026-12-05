@@ -11,7 +11,6 @@ const nullableString = z.string().nullable();
 
 const sourceUrlSchema = z
   .string()
-  .url()
   .refine((value) => {
     if (
       !/^https?:\/\//.test(value) ||

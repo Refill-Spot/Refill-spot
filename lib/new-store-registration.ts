@@ -7,6 +7,11 @@ import {
   type StoreRefreshRow,
 } from "./store-refresh";
 import { coordinateDistanceMeters } from "./registry-coordinates";
+import { menuTariffSchema } from "./menu-tariff-schema";
+import {
+  matchesOfficialRegistrationSource,
+  usesOfficialRegistrationSource,
+} from "./official-registration-source.cjs";
 
 export interface NewStoreObservation extends StoreLiveObservation {
   coordinateSource?: string;
@@ -89,6 +94,92 @@ function phoneKey(value: unknown): string {
   return /^\d+$/.test(digits) ? digits : "";
 }
 
+function matchesRegistrationSource(source: NewStoreObservation, id: string) {
+  const url = source.eligibility?.sourceUrl;
+  if (usesOfficialRegistrationSource(id, source.origin)) {
+    return (
+      source.eligibility?.scope === "buffet" &&
+      matchesOfficialRegistrationSource(
+        id, source.origin, text(source.name), source.coordinateRegistryId, url,
+      )
+    );
+  }
+  return (
+    url ===
+    `https://www.diningcode.com/profile.php?rid=${encodeURIComponent(id)}`
+  );
+}
+
+// Mixed operator pages also advertise ordinary, open-ended rates. Match the
+// reviewed source, sheet start, exact receipt item and price together; never
+// infer a period from its observation date, a substring or a price alone.
+type ReviewedRate = readonly [
+  id: string, from: string, until: string, name: string, adult: number, child: number,
+  suffix?: string,
+];
+const finiteHotelRates: readonly ReviewedRate[] = [
+  // dec01-inventory-review/{market,world,register-input}.json
+  ["hotel:market-kitchen", "2026-12-25", "2026-12-27", "뷔페 주말·공휴일 점심", 229000, 114500],
+  ["hotel:market-kitchen", "2026-12-24", "2026-12-31", "뷔페 저녁", 229000, 114500],
+  ["hotel:world-laseine", "2026-12-01", "2026-12-18", "뷔페 평일 점심", 185000, 92000],
+  ["hotel:world-laseine", "2026-12-01", "2026-12-18", "뷔페 평일 저녁·주말/공휴일 점심 및 저녁", 205000, 102000],
+  ["hotel:world-laseine", "2026-12-19", "2026-12-31", "뷔페 평일 점심", 185000, 92000],
+  ["hotel:world-laseine", "2026-12-19", "2026-12-31", "뷔페 평일 저녁·주말/공휴일 점심 및 저녁", 218000, 102000],
+  // dec01-review-2208/{kings,spectrum,registration-input}.json
+  ["hotel:kings", "2026-12-24", "2026-12-25", "뷔페 스페셜", 205000, 95000],
+  ["hotel:kings", "2026-12-31", "2026-12-31", "뷔페 스페셜", 205000, 95000],
+  ["hotel:spectrum", "2026-11-16", "2026-12-23", "뷔페 평일 점심", 170000, 85000],
+  ["hotel:spectrum", "2026-11-16", "2026-12-23", "뷔페 평일 저녁", 200000, 100000],
+  ["hotel:spectrum", "2026-11-16", "2026-12-23", "뷔페 주말 점심 및 저녁", 215000, 107500],
+  ["hotel:spectrum", "2026-12-24", "2026-12-31", "뷔페 연말 특별 점심 및 저녁", 225000, 112500],
+  // nov28-official-review/{aria,laseine,parkview,validity-plan}.json
+  ["hotel:laseine", "2026-12-01", "2026-12-18", "뷔페 평일 점심", 195000, 95000],
+  ["hotel:laseine", "2026-12-01", "2026-12-18", "뷔페 평일 저녁·주말/공휴일 점심·저녁", 210000, 105000],
+  ["hotel:laseine", "2026-12-19", "2026-12-31", "뷔페 평일 점심", 195000, 95000],
+  ["hotel:laseine", "2026-12-19", "2026-12-31", "뷔페 평일 저녁·주말/공휴일 점심·저녁", 235000, 105000],
+  ["hotel:aria", "2026-11-01", "2026-11-30", "뷔페 평일 점심", 170000, 85000],
+  ["hotel:aria", "2026-11-01", "2026-11-30", "뷔페 평일 저녁·주말/공휴일 점심·저녁", 195000, 85000],
+  // dec01-inventory-review/{aria,price-plan}.json
+  ["hotel:aria", "2026-12-01", "2026-12-31", "조식 뷔페", 70000, 35000, " (주말·공휴일 외부 고객 제한)"],
+  ["hotel:aria", "2026-12-01", "2026-12-17", "뷔페 평일 점심", 185000, 90000],
+  ["hotel:aria", "2026-12-01", "2026-12-17", "뷔페 평일 저녁·주말/공휴일 점심·저녁", 210000, 90000],
+  ["hotel:aria", "2026-12-18", "2026-12-23", "뷔페 평일 점심", 195000, 90000],
+  ["hotel:aria", "2026-12-18", "2026-12-23", "뷔페 평일 저녁·주말/공휴일 점심·저녁", 225000, 90000],
+  ["hotel:aria", "2026-12-24", "2026-12-25", "뷔페 점심", 225000, 90000],
+  ["hotel:aria", "2026-12-24", "2026-12-25", "뷔페 저녁", 230000, 90000],
+  ["hotel:aria", "2026-12-26", "2026-12-31", "뷔페 평일 점심", 195000, 90000],
+  ["hotel:aria", "2026-12-26", "2026-12-31", "뷔페 평일 저녁·주말/공휴일 점심·저녁", 225000, 90000],
+  // November column in hotel-buffets-2214/parkview-official.json
+  ["hotel:parkview", "2026-11-01", "2026-11-30", "뷔페 평일 점심", 178000, 90000],
+  ["hotel:parkview", "2026-11-01", "2026-11-30", "뷔페 토/일/공휴일 점심", 204000, 100000],
+  ["hotel:parkview", "2026-11-01", "2026-11-30", "뷔페 월~목 저녁", 198000, 99000],
+  ["hotel:parkview", "2026-11-01", "2026-11-30", "뷔페 금~일/공휴일 저녁", 208000, 100000],
+  ["hotel:parkview", "2026-12-01", "2026-12-17", "뷔페 평일 점심", 185000, 95000],
+  ["hotel:parkview", "2026-12-01", "2026-12-17", "뷔페 토·일·공휴일 점심", 210000, 100000],
+  ["hotel:parkview", "2026-12-01", "2026-12-17", "뷔페 월~목 저녁 (공휴일 제외)", 205000, 100000],
+  ["hotel:parkview", "2026-12-01", "2026-12-17", "뷔페 금~일·공휴일 저녁", 215000, 105000],
+  ["hotel:parkview", "2026-12-18", "2026-12-31", "뷔페 평일 점심 (12.24~25 제외)", 205000, 100000],
+  ["hotel:parkview", "2026-12-18", "2026-12-31", "뷔페 토·일·공휴일 및 12.24~25 점심", 225000, 110000],
+  ["hotel:parkview", "2026-12-18", "2026-12-31", "뷔페 저녁", 235000, 115000],
+];
+
+function respectsReviewedTariffWindow(
+  sourceId: string,
+  item: MenuItem,
+  tariff: NonNullable<MenuItem["tariff"]>,
+) {
+  // This URL is dedicated to the festive season, including its special days.
+  if (sourceId === "hotel:market-kitchen" &&
+      (!tariff.until || tariff.from < "2026-11-20" || tariff.until > "2027-01-05")) {
+    return false;
+  }
+  const rate = finiteHotelRates.find(([id, from, , name, adult, child, suffix = ""]) =>
+    id === sourceId && from === tariff.from &&
+    ((item.name === `${name} 성인${suffix}` && item.price_numeric === adult) ||
+     (item.name === `${name} 어린이${suffix}` && item.price_numeric === child)));
+  return !rate || tariff.until === rate[2];
+}
+
 function roadBuilding(value: unknown): string | undefined {
   const address = text(value).replace(/\s+/g, " ");
   const region = address.match(
@@ -162,6 +253,68 @@ export function findNewStoreDuplicates(
       );
     })
     .map((row) => row.id);
+}
+
+// The mall directory and permit independently place this branch on 8F.
+// Retain the original collision IDs in the receipt. Only these exact, reviewed
+// tenant identities on 5F and 7F can coexist; any new/changed collision holds.
+function reviewedSeparateTenants(
+  source: NewStoreObservation,
+  ids: readonly number[],
+  rows: readonly StoreRefreshRow[],
+) {
+  if (ids.length === 1 && matchesRegistrationSource(source, source.sourceId)) {
+    const neighbor = rows.find((r) => r.id === ids[0]);
+    if (source.sourceId === "hotel:world-laseine") {
+      return source.address === "서울특별시 송파구 올림픽로 240, 2층 (잠실동)" &&
+        source.phone === "02-411-7811" && neighbor?.id === 1986 &&
+        neighbor.name === "매화쌈밥롯데잠실점" &&
+        neighbor.address === "서울 송파구 송파대로 521 롯데백화점 잠실점 11층" &&
+        neighbor.phone_number === "02-2143-1813";
+    }
+    if (source.sourceId === "qooqoo:158") {
+      return source.origin === "qooqoo_official" && source.name === "쿠우쿠우 골드 강동점" &&
+        source.coordinateRegistryId === "3240000-101-2023-00482" &&
+        source.address === "서울특별시 강동구 양재대로 1571, 천호복합 상업시설 지1층 X1,Y8호 (천호동)" &&
+        source.phone === "02-484-6274" && neighbor?.id === 1852 &&
+        neighbor.name === "가인채굽은다리역" &&
+        neighbor.address === "서울특별시 강동구 양재대로 1571 홈플러스 강동점 3층" &&
+        neighbor.phone_number === "0507-1432-6609";
+    }
+  }
+  if (
+    source.sourceId !== "skyline:31130" ||
+    source.origin !== "skyline_official" ||
+    !matchesRegistrationSource(source, source.sourceId) ||
+    source.address !==
+      "서울특별시 용산구 한강대로23길 55, 용산역 8층 (한강로3가)" ||
+    source.phone !== "02-2012-2850" ||
+    !ids.length
+  ) {
+    return false;
+  }
+  return ids.every((id) => {
+    const row = rows.find((r) => r.id === id);
+    if (!row) {
+      return false;
+    }
+    if (id === 1952) {
+      return (
+        row.name === "노야용산아이파크점" &&
+        row.address === "서울특별시 용산구 한강대로23길 55 7층" &&
+        row.phone_number === "0507-1320-0793"
+      );
+    }
+    if (id === 1953) {
+      return (
+        row.name === "948kitchen용산아이파크몰점" &&
+        row.address ===
+          "서울특별시 용산구 한강대로23길 55 용산아이파크몰 서관 5층 001, 002호" &&
+        row.phone_number === "02-2012-0948"
+      );
+    }
+    return false;
+  });
 }
 
 /** Pure; one candidate/hold per source record, with no writes or input mutation. */
@@ -268,8 +421,7 @@ export function buildNewStoreRegistrationPlan(
       if (
         source.eligibility?.sourceId !== sourceId ||
         source.eligibility?.observedAt !== source.observedAt ||
-        decision.provenance.sourceUrl !==
-          `https://www.diningcode.com/profile.php?rid=${encodeURIComponent(sourceId)}`
+        !matchesRegistrationSource(source, sourceId)
       ) {
         return hold("source-provenance-missing-or-conflicting");
       }
@@ -314,6 +466,27 @@ export function buildNewStoreRegistrationPlan(
       if (!validation.updates.geom) {
         return hold(validation.fields.geom.reason);
       }
+      const offerings = source.eligibility?.offerings;
+      const menus = validation.updates.refill_items;
+      if (!Array.isArray(offerings) || offerings.length !== menus.length) {
+        return hold("offering-count-mismatch");
+      }
+      for (const [index, offering] of offerings.entries()) {
+        if (offering.tariff === undefined) {
+          if (["hotel:world-laseine", "hotel:market-kitchen", "hotel:kings", "hotel:spectrum"].includes(sourceId)) {
+            return hold("dated-hotel-tariff-required");
+          }
+          continue;
+        }
+        const period = menuTariffSchema.safeParse(offering.tariff);
+        if (!period.success || period.data.sourceUrl !== source.eligibility?.sourceUrl) {
+          return hold("invalid-or-unbound-tariff");
+        }
+        if (!respectsReviewedTariffWindow(sourceId, menus[index], period.data)) {
+          return hold("tariff-outside-reviewed-operator-window");
+        }
+        menus[index] = { ...menus[index], tariff: period.data };
+      }
       const insert: NewStoreInsert = {
         name: text(source.name),
         address:
@@ -330,14 +503,22 @@ export function buildNewStoreRegistrationPlan(
         updated_at: generatedAt,
       };
       decision.duplicateStoreIds = findNewStoreDuplicates(currentRows, insert);
-      if (decision.duplicateStoreIds.length) {
+      if (
+        decision.duplicateStoreIds.length &&
+        !reviewedSeparateTenants(
+          source,
+          decision.duplicateStoreIds,
+          currentRows,
+        )
+      ) {
         return hold(
           "existing-name-phone-building-or-25m-proximity-review-required",
         );
       }
       decision.status = "candidate";
-      decision.reason =
-        "fresh-source-explicit-meal-offerings-and-unique-registry-coordinates";
+      decision.reason = decision.duplicateStoreIds.length
+        ? "official-branch-and-permit-reviewed-distinct-mall-floors"
+        : "fresh-source-explicit-meal-offerings-and-unique-registry-coordinates";
       decision.insert = insert;
       return decision;
     },

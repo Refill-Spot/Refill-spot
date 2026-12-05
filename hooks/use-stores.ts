@@ -38,19 +38,13 @@ export function useFetchStores(
   const { toast } = useToast();
   const { t } = useTranslation();
   const isInitialMount = useRef(true);
-  const isFetching = useRef(false);
+  const latestRequest = useRef(0);
 
   const fetchStores = useCallback(
-    async (currentFilters?: StoreFilters) => {
-      // 이미 fetch 중이면 중복 실행 방지
-      if (isFetching.current) return;
-
-      isFetching.current = true;
+    async (activeFilters: StoreFilters) => {
+      const request = ++latestRequest.current;
       setLoading(true);
       setError(null);
-
-      // 현재 필터 또는 전달된 필터 사용
-      const activeFilters = currentFilters || filters;
 
       try {
         let storeData: Store[] = [];
@@ -69,6 +63,9 @@ export function useFetchStores(
           storeData = await fetchAllStores();
         }
 
+        if (request !== latestRequest.current) {
+          return;
+        }
         // storeData가 undefined이거나 배열이 아닌 경우 빈 배열로 초기화
         if (!storeData || !Array.isArray(storeData)) {
           console.error("가게 데이터가 올바른 형식이 아닙니다:", storeData);
@@ -92,6 +89,9 @@ export function useFetchStores(
         setStores(validStores);
         setError(null);
       } catch (err) {
+        if (request !== latestRequest.current) {
+          return;
+        }
         console.error("가게 데이터 로드 오류:", err);
 
         let errorMessage = "";
@@ -114,12 +114,17 @@ export function useFetchStores(
         // 오류 발생 시 빈 데이터라도 설정하여 UI 렌더링은 가능하게 함
         setStores([]);
       } finally {
-        setLoading(false);
-        isFetching.current = false;
+        if (request === latestRequest.current) {
+          setLoading(false);
+        }
       }
     },
     [toast, t],
   );
+
+  useEffect(() => () => {
+    latestRequest.current += 1;
+  }, []);
 
   // 필터가 변경될 때마다 가게 목록 다시 가져오기
   useEffect(() => {

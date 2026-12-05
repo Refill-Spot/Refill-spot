@@ -4,6 +4,8 @@ import { Store, StoreFromDb } from "@/types/store";
 import { mapStoredExternalRatings } from "@/lib/external-ratings";
 import { isStorePublished } from "@/lib/store-publication";
 import { z } from "zod";
+import { currentMenu } from "./menu-validity";
+import { menuTariffSchema } from "./menu-tariff-schema";
 
 const menuItemsSchema = z.array(
   z.object({
@@ -16,6 +18,7 @@ const menuItemsSchema = z.array(
     price: z.string(),
     price_numeric: z.number().finite(),
     is_recommended: z.boolean(),
+    tariff: menuTariffSchema.optional(),
   }),
 );
 
@@ -66,9 +69,9 @@ export function mapStoreFromDb(
       x: store.position_x,
       y: store.position_y,
     },
-    refillItems: (() => {
+    ...(() => {
       if (!store.refill_items) {
-        return null;
+        return { refillItems: null };
       }
 
       try {
@@ -78,13 +81,13 @@ export function mapStoreFromDb(
             : store.refill_items;
         const result = menuItemsSchema.safeParse(value);
         if (result.success) {
-          return result.data;
+          return currentMenu(result.data);
         }
         console.error("refill_items 데이터 형식이 올바르지 않습니다.");
       } catch {
         console.error("refill_items JSON 파싱 오류");
       }
-      return null;
+      return { refillItems: null };
     })(),
     openHours: store.open_hours,
     phoneNumber: store.phone_number,

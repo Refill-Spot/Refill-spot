@@ -879,8 +879,11 @@ export function buildStoreRefreshPlan(
     // refill_items is rendered under the unlimited-refill heading. General
     // source.menuItems remain staging only and cannot imply refill eligibility.
     const refill = confirmedRefillMenus(source.eligibility);
-    if (refill.items) {
-      const existing = parseMenu(storedMenus(store.refill_items));
+    const stored = storedMenus(store.refill_items);
+    if (Array.isArray(stored) && stored.some(item => item?.tariff)) {
+      hold("refill_items", "dated-operator-tariff-requires-reviewed-update");
+    } else if (refill.items) {
+      const existing = parseMenu(stored);
       // A child-price-only extract cannot replace a complete adult offering.
       if (
         refill.items.every(isChildOnlyMenu) &&

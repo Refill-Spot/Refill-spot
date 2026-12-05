@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { currentMenu } from "../lib/menu-validity";
 import {
   buildNewStoreRegistrationPlan,
   findNewStoreDuplicates,
@@ -315,6 +316,287 @@ test("source success, nonempty identity/valid phone and bound source provenance 
   const foreignPhone = source();
   foreignPhone.phone = "+82 (2) 1234-1000";
   assert.equal(plan([foreignPhone]).rows[0].status, "candidate");
+});
+
+function qooqoo(id: number, name: string, permit: string) {
+  const item = source();
+  item.sourceId = `qooqoo:${id}`;
+  item.origin = "qooqoo_official";
+  item.name = name;
+  item.coordinateRegistryId = permit;
+  item.eligibility = {
+    ...item.eligibility!,
+    scope: "buffet",
+    sourceId: item.sourceId,
+    sourceUrl: `https://www.qooqoo.co.kr/bbs/board.php?bo_table=storeship&wr_id=${id}`,
+  };
+  return item;
+}
+
+test("only the five reviewed Qooqoo branch, page and matched permit combinations register", () => {
+  const branches = [
+    qooqoo(102, "쿠우쿠우 연신내점", "3110000-101-2017-00350"),
+    qooqoo(106, "쿠우쿠우 골드 보라매공원점", "3190000-101-2018-00016"),
+    qooqoo(158, "쿠우쿠우 골드 강동점", "3240000-101-2023-00482"),
+    qooqoo(157, "쿠우쿠우 노원점", "3100000-101-2023-00314"),
+    qooqoo(99, "쿠우쿠우 송파점", "3230000-101-2017-00731"),
+  ];
+  for (const branch of branches) {
+    assert.equal(plan([branch]).rows[0].status, "candidate", branch.sourceId);
+  }
+  const [item, other] = branches;
+  const url = String(item.eligibility!.sourceUrl);
+  // All source IDs (including registry evidence) and the page agree, but
+  // the selected page belongs to Boramae, not the Yeonsinnae name/permit.
+  for (const bad of [
+    { ...item, sourceId: other.sourceId, eligibility: other.eligibility },
+    { ...item, name: other.name },
+    { ...item, coordinateRegistryId: other.coordinateRegistryId },
+    qooqoo(999, item.name!, item.coordinateRegistryId!),
+  ]) {
+    assert.equal(plan([bad]).rows[0].reason, "source-provenance-missing-or-conflicting");
+  }
+  for (const [sourceId, origin] of [
+    ["unreviewed:102", "current_rendered_source"],
+    ["102", "qooqoo_official"],
+  ]) {
+    const eligibility = {
+      ...item.eligibility!, sourceId,
+      sourceUrl: `https://www.diningcode.com/profile.php?rid=${encodeURIComponent(sourceId)}`,
+    };
+    assert.equal(plan([{ ...item, sourceId, origin, eligibility }]).rows[0].status, "hold");
+  }
+  assert.equal(
+    plan([item], [currentRow({ name: item.name })]).rows[0].status,
+    "hold",
+  );
+  for (const bad of [
+    url + "#other",
+    url.replace("102", "106"),
+    url.replace("www.qooqoo.co.kr", "example.com"),
+  ]) {
+    assert.equal(
+      plan([{ ...item, eligibility: { ...item.eligibility!, sourceUrl: bad } }])
+        .rows[0].status,
+      "hold",
+    );
+  }
+  assert.equal(
+    plan([{ ...item, origin: "current_rendered_source" }]).rows[0].status,
+    "hold",
+  );
+});
+
+test("hotel buffet rates cannot be reassociated with another venue or source", () => {
+  const item = source();
+  Object.assign(item, {
+    sourceId: "hotel:aria",
+    origin: "hotel_official",
+    name: "웨스틴 조선 서울 아리아",
+    coordinateRegistryId: "3010000-101-1973-06774",
+  });
+  item.eligibility = {
+    ...item.eligibility!,
+    sourceId: item.sourceId,
+    scope: "buffet",
+    sourceUrl:
+      "https://www.josunhotel.com/resve/dining/step0.do?diningCode=003&searchSysCode=TWC",
+  };
+  assert.equal(plan([item]).rows[0].status, "candidate");
+  assert.equal(
+    plan([{ ...item, coordinateRegistryId: "other" }]).rows[0].status,
+    "hold",
+  );
+  assert.equal(
+    plan([
+      {
+        ...item,
+        eligibility: {
+          ...item.eligibility,
+          sourceUrl: item.eligibility.sourceUrl + "&other=1",
+        },
+      },
+    ]).rows[0].status,
+    "hold",
+  );
+});
+
+test("a branch menu requires the reviewed place, origin and permit together", () => {
+  const item = source();
+  Object.assign(item, {
+    sourceId: "place:1184859371", name: "두끼 건대점", origin: "branch_menu",
+    coordinateRegistryId: "3040000-101-2008-00060",
+  });
+  item.eligibility = {
+    ...item.eligibility!, sourceId: item.sourceId, scope: "buffet",
+    sourceUrl: "https://m.place.naver.com/restaurant/1184859371/menu/list",
+  };
+  assert.equal(plan([item]).rows[0].status, "candidate");
+  for (const override of [
+    { origin: "hotel_official" }, { name: "두끼 대학로점" },
+    { coordinateRegistryId: "3150000-101-2023-00424" },
+    { eligibility: { ...item.eligibility, sourceUrl: "https://m.place.naver.com/restaurant/1065014789/menu/list" } },
+  ]) {
+    assert.equal(plan([{ ...item, ...override }]).rows[0].status, "hold");
+  }
+});
+
+test("seasonal registration preserves exact operator dates and refuses a foreign price sheet", () => {
+  const item = source();
+  const url = "https://www.fourseasons.com/seoul/dining/menus/the-market-kitchen-festive/";
+  Object.assign(item, { sourceId: "hotel:market-kitchen", origin: "hotel_official",
+    name: "포시즌스 호텔 서울 더 마켓 키친", coordinateRegistryId: "3000000-101-2015-00334" });
+  const offering = { name: "런치 뷔페", price: "185,000원", scope: "buffet", evidenceText: "평일 성인 런치 185,000원" };
+  const tariff = { from: "2026-11-20", until: "2027-01-05", sourceUrl: url };
+  item.eligibility = { ...item.eligibility!, sourceId: item.sourceId, sourceUrl: url,
+    scope: "buffet", offerings: [{ ...offering, tariff }] };
+  const menus = plan([item]).rows[0].insert!.refill_items;
+  assert.deepEqual(menus[0].tariff, tariff);
+  assert.equal(currentMenu(menus, new Date("2027-01-05T23:59:59+09:00")).refillItems[0]?.price_numeric, 185000);
+  assert.deepEqual(currentMenu(menus, new Date("2027-01-06T00:00:00+09:00")).refillItems, []);
+  for (const bad of [
+    undefined, { from: tariff.from, sourceUrl: url }, { ...tariff, until: "2025-01-05" },
+    { ...tariff, from: "2026-11-19" }, { ...tariff, until: "2027-01-06" },
+    { ...tariff, sourceUrl: url + "?other=1" },
+  ]) {
+    item.eligibility.offerings = [{ ...offering, tariff: bad }];
+    assert.equal(plan([item]).rows[0].status, "hold");
+  }
+  for (const [name, from, until] of [
+    ["뷔페 주말·공휴일 점심 성인", "2026-12-25", "2026-12-27"],
+    ["뷔페 저녁 성인", "2026-12-24", "2026-12-31"],
+  ]) {
+    const special = { ...offering, name, price: "229,000원", evidenceText: `${name} 229,000원` };
+    item.eligibility.offerings = [{ ...special, tariff: { ...tariff, from, until } }];
+    assert.equal(plan([item]).rows[0].status, "candidate");
+    item.eligibility.offerings = [{ ...special, tariff: { ...tariff, from } }];
+    assert.equal(plan([item]).rows[0].status, "hold");
+  }
+});
+
+test("mixed official pages bound the seasonal sheet, not all prices at the hotel", () => {
+  const branches = {
+    kings: ["앰배서더 서울 풀만 더 킹스", "3010000-101-1976-06487", "https://grand.ambatel.com/theambassador/seoul/ko/diningView.do?dining_contents_seq=153"],
+    spectrum: ["페어몬트 앰배서더 서울 스펙트럼", "3180000-101-2021-00029", "https://fairmont-seoul.com/dining/spectrum/"],
+    world: ["롯데호텔 월드 라세느", "3230000-101-1988-07777", "https://app.lottehotel.com/world-hotel/ko/dining/restaurant-la-seine"],
+    laseine: ["더그랜드롯데 서울 라세느", "3010000-101-1989-06503", "https://app.lottehotel.com/seoul-grand/ko/dining/restaurant-la-seine"],
+    aria: ["웨스틴 조선 서울 아리아", "3010000-101-1973-06774", "https://www.josunhotel.com/resve/dining/step0.do?diningCode=003&searchSysCode=TWC"],
+    parkview: ["서울신라호텔 더 파크뷰", "3010000-101-1987-06673", "https://www.shillahotels.com/ko/theshilla/seoul/dining/restaurant/theParkview.do"],
+  };
+  for (const [branch, meal, price, from, until] of [
+    ["kings", "뷔페 스페셜 성인", "205,000원", "2026-12-24", "2026-12-25"],
+    ["kings", "뷔페 스페셜 성인", "205,000원", "2026-12-31", "2026-12-31"],
+    ["kings", "뷔페 평일 점심 성인", "159,000원", "2026-11-20", undefined],
+    ["spectrum", "뷔페 평일 점심 성인", "170,000원", "2026-11-16", "2026-12-23"],
+    ["spectrum", "뷔페 연말 특별 점심 및 저녁 성인", "225,000원", "2026-12-24", "2026-12-31"],
+    ["spectrum", "뷔페 조식 성인", "80,000원", "2026-12-01", undefined],
+    ["spectrum", "뷔페 평일 점심 성인", "165,000원", "2026-11-16", undefined],
+    ["world", "뷔페 평일 저녁·주말/공휴일 점심 및 저녁 성인", "205,000원", "2026-12-01", "2026-12-18"],
+    ["world", "뷔페 평일 저녁·주말/공휴일 점심 및 저녁 어린이", "102,000원", "2026-12-19", "2026-12-31"],
+    ["laseine", "뷔페 평일 저녁·주말/공휴일 점심·저녁 성인", "235,000원", "2026-12-19", "2026-12-31"],
+    ["aria", "뷔페 평일 점심 성인", "195,000원", "2026-12-18", "2026-12-23"],
+    ["parkview", "뷔페 평일 점심 성인", "185,000원", "2026-12-01", "2026-12-17"],
+    ["parkview", "뷔페 평일 점심 성인", "185,000원", "2027-01-01", undefined],
+  ] as const) {
+    const [name, coordinateRegistryId, sourceUrl] = branches[branch];
+    const sourceId = `hotel:${branch === "world" ? "world-laseine" : branch}`;
+    const item = { ...source(), name, coordinateRegistryId, sourceId, origin: "hotel_official" };
+    const offering = { name: meal, price, scope: "buffet", evidenceText: `${meal}: ${price}` };
+    item.eligibility = {
+      ...item.eligibility!, sourceId, sourceUrl, scope: "buffet",
+      offerings: [{ ...offering, tariff: { from, sourceUrl } }],
+    };
+    const row = plan([item]).rows[0];
+    if (until === undefined) {
+      assert.equal(row.status, "candidate", `${sourceId}: ${meal} ${from}`);
+      continue;
+    }
+    assert.equal(row.reason, "tariff-outside-reviewed-operator-window", `${sourceId}: ${from}`);
+    item.eligibility.offerings = [{ ...offering, tariff: { from, until, sourceUrl } }];
+    assert.equal(plan([item]).rows[0].status, "candidate", `${sourceId}: ${from}..${until}`);
+    item.eligibility.offerings = [{ ...offering, tariff: { from, until: "2027-01-01", sourceUrl } }];
+    assert.equal(plan([item]).rows[0].reason, "tariff-outside-reviewed-operator-window");
+  }
+});
+
+test("Skyline pricing is bound to the reviewed Yeouido permit, not another branch", () => {
+  const item = source();
+  item.sourceId = "skyline:31050";
+  item.origin = "skyline_official";
+  item.name = "63뷔페 파빌리온 더 프리미엄";
+  item.coordinateRegistryId = "3180000-101-1985-07599";
+  item.eligibility = {
+    ...item.eligibility!,
+    sourceId: item.sourceId,
+    scope: "buffet",
+    sourceUrl:
+      "https://www.63skylinedining.com/introduction/introduction.r63?shop_idrest=31050",
+  };
+  assert.equal(plan([item]).rows[0].status, "candidate");
+  assert.equal(
+    plan([{ ...item, coordinateRegistryId: "other" }]).rows[0].status,
+    "hold",
+  );
+  assert.equal(
+    plan([
+      {
+        ...item,
+        eligibility: {
+          ...item.eligibility,
+          sourceUrl: item.eligibility.sourceUrl + "&other=1",
+        },
+      },
+    ]).rows[0].status,
+    "hold",
+  );
+});
+
+test("Yongsan review preserves collision IDs and cannot release a new or changed tenant", () => {
+  const item = source();
+  Object.assign(item, {
+    sourceId: "skyline:31130",
+    origin: "skyline_official",
+    name: "63뷔페 파빌리온 용산",
+    coordinateRegistryId: "3020000-101-2024-00608",
+    address: "서울특별시 용산구 한강대로23길 55, 용산역 8층 (한강로3가)",
+    phone: "02-2012-2850",
+  });
+  item.eligibility = {
+    ...item.eligibility!,
+    sourceId: item.sourceId,
+    scope: "buffet",
+    sourceUrl:
+      "https://www.63skylinedining.com/introduction/introduction.r63?shop_idrest=31130",
+  };
+  const neighbors = [
+    currentRow({
+      id: 1952,
+      name: "노야용산아이파크점",
+      address: "서울특별시 용산구 한강대로23길 55 7층",
+      phone_number: "0507-1320-0793",
+    }),
+    currentRow({
+      id: 1953,
+      name: "948kitchen용산아이파크몰점",
+      address:
+        "서울특별시 용산구 한강대로23길 55 용산아이파크몰 서관 5층 001, 002호",
+      phone_number: "02-2012-0948",
+    }),
+  ];
+  const decision = plan([item], neighbors).rows[0];
+  assert.equal(decision.status, "candidate");
+  assert.deepEqual(decision.duplicateStoreIds, [1952, 1953]);
+  for (const addition of [
+    currentRow({ name: item.name }),
+    currentRow({ phone_number: item.phone }),
+    currentRow({ address: item.address }),
+  ]) {
+    assert.equal(plan([item], [...neighbors, addition]).rows[0].status, "hold");
+  }
+  assert.equal(
+    plan([item], [{ ...neighbors[0], address: item.address! }]).rows[0].status,
+    "hold",
+  );
 });
 
 test("explicit meal/buffet scope and each offering's evidence and finite price are mandatory", () => {

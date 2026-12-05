@@ -361,6 +361,15 @@ function params(url: string) {
   return new URLSearchParams(url.split("?")[1]);
 }
 
+test("opening a GPS link restores its coordinates without announcing a live fix", async () => {
+  const page = loadMapPage("lat=37.557&lng=126.924&source=gps");
+  page.requests[0].succeed(rows(1));
+  await page.flush();
+  assert.deepEqual(page.saved, [{ lat: 37.557, lng: 126.924, source: "gps" }]);
+  assert.match(page.toasts.at(-1)?.description, /이전에 확인한 위치/);
+  page.cleanup();
+});
+
 test("map keeps Hongdae's latest 19 category results when older 15-result JSON resolves last", async () => {
   const page = loadMapPage();
   page.requests[0].headers();
@@ -646,6 +655,10 @@ test("more belongs to the directly applied query, not stale URL filters", async 
     minRating: 4,
     query: "조개",
   });
+  assert.deepEqual(page.saved, [
+    { lat: 37.557, lng: 126.924, source: "manual" },
+  ]);
+  assert.equal(page.toasts.at(-1)?.title, "필터 적용 완료");
   page.requests[1].succeed(rows(3, 100), true);
   await page.flush();
   page.button(/가게 더 보기/).props.onClick();
@@ -659,6 +672,59 @@ test("more belongs to the directly applied query, not stale URL filters", async 
   assert.equal(more.get("page"), "2");
   page.cleanup();
   await setImmediate();
+});
+
+test("applying or resetting panel filters reuses the saved center; explicit same-center GPS still records a selection", async () => {
+  const savedCenter = { lat: 37.557, lng: 126.924, source: "manual" };
+  const page = loadMapPage("", savedCenter);
+  page.requests[0].succeed(rows(1));
+  await page.flush();
+  assert.equal(
+    page.toasts.at(-1)?.description,
+    "이전에 설정한 위치 주변의 가게를 표시합니다.",
+  );
+  const panel = () => page.element("SearchFilters").props;
+  assert.equal(panel().locationSource, "manual");
+  const mapLocation = page.element("KakaoMap").props.userLocation;
+  const coords = { latitude: savedCenter.lat, longitude: savedCenter.lng };
+
+  for (const reset of [false, true]) {
+    panel().onApplyFilters(
+      reset
+        ? {}
+        : { ...coords, categories: ["한식"], maxDistance: 3, query: "국수" },
+      "filters",
+    );
+    assert.equal(page.toasts.at(-1)?.title, "필터 적용 완료");
+    assert.doesNotMatch(page.toasts.at(-1)?.description, /위치|이동/);
+    const toastCount = page.toasts.length;
+    page.setQuery(
+      reset ? hongdae : `${hongdae}&categories=한식&distance=3&q=국수`,
+    );
+    const request = page.requests.at(-1)!;
+    const search = params(request.url);
+    assert.equal(search.get("lat"), String(savedCenter.lat));
+    assert.equal(search.get("lng"), String(savedCenter.lng));
+    assert.equal(search.get("categories"), reset ? null : "한식");
+    assert.equal(search.get("radius"), reset ? "5" : "3");
+    assert.equal(search.get("query"), reset ? null : "국수");
+    request.succeed(rows(1));
+    await page.flush();
+    assert.equal(page.element("KakaoMap").props.userLocation, mapLocation);
+    assert.deepEqual(page.saved, []);
+    assert.equal(page.toasts.length, toastCount);
+  }
+
+  panel().onApplyFilters(coords, "gps");
+  const gps = { ...savedCenter, source: "gps" };
+  assert.deepEqual(page.saved, [gps]);
+  assert.equal(page.toasts.at(-1)?.title, "위치 및 필터 적용 완료");
+  page.setQuery("lat=37.557&lng=126.924&source=gps");
+  page.requests.at(-1)!.succeed(rows(1));
+  await page.flush();
+  assert.equal(panel().locationSource, "gps");
+  assert.deepEqual(page.saved, [gps]);
+  page.cleanup();
 });
 
 test("default-origin pagination and retry retain the actual 10km base radius", async () => {

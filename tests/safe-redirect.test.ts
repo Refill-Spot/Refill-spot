@@ -63,11 +63,38 @@ test("password recovery never forwards an authorization code outside this site",
     url.searchParams.set("type", "recovery");
     url.searchParams.set("next", target);
     const response = await GET(new NextRequest(url));
-    const destination = new URL(response.headers.get("location")!);
+    const destination = new URL(response.headers.get("location")!, url);
     assert.equal(destination.origin, origin);
     assert.equal(destination.pathname, "/reset-password");
-    assert.equal(destination.searchParams.get("code"), "test-recovery-code");
+    assert.deepEqual([...destination.searchParams], [
+      ["code", "test-recovery-code"],
+    ]);
     assert.match(response.headers.get("cache-control")!, /no-store/);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   }
+});
+
+test("recovery keeps the browser origin when the callback sees a different server origin", async () => {
+  const browserUrl = new URL("http://127.0.0.1:4321/auth/callback");
+  const serverUrl = new URL("http://localhost:4321/auth/callback");
+  const code = "code&next=/other#+";
+  const flowId = "flow&code=other/+";
+  serverUrl.searchParams.set("next", "/reset-password?extra=discard");
+  serverUrl.searchParams.set("code", code);
+  serverUrl.searchParams.set("sb_flow_id", flowId);
+  const response = await GET(
+    new NextRequest(serverUrl, {
+      headers: { "x-forwarded-host": "forwarded.example" },
+    }),
+  );
+  assert.equal(response.status, 307);
+  const location = response.headers.get("location")!;
+  assert.match(location, /^\/reset-password\?/);
+  const destination = new URL(location, browserUrl);
+  assert.equal(destination.origin, browserUrl.origin);
+  assert.equal(destination.hash, "");
+  assert.deepEqual([...destination.searchParams], [
+    ["code", code],
+    ["sb_flow_id", flowId],
+  ]);
 });

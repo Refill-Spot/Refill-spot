@@ -4,15 +4,18 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import type { FilterIntent } from "../components/search-filters";
 import type { StoreFilters } from "../hooks/use-stores";
 import { filtersToURLParams } from "../lib/api-utils";
 import type { LocationResult } from "../lib/location-search";
+import type { UserLocation } from "../lib/location-storage";
 import ko from "../public/locales/ko.json";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Coordinates = { lat: number; lng: number };
 type FilterProps = {
   userLocation?: Coordinates | null;
+  locationSource?: UserLocation["source"];
   initialFilters?: StoreFilters;
 };
 
@@ -173,6 +176,7 @@ function loadFilters({
 } = {}) {
   const harness = hookHarness();
   const applied: StoreFilters[] = [];
+  const intents: FilterIntent[] = [];
   const updates: StoreFilters[] = [];
   const redirects: string[] = [];
   let searchParams = new URLSearchParams(query);
@@ -183,7 +187,10 @@ function loadFilters({
     updates.push(patch);
     mergedFilters = { ...mergedFilters, ...patch };
   };
-  const onApplyFilters = (patch: StoreFilters) => applied.push(patch);
+  const onApplyFilters = (patch: StoreFilters, intent: FilterIntent) => {
+    applied.push(patch);
+    intents.push(intent);
+  };
   const geolocation = {
     isLoading: false,
     getCurrentPosition: async () => {
@@ -243,6 +250,7 @@ function loadFilters({
   };
   return {
     applied,
+    intents,
     updates,
     redirects,
     render,
@@ -350,8 +358,8 @@ test("valid zero URL coordinates enable distance and serialize the displayed def
 
 test("selected coordinates take precedence over old URL and store coordinates", () => {
   const harness = loadFilters({
-    query: "lat=37&lng=127&distance=5",
-    props: { userLocation: { lat: 0, lng: 0 } },
+    query: "lat=37&lng=127&distance=5&source=manual&searchLocation=서울",
+    props: { userLocation: { lat: 0, lng: 0 }, locationSource: "default" },
     filters: { latitude: 38, longitude: 128, maxDistance: 5 },
   });
   harness.control("Slider").props.onValueChange([3]);
@@ -363,7 +371,36 @@ test("selected coordinates take precedence over old URL and store coordinates", 
   assert.equal(params.get("lat"), "0");
   assert.equal(params.get("lng"), "0");
   assert.equal(params.get("distance"), "3");
+  assert.equal(params.get("source"), "default");
+  assert.equal(params.has("searchLocation"), false);
   assert.equal(harness.geolocationCalls, 0);
+});
+
+test("apply and reset retain a named search center; only the GPS button selects GPS, even at the same coordinates", async () => {
+  const harness = loadFilters({
+    query: "lat=37&lng=127&source=manual&searchLocation=서울&q=고기",
+    props: { userLocation: { lat: 37, lng: 127 } },
+    currentLocation: { lat: 37, lng: 127 },
+  });
+  harness.submit();
+  harness.button(ko.reset).props.onClick();
+  assert.deepEqual(harness.intents, ["filters", "filters"]);
+  assert.equal(harness.geolocationCalls, 0);
+  for (const [index, url] of harness.redirects.entries()) {
+    const params = new URL(url, "http://localhost").searchParams;
+    assert.equal(params.get("source"), "manual");
+    assert.equal(params.get("searchLocation"), "서울");
+    assert.equal(params.get("q"), index === 0 ? "고기" : null);
+    assert.equal(params.get("distance"), index === 0 ? "3" : null);
+  }
+  await harness.button(ko.use_current_location).props.onClick();
+  const gps = new URL(harness.redirects[2], "http://localhost").searchParams;
+  assert.equal(gps.get("lat"), "37");
+  assert.equal(gps.get("lng"), "127");
+  assert.equal(gps.get("source"), "gps");
+  assert.equal(gps.has("searchLocation"), false);
+  assert.equal(harness.geolocationCalls, 1);
+  assert.equal(harness.intents.at(-1), "gps");
 });
 
 test("explicit initial zero coordinates count as a location, unlike stale store coordinates", () => {
@@ -445,10 +482,19 @@ test("reset drops invalid coordinates and distance, but preserves the valid sele
   const selected = loadFilters({
     query: "lat=37&lng=127&distance=5",
     props: { userLocation: { lat: 0, lng: 0 } },
+    filters: { query: "국수", categories: ["한식"], maxDistance: 5, minRating: 4 },
   });
   selected.button(ko.reset).props.onClick();
   assert.equal(selected.redirects[0], "/map?lat=0&lng=0");
-  assert.equal(selected.resets, 1);
+  assert.equal(selected.resets, 0, "must not trigger an unfiltered store fetch");
+  for (const filters of [selected.filters, selected.applied[0]]) {
+    assert.equal(filters.latitude, 0);
+    assert.equal(filters.longitude, 0);
+    assert.equal(filters.query, undefined);
+    assert.equal(filters.categories, undefined);
+    assert.equal(filters.maxDistance, undefined);
+    assert.equal(filters.minRating, undefined);
+  }
   assert.equal(selected.geolocationCalls, 0);
 });
 

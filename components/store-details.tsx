@@ -1,6 +1,7 @@
 "use client";
 
 import { ExternalRatings } from "@/components/external-ratings";
+import { MenuPriceNotice } from "@/components/menu-price-notice";
 import { PlatformLinks } from "@/components/platform-links";
 import { Button } from "@/components/ui/button";
 import {
@@ -614,7 +615,7 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
             </dl>
           ) : (
             <p className="py-3 text-sm text-muted-foreground">
-              등록된 메뉴·가격 정보가 없습니다.
+              <MenuPriceNotice sourceUrl={storeData.priceCheckUrl} />
             </p>
           )}
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">

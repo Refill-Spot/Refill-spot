@@ -3,7 +3,7 @@
 import { ErrorBoundary } from "@/components/error-boundary";
 import Header from "@/components/header";
 import KakaoMap from "@/components/kakao-map";
-import SearchFilters from "@/components/search-filters";
+import SearchFilters, { type FilterIntent } from "@/components/search-filters";
 import { StoreListSkeleton } from "@/components/skeleton-loader";
 import StoreList from "@/components/store-list";
 import { Button } from "@/components/ui/button";
@@ -25,10 +25,12 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import type { StoreFilters } from "@/hooks/use-stores";
 import {
   getUserLocation,
   isLocationValid,
   saveUserLocation,
+  type UserLocation,
 } from "@/lib/location-storage";
 import { apiLogger, geolocationLogger } from "@/lib/logger";
 import { reconcileSelectedStore } from "@/lib/map-selection";
@@ -75,6 +77,16 @@ type StoreQuery = {
   baseLoading: boolean;
 };
 
+type MapCenter = Omit<UserLocation, "timestamp">;
+
+function sameCenter(previous: MapCenter | null, next: MapCenter) {
+  return (
+    previous?.lat === next.lat &&
+    previous?.lng === next.lng &&
+    previous?.source === next.source
+  );
+}
+
 function HomeContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -82,10 +94,17 @@ function HomeContent() {
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [userLocation, setUserLocation] = useState<{
-    lat: number;
-    lng: number;
-  } | null>(null);
+  const [center, setCenter] = useState<MapCenter | null>(null);
+  const userLocation = useMemo(
+    () => (center ? { lat: center.lat, lng: center.lng } : null),
+    [center],
+  );
+  const confirmedCenter = useRef<MapCenter | null>(null);
+  const confirmCenter = useCallback((next: MapCenter) => {
+    const previous = confirmedCenter.current;
+    confirmedCenter.current = next;
+    return !sameCenter(previous, next);
+  }, []);
 
   // 지도 및 페이지네이션 관련 상태
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
@@ -486,6 +505,9 @@ function HomeContent() {
   // 초기 로드
   useEffect(() => {
     let cancelled = false;
+    const restoreCenter = (location: MapCenter) => {
+      setCenter((previous) => (sameCenter(previous, location) ? previous : location));
+    };
     const loadInitialData = async () => {
       // URL 파라미터에서 위치 정보 및 필터 정보 확인
       const urlLat = searchParams.get("lat");
@@ -494,8 +516,7 @@ function HomeContent() {
       const urlDistance = searchParams.get("distance");
       const urlRating = searchParams.get("rating");
       const urlQuery = searchParams.get("q");
-      const urlSource = searchParams.get("source") as
-        "gps" | "manual" | "default" | null;
+      const urlSource = searchParams.get("source");
       const searchLocation = searchParams.get("searchLocation");
       const radius = urlDistance ? parseFloat(urlDistance) : undefined;
       const minRating = urlRating ? parseFloat(urlRating) : undefined;
@@ -510,7 +531,15 @@ function HomeContent() {
         const lng = parseFloat(urlLng);
 
         if (!isNaN(lat) && !isNaN(lng)) {
-          setUserLocation({ lat, lng });
+          const location: MapCenter = {
+            lat,
+            lng,
+            source:
+              urlSource === "gps" || urlSource === "default"
+                ? urlSource
+                : "manual",
+          };
+          restoreCenter(location);
 
           const owner = await fetchStores(
             lat,
@@ -526,17 +555,16 @@ function HomeContent() {
             return;
           }
 
-          // URL 파라미터의 위치 정보를 저장
-          saveUserLocation({
-            lat,
-            lng,
-            source: urlSource || "manual",
-          });
+          // 같은 검색 중심에서 조건만 바뀌면 위치를 다시 저장하거나 알리지 않습니다.
+          if (!confirmCenter(location)) {
+            return;
+          }
+          saveUserLocation(location);
 
           const sourceText = searchLocation
             ? `${searchLocation}`
             : urlSource === "gps"
-              ? "현재 위치"
+              ? "이전에 확인한 위치"
               : urlSource === "manual"
                 ? "설정한 위치"
                 : "이전 위치";
@@ -572,7 +600,7 @@ function HomeContent() {
 
       if (savedLocation && isLocationValid(savedLocation)) {
         // 저장된 위치 정보가 있으면 사용
-        setUserLocation({ lat: savedLocation.lat, lng: savedLocation.lng });
+        restoreCenter(savedLocation);
         const owner = await fetchStores(
           savedLocation.lat,
           savedLocation.lng,
@@ -587,29 +615,33 @@ function HomeContent() {
           return;
         }
 
+        if (!confirmCenter(savedLocation)) {
+          return;
+        }
         const sourceText =
           savedLocation.source === "gps"
-            ? "현재 위치"
+            ? "이전에 확인한 위치"
             : savedLocation.source === "manual"
-              ? "설정한 위치"
+              ? "이전에 설정한 위치"
               : "기본 위치";
 
         toast({
           title: "위치 복원 완료",
-          description: `이전에 설정한 ${sourceText} 주변의 가게를 표시합니다.`,
+          description: `${sourceText} 주변의 가게를 표시합니다.`,
         });
       } else {
         // 저장된 위치 정보가 없으면 기본 위치 사용 (강남역 - 헬로 브라질강남역 좌표)
-        const defaultLocation = {
+        const defaultLocation: MapCenter = {
           lat: 37.5006249,
           lng: 127.0277083,
+          source: "default",
         };
 
         geolocationLogger.info(
           "기본 위치 설정 (서울 강남구 중심)",
           defaultLocation,
         );
-        setUserLocation(defaultLocation);
+        restoreCenter(defaultLocation);
         const owner = await fetchStores(
           defaultLocation.lat,
           defaultLocation.lng,
@@ -625,11 +657,10 @@ function HomeContent() {
         }
 
         // 기본 위치 저장
-        saveUserLocation({
-          lat: defaultLocation.lat,
-          lng: defaultLocation.lng,
-          source: "default",
-        });
+        if (!confirmCenter(defaultLocation)) {
+          return;
+        }
+        saveUserLocation(defaultLocation);
 
         toast({
           title: "기본 위치 적용",
@@ -644,7 +675,7 @@ function HomeContent() {
       cancelled = true;
       cancelStoreRequest();
     };
-  }, [searchParams, toast, fetchStores, cancelStoreRequest]);
+  }, [searchParams, toast, fetchStores, cancelStoreRequest, confirmCenter]);
 
   // 검색어 파라미터 처리 (별도 useEffect)
   useEffect(() => {
@@ -683,7 +714,9 @@ function HomeContent() {
         customSuccessMessage: "현재 위치 주변의 가게를 표시합니다.",
       });
 
-      setUserLocation(coordinates);
+      const location: MapCenter = { ...coordinates, source: "gps" };
+      setCenter(location);
+      confirmCenter(location);
       fetchStores(coordinates.lat, coordinates.lng, 5);
 
       // 지도에 위치 업데이트
@@ -691,7 +724,7 @@ function HomeContent() {
       // 에러는 useGeolocation 훅에서 이미 처리됨
       geolocationLogger.error("위치 정보 가져오기 실패:", error);
     }
-  }, [geolocation, fetchStores]);
+  }, [geolocation, fetchStores, confirmCenter]);
 
   // 사용자 지정 위치 설정
   const setCustomLocation = useCallback(
@@ -703,16 +736,14 @@ function HomeContent() {
       });
 
       // 위치 설정과 동시에 가게 데이터 fetch
-      setUserLocation({ lat, lng });
+      const location: MapCenter = { lat, lng, source: "manual" };
+      setCenter(location);
 
       fetchStores(lat, lng, radius, undefined, undefined, 1, false);
 
       // 수동 설정 위치 정보 저장
-      saveUserLocation({
-        lat,
-        lng,
-        source: "manual",
-      });
+      confirmCenter(location);
+      saveUserLocation(location);
 
       // 지도에 위치 업데이트
 
@@ -721,7 +752,7 @@ function HomeContent() {
         description: "설정한 위치 주변의 가게를 표시합니다.",
       });
     },
-    [toast, fetchStores],
+    [toast, fetchStores, confirmCenter],
   );
 
   // 검색 처리
@@ -754,20 +785,13 @@ function HomeContent() {
 
   // 사이드바 필터 적용
   const handleApplyFilters = useCallback(
-    (filters: {
-      categories?: string[];
-      maxDistance?: number;
-      minRating?: number;
-      latitude?: number;
-      longitude?: number;
-      query?: string;
-    }) => {
+    (filters: StoreFilters, intent: FilterIntent = "filters") => {
       apiLogger.debug("필터 적용", filters);
 
       // 위치 정보 결정 (필터에서 제공된 위치 또는 현재 사용자 위치)
       const hasLocation = "latitude" in filters || "longitude" in filters;
       const coordinates = coordinateSchema.safeParse(
-        hasLocation
+        hasLocation || intent === "gps"
           ? filters
           : { latitude: userLocation?.lat, longitude: userLocation?.lng },
       );
@@ -775,16 +799,11 @@ function HomeContent() {
 
       if (coordinates.success) {
         const { latitude: lat, longitude: lng } = coordinates.data;
-        // 위치 정보가 필터에서 제공된 경우 사용자 위치 업데이트
-        if (hasLocation) {
-          setUserLocation({ lat, lng });
-
-          // 위치 정보 저장
-          saveUserLocation({
-            lat,
-            lng,
-            source: "gps",
-          });
+        if (intent === "gps") {
+          const location: MapCenter = { lat, lng, source: "gps" };
+          setCenter(location);
+          confirmCenter(location);
+          saveUserLocation(location);
         }
 
         // 필터가 적용된 조건으로 가게 목록 다시 로드 (페이지 초기화)
@@ -815,23 +834,16 @@ function HomeContent() {
           filterDesc.push(`검색어: "${filters.query}"`);
         }
 
-        // 위치 변경 여부 확인
-        const locationChanged = hasLocation;
-
+        const conditions = filterDesc.length
+          ? filterDesc.join(", ") + " 조건"
+          : "모든 조건";
         toast({
-          title: locationChanged ? "위치 및 필터 적용 완료" : "필터 적용 완료",
-          description: locationChanged
-            ? "현재 위치로 이동하여 " +
-              (filterDesc.length > 0
-                ? filterDesc.join(", ") + " 조건으로 검색합니다."
-                : "모든 조건으로 검색합니다.")
-            : filterDesc.length > 0
-              ? filterDesc.join(", ") + " 조건으로 검색합니다."
-              : "모든 조건으로 검색합니다.",
+          title: intent === "gps" ? "위치 및 필터 적용 완료" : "필터 적용 완료",
+          description: `${intent === "gps" ? "현재 위치 주변에서 " : ""}${conditions}으로 검색합니다.`,
         });
       } else {
         if (hasLocation) {
-          setUserLocation(null);
+          setCenter(null);
         }
         toast({
           title: "위치 정보 필요",
@@ -840,8 +852,13 @@ function HomeContent() {
         });
       }
     },
-    [userLocation, toast, fetchStores],
+    [userLocation, toast, fetchStores, confirmCenter],
   );
+
+  const applyPanelFilters = (filters: StoreFilters, intent: FilterIntent) => {
+    handleApplyFilters(filters, intent);
+    setIsFilterOpen(false);
+  };
 
   // 필터 토글 핸들러
   const handleFilterToggle = useCallback(() => {
@@ -1169,10 +1186,8 @@ function HomeContent() {
                 <SearchFilters
                   showHeading={false}
                   userLocation={userLocation}
-                  onApplyFilters={(filters) => {
-                    handleApplyFilters(filters);
-                    setIsFilterOpen(false);
-                  }}
+                  locationSource={center?.source}
+                  onApplyFilters={applyPanelFilters}
                 />
               </div>
             </SheetContent>
@@ -1211,10 +1226,8 @@ function HomeContent() {
                 <SearchFilters
                   showHeading={false}
                   userLocation={userLocation}
-                  onApplyFilters={(filters) => {
-                    handleApplyFilters(filters);
-                    setIsFilterOpen(false);
-                  }}
+                  locationSource={center?.source}
+                  onApplyFilters={applyPanelFilters}
                 />
               </div>
             </DrawerContent>

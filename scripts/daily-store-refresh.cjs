@@ -3,6 +3,10 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const { isDeepStrictEqual } = require("node:util");
+const {
+  matchesOfficialRegistrationSource,
+  usesOfficialRegistrationSource,
+} = require("../lib/official-registration-source.cjs");
 
 const SOURCE_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const PLAN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -19,6 +23,7 @@ const DATA_HOLDS = new Set(["source_unavailable", "missing_menu"]);
 const HELP = `Usage: node scripts/daily-store-refresh.cjs --confirm-source-permission [--apply-verified]
 
 Default: observe all known DiningCode sources and generate a database-read-only plan.
+Reviewed official branch registrations are not DiningCode sources and are omitted.
 Requires the sibling refill-spot-crawler/venv/Scripts/python.exe and a logged-in
 Aside session. Source permission must be explicitly confirmed on every invocation.
 --apply-verified additionally authorizes the existing apply CLI with --approved-plan,
@@ -177,8 +182,19 @@ function buildManifest(existing, registration, recovered) {
         attempt.after.address.trim(),
       "applied-attempt-invalid",
     );
+    const { sourceId, origin, registryId, sourceUrl } = attempt.provenance;
+    if (usesOfficialRegistrationSource(sourceId, origin)) {
+      requireValue(
+        matchesOfficialRegistrationSource(
+          sourceId, origin, attempt.after.name, registryId, sourceUrl,
+        ),
+        "source-identity-invalid",
+      );
+      continue;
+    }
     const item = manifestEntry({
-      ...sourceLink(attempt.provenance),
+      sourceId,
+      sourceUrl,
       name: attempt.after.name,
       address: attempt.after.address,
     });

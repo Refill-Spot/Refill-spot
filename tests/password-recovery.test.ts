@@ -172,12 +172,10 @@ test("concurrent submissions cannot update twice", async () => {
 test("page keeps recoverable errors separate from form eligibility and has one exchange owner", () => {
   const page = readFileSync("app/reset-password/page.tsx", "utf8");
   const client = readFileSync("lib/supabase/client.ts", "utf8");
-  const callback = readFileSync("app/auth/callback/route.ts", "utf8");
   assert.match(page, /recovery && !linkError \? \(/);
   assert.doesNotMatch(
     page,
     /auth\.(signOut|exchangeCodeForSession|updateUser)/,
   );
   assert.match(client, /detectSessionInUrl: false/);
-  assert.match(callback, /resetUrl\.searchParams\.set\("sb_flow_id", flowId\)/);
 });

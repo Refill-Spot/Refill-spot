@@ -214,7 +214,11 @@ function loadStore(providerError?: Error) {
   return { store, calls };
 }
 
-function loadStoresHook(providerError?: Error, initialFilters?: StoreFilters) {
+function loadStoresHook(
+  providerError?: Error,
+  initialFilters?: StoreFilters,
+  lookup?: (filters: StoreFilters) => Promise<{ id: number }[]>,
+) {
   const harness = hookHarness();
   const calls: Array<{ kind: "all" | "filtered"; filters?: StoreFilters }> = [];
   const toasts: Array<Record<string, any>> = [];
@@ -235,7 +239,7 @@ function loadStoresHook(providerError?: Error, initialFilters?: StoreFilters) {
         if (providerError) {
           throw providerError;
         }
-        return [{ id: 1 }];
+        return lookup ? lookup(filters) : [{ id: 1 }];
       },
     },
   });
@@ -307,6 +311,32 @@ test("useFetchStores routes zero pairs to filtering and incomplete/nonfinite pai
     harness.render();
     await setImmediate();
     assert.deepEqual(harness.calls, [{ kind: "all" }]);
+    harness.cleanup();
+  }
+});
+
+test("a centered reset replaces an in-flight keyword search even when the stale request finishes last", async () => {
+  for (const rejectOld of [false, true]) {
+    let finishOld!: () => void;
+    const harness = loadStoresHook(undefined, undefined, (filters) =>
+      filters.query
+        ? new Promise((resolve, reject) => {
+            finishOld = () => rejectOld ? reject(new Error("stale lookup")) : resolve([{ id: 1 }]);
+          })
+        : Promise.resolve([{ id: 2 }]),
+    );
+    const center = { latitude: 37.557, longitude: 126.924 };
+    harness.render().setFilters({ ...center, query: "국수" });
+    harness.render();
+    harness.render().setFilters({ ...center, query: undefined });
+    harness.render();
+    await setImmediate();
+    assert.equal(harness.render().stores[0]?.id, 2);
+    finishOld();
+    await setImmediate();
+    assert.equal(harness.render().stores[0]?.id, 2);
+    assert.equal(harness.render().error, null);
+    assert.equal(harness.toasts.length, 0);
     harness.cleanup();
   }
 });
@@ -434,6 +464,20 @@ function loadMapHook(query = "", providerError: string | null = null) {
     },
   };
 }
+
+test("restoring or resetting a keyword at a named center never searches for the location label", () => {
+  const center = "lat=37.557&lng=126.924&source=manual&searchLocation=홍대";
+  const harness = loadMapHook(`${center}&q=국수&categories=한식&rating=4&distance=3`);
+  assert.equal(harness.filters.query, "국수");
+  harness.setQuery(center);
+  assert.equal(harness.filters.query, undefined);
+  assert.equal(harness.filters.categories, undefined);
+  assert.equal(harness.filters.minRating, undefined);
+  assert.equal(harness.filters.maxDistance, undefined);
+  assert.equal(harness.filters.latitude, 37.557);
+  assert.equal(harness.filters.longitude, 126.924);
+  harness.cleanup();
+});
 
 test("useMapView initializes and updates zero coordinates from the URL, clearing stale location/distance on removal", () => {
   const harness = loadMapHook("lat=0&lng=0&distance=3");
@@ -696,11 +740,14 @@ test("map page sends zero coordinates through the actual API URL and filter appl
   for (const coordinates of zeroPairs) {
     const harness = loadMapPage();
     await setImmediate();
-    harness.header().props.onApplyFilters({
-      ...coordinates,
-      maxDistance: 3,
-      categories: ["카페"],
-    });
+    const panel = elements(harness.render()).find(
+      (item) => item.type === "SearchFilters",
+    );
+    assert.ok(panel);
+    panel.props.onApplyFilters(
+      { ...coordinates, maxDistance: 3, categories: ["카페"] },
+      "gps",
+    );
     await setImmediate();
     params = new URLSearchParams(harness.calls.at(-1)?.split("?")[1]);
     assert.equal(params.get("lat"), String(coordinates.latitude));

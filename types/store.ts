@@ -48,6 +48,7 @@ export interface Store {
     y: number;
   };
   refillItems: MenuItem[] | null;
+  priceCheckUrl?: string;
   openHours: string | null;
   phoneNumber: string | null;
   imageUrls?: string[] | null;

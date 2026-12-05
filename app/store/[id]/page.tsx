@@ -31,6 +31,7 @@ import { StoreReviews } from "@/components/store-reviews";
 import { ReviewWriteDialog } from "@/components/review-write-dialog";
 import { PlatformLinks } from "@/components/platform-links";
 import { ExternalRatings } from "@/components/external-ratings";
+import { MenuPriceNotice } from "@/components/menu-price-notice";
 import { BrandMark } from "@/components/brand-mark";
 import { parseBusinessHours } from "@/lib/business-hours";
 import { getUserLocation, isLocationValid } from "@/lib/location-storage";
@@ -725,7 +726,7 @@ export default function StorePage() {
                       ))
                   ) : (
                     <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
-                      등록된 메뉴·가격 정보가 없습니다.
+                      <MenuPriceNotice sourceUrl={store.priceCheckUrl} />
                     </p>
                   )}
                 </div>

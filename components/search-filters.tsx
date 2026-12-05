@@ -9,16 +9,20 @@ import { Slider } from "@/components/ui/slider";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { StoreFilters } from "@/hooks/use-stores";
 import { filtersToURLParams } from "@/lib/api-utils";
+import type { UserLocation } from "@/lib/location-storage";
 import { useStoreStore } from "@/lib/store";
 import ko from "@/public/locales/ko.json";
 import { Loader2, MapPin, Star } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
+
+export type FilterIntent = "filters" | "gps";
 
 interface SearchFiltersProps {
-  onApplyFilters?: (filters: StoreFilters) => void;
+  onApplyFilters?: (filters: StoreFilters, intent: FilterIntent) => void;
   initialFilters?: StoreFilters;
   userLocation?: { lat: number; lng: number } | null;
+  locationSource?: UserLocation["source"];
   showHeading?: boolean;
 }
 
@@ -43,6 +47,7 @@ export default function SearchFilters({
   onApplyFilters,
   initialFilters,
   userLocation,
+  locationSource,
   showHeading = true,
 }: SearchFiltersProps) {
   const router = useRouter();
@@ -56,13 +61,14 @@ export default function SearchFilters({
   const geolocation = useGeolocation();
   const urlLat = searchParams.get("lat");
   const urlLng = searchParams.get("lng");
+  const urlLocation = getFilterLocation(
+    urlLat?.trim() ? Number(urlLat) : undefined,
+    urlLng?.trim() ? Number(urlLng) : undefined,
+  );
   const filterLocation =
     getFilterLocation(userLocation?.lat, userLocation?.lng) ??
     getFilterLocation(initialFilters?.latitude, initialFilters?.longitude) ??
-    getFilterLocation(
-      urlLat?.trim() ? Number(urlLat) : undefined,
-      urlLng?.trim() ? Number(urlLng) : undefined,
-    );
+    urlLocation;
 
   // 필터 상태 관리
   const [radius, setRadius] = useState([
@@ -156,66 +162,68 @@ export default function SearchFilters({
       });
 
       // 위치 정보를 필터에 포함시켜 적용
-      handleApplyFilters(coordinates);
+      handleApplyFilters(
+        "gps",
+        getFilterLocation(coordinates.lat, coordinates.lng),
+      );
     } catch (error) {
       console.error("위치 정보 오류:", error);
       // 에러는 useGeolocation 훅에서 이미 처리됨
     }
   };
 
-  const handleApplyFilters = useCallback(
-    (selectedLocation?: { lat: number; lng: number }) => {
-      const selectedCategories = Object.entries(categories)
-        .filter(([_, isSelected]) => isSelected)
-        .map(([category]) => category);
-      const location = selectedLocation
-        ? getFilterLocation(selectedLocation.lat, selectedLocation.lng)
-        : filterLocation;
-
-      // 병합하는 스토어에서도 해제된 조건이 남지 않도록 명시적으로 초기화
-      const finalFilters: StoreFilters = {
-        categories: selectedCategories.length ? selectedCategories : undefined,
-        query: searchQuery.trim() || undefined,
-        maxDistance: location ? radius[0] : undefined,
-        latitude: location?.lat,
-        longitude: location?.lng,
-        minRating: 0,
-      };
-
-      // 글로벌 스토어 업데이트
-      updateFilters(finalFilters);
-
-      // URL 업데이트
-      const params = filtersToURLParams(finalFilters);
-      const currentPath = window.location.pathname;
-
-      if (location) {
-        params.set("lat", String(location.lat));
-        params.set("lng", String(location.lng));
+  const replaceFilterURL = (
+    filters: StoreFilters,
+    location: typeof filterLocation,
+    intent: FilterIntent,
+  ) => {
+    const params = filtersToURLParams(filters);
+    if (location) {
+      params.set("lat", String(location.lat));
+      params.set("lng", String(location.lng));
+      const sameURLCenter =
+        location.lat === urlLocation?.lat && location.lng === urlLocation?.lng;
+      const urlSource = sameURLCenter ? searchParams.get("source") : null;
+      const source = intent === "gps" ? "gps" : locationSource ?? urlSource;
+      if (source) {
+        params.set("source", source);
       }
-
-      const newUrl = params.toString()
-        ? `${currentPath}?${params.toString()}`
-        : currentPath;
-      router.replace(newUrl);
-
-      // 필터 적용 (상위 컴포넌트 콜백)
-      if (onApplyFilters) {
-        onApplyFilters(finalFilters);
+      const name = searchParams.get("searchLocation");
+      if (
+        intent !== "gps" &&
+        sameURLCenter &&
+        (!locationSource || locationSource === (urlSource ?? "manual")) &&
+        name
+      ) {
+        params.set("searchLocation", name);
       }
-    },
-    [
-      categories,
-      radius,
-      searchQuery,
-      filterLocation,
-      router,
-      onApplyFilters,
-      updateFilters,
-    ],
-  );
+    }
+    const query = params.toString();
+    const path = window.location.pathname;
+    router.replace(query ? `${path}?${query}` : path);
+  };
 
-  const handleResetFilters = useCallback(() => {
+  const handleApplyFilters = (
+    intent: FilterIntent,
+    location: typeof filterLocation,
+  ) => {
+    const selectedCategories = Object.entries(categories)
+      .filter(([_, isSelected]) => isSelected)
+      .map(([category]) => category);
+    const finalFilters: StoreFilters = {
+      categories: selectedCategories.length ? selectedCategories : undefined,
+      query: searchQuery.trim() || undefined,
+      maxDistance: location ? radius[0] : undefined,
+      latitude: location?.lat,
+      longitude: location?.lng,
+      minRating: 0,
+    };
+    updateFilters(finalFilters);
+    replaceFilterURL(finalFilters, location, intent);
+    onApplyFilters?.(finalFilters, intent);
+  };
+
+  const handleResetFilters = () => {
     setRadius([3]);
     setSearchQuery("");
     setCategories({
@@ -229,27 +237,26 @@ export default function SearchFilters({
       디저트: false,
     });
 
-    // 글로벌 스토어 초기화
-    resetStoreFilters();
-
-    // 필터 적용 (상위 컴포넌트 콜백)
-    if (onApplyFilters) {
-      onApplyFilters({});
-    }
-
-    // URL 초기화 (유효한 선택 위치만 유지)
-    const currentPath = window.location.pathname;
-
+    // Keep the list request and the URL on the same center. Both filter
+    // stores merge patches, so omit no condition that needs to be cleared.
+    const cleared: StoreFilters = filterLocation
+      ? {
+          latitude: filterLocation.lat,
+          longitude: filterLocation.lng,
+          query: undefined,
+          categories: undefined,
+          maxDistance: undefined,
+          minRating: undefined,
+        }
+      : {};
     if (filterLocation) {
-      const params = new URLSearchParams({
-        lat: String(filterLocation.lat),
-        lng: String(filterLocation.lng),
-      });
-      router.replace(`${currentPath}?${params.toString()}`);
+      updateFilters(cleared);
     } else {
-      router.replace(currentPath);
+      resetStoreFilters();
     }
-  }, [router, filterLocation, onApplyFilters, resetStoreFilters]);
+    replaceFilterURL(cleared, filterLocation, "filters");
+    onApplyFilters?.(cleared, "filters");
+  };
 
   return (
     <form
@@ -257,7 +264,7 @@ export default function SearchFilters({
       data-vaul-no-drag=""
       onSubmit={(event) => {
         event.preventDefault();
-        handleApplyFilters();
+        handleApplyFilters("filters", filterLocation);
       }}
     >
       {showHeading && (

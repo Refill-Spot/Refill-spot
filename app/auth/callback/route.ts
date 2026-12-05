@@ -23,18 +23,20 @@ export async function GET(request: NextRequest) {
         requestUrl.searchParams.get("type") === "recovery";
 
       if (isPasswordReset) {
-        // 비밀번호 재설정의 경우 세션을 생성하지 않고 바로 리다이렉트
-        // 코드를 URL 파라미터로 전달하여 reset-password 페이지에서 처리
-        const resetUrl = new URL("/reset-password", requestUrl.origin);
-        resetUrl.searchParams.set("code", code);
+        // PKCE 검증값이 저장된 브라우저 출처를 유지하려면 상대 경로로 이동해야 한다.
+        const params = new URLSearchParams({ code });
         const flowId = requestUrl.searchParams.get("sb_flow_id");
         if (flowId) {
-          resetUrl.searchParams.set("sb_flow_id", flowId);
+          params.set("sb_flow_id", flowId);
         }
-        const response = NextResponse.redirect(resetUrl);
-        response.headers.set("Cache-Control", "private, no-store");
-        response.headers.set("Referrer-Policy", "no-referrer");
-        return response;
+        return new Response(null, {
+          status: 307,
+          headers: {
+            Location: `/reset-password?${params}`,
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
+          },
+        });
       }
 
       // 일반 OAuth 로그인의 경우 기존 로직 수행

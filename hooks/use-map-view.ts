@@ -78,6 +78,10 @@ export function useMapView() {
         Object.keys(filters).length > 0
           ? {
               ...filters,
+              // The URL is the full search, not a patch on the previous URL.
+              query: filters.query,
+              categories: filters.categories,
+              minRating: filters.minRating,
               latitude: coordinates.success
                 ? coordinates.data.latitude
                 : undefined,

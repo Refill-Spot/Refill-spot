@@ -93,7 +93,11 @@ function applied(id = "new-1", storeId = 2287) {
     sourceId: id,
     status: "applied",
     storeId,
-    provenance: { ...source(id), origin: "current_rendered_source" },
+    provenance: {
+      sourceId: id,
+      sourceUrl: source(id).sourceUrl,
+      origin: "current_rendered_source",
+    },
     after: {
       id: storeId,
       name: `등록 이름 ${id}`,
@@ -102,6 +106,38 @@ function applied(id = "new-1", storeId = 2287) {
     // The actual contract uses after, not an inferred successful insert payload.
     insert: { name: "사용하지 않는 삽입 요청", address: "사용하지 않는 주소" },
   };
+}
+
+function officialAttempts() {
+  return [
+    [
+      "hotel:aria", "hotel_official", "웨스틴 조선 서울 아리아",
+      "3010000-101-1973-06774",
+      "https://www.josunhotel.com/resve/dining/step0.do?diningCode=003&searchSysCode=TWC",
+    ],
+    [
+      "skyline:31050", "skyline_official", "63뷔페 파빌리온 더 프리미엄",
+      "3180000-101-1985-07599",
+      "https://www.63skylinedining.com/introduction/introduction.r63?shop_idrest=31050",
+    ],
+    [
+      "place:1184859371", "branch_menu", "두끼 건대점",
+      "3040000-101-2008-00060",
+      "https://m.place.naver.com/restaurant/1184859371/menu/list",
+    ],
+    [
+      "qooqoo:102", "qooqoo_official", "쿠우쿠우 연신내점",
+      "3110000-101-2017-00350",
+      "https://www.qooqoo.co.kr/bbs/board.php?bo_table=storeship&wr_id=102",
+    ],
+  ].map(([sourceId, origin, name, registryId, sourceUrl], i) => {
+    const attempt = applied(sourceId, 3000 + i);
+    return {
+      ...attempt,
+      provenance: { sourceId, sourceUrl, origin, registryId },
+      after: { ...attempt.after, name },
+    };
+  });
 }
 
 function inputs(existingCount = 2) {
@@ -448,6 +484,28 @@ test("buildManifest refuses malformed applied provenance, read-back IDs and unsa
   }
 });
 
+test("official routing fails closed on unknown branches, mismatched provenance and invalid read-back", () => {
+  const { manifest, registration, mapping } = inputs();
+  const [hotel, skyline, place, qooqoo] = officialAttempts();
+  const normal = applied();
+  for (const invalid of [
+    { ...hotel, after: { ...hotel.after, id: hotel.storeId + 1 } },
+    { ...skyline, provenance: { ...skyline.provenance, sourceId: hotel.sourceId } },
+    { ...place, provenance: { ...place.provenance, sourceUrl: "https://m.place.naver.com/restaurant/1065014789/menu/list" } },
+    { ...qooqoo, provenance: { ...qooqoo.provenance, registryId: "wrong-permit" } },
+    { ...qooqoo, after: { ...qooqoo.after, name: "쿠우쿠우 다른점" } },
+    { ...hotel, provenance: { ...hotel.provenance, origin: normal.provenance.origin } },
+    { ...normal, provenance: { ...normal.provenance, origin: hotel.provenance.origin } },
+    { ...hotel, sourceId: "hotel:unknown", provenance: { ...hotel.provenance, sourceId: "hotel:unknown" } },
+    applied("unknown:branch"),
+  ]) {
+    assert.throws(
+      () => buildManifest(manifest, { ...registration, attempts: [hotel, invalid, normal] }, mapping),
+      /applied-attempt-invalid|source-identity-invalid/,
+    );
+  }
+});
+
 test("help and missing permission have no filesystem or subprocess side effects", () => {
   const base = mkdtempSync(join(tmpdir(), "daily-refresh-permission-"));
   try {
@@ -574,6 +632,29 @@ test("run uses only fixed absolute sibling Python and dry-run planner commands, 
       readFileSync(join(root, ".env"), "utf8"),
       `PRIVATE_TOKEN=${secret}\n`,
     );
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("mixed official and DiningCode registrations send only the DiningCode manifest and mapping downstream", () => {
+  const { base, root, data } = fixture();
+  try {
+    const expected = buildManifest(data.manifest, data.registration, data.mapping);
+    const [hotel, skyline, place, qooqoo] = officialAttempts();
+    data.registration.attempts = [hotel, skyline, ...data.registration.attempts, place, qooqoo];
+    save(join(root, "logs/seoul-registration.json"), data.registration);
+    const commands: string[][] = [];
+    const stub = successfulSpawn();
+    const result = invoke(root, (executable, args, options) => {
+      commands.push(args);
+      return stub(executable, args, options);
+    });
+    assert.equal(result.code, "review-ready");
+    assert.equal(commands.length, 2);
+    assert.deepEqual(json(argument(commands[0], "--manifest")), expected.manifest);
+    assert.deepEqual(json(argument(commands[1], "--mapping")), expected.mapping);
+    assert.deepEqual(report(root, result).sources, expected.counts);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

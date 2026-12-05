@@ -301,7 +301,7 @@ export default function PrivacyPage() {
               </h2>
               <div className="text-gray-700 leading-relaxed space-y-3">
                 <p>정보주체는 아래의 기관에 대해 개인정보 침해에 대한 피해구제, 상담 등을 문의하실 수 있습니다.</p>
-                <ul className="list-disc pl-6 space-y-1">
+                <ul className="list-disc pl-6 space-y-1 [overflow-wrap:anywhere]">
                   <li>개인정보 분쟁조정위원회 : (국번없이) 1833-6972 (www.kopico.go.kr)</li>
                   <li>개인정보침해신고센터 : (국번없이) 118 (privacy.kisa.or.kr)</li>
                   <li>대검찰청 : (국번없이) 1301 (www.spo.go.kr)</li>

@@ -14,7 +14,6 @@ export default function ClientSearchPage() {
     loading,
     error,
     userLocation,
-    setFilters,
     handleSearch,
     getCurrentLocation,
     setCustomLocation,
@@ -126,7 +125,11 @@ export default function ClientSearchPage() {
                   </div>
                 </div>
               ) : (
-                <StoreList stores={stores} />
+                <StoreList
+                  stores={stores}
+                  selectedStore={selectedStore}
+                  onStoreSelect={setSelectedStore}
+                />
               )}
             </div>
           </div>
@@ -159,10 +162,7 @@ export default function ClientSearchPage() {
               </div>
               <SearchFilters
                 userLocation={userLocation}
-                onApplyFilters={(filters) => {
-                  setFilters(filters);
-                  setIsFilterOpen(false);
-                }}
+                onApplyFilters={() => setIsFilterOpen(false)}
               />
             </div>
           </div>

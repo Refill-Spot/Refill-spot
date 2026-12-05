@@ -43,3 +43,5 @@ logs/
 # md
 CLAUDE.md
 GEMINI.md
+.gjc/
+QA-VERIFICATION.md

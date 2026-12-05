@@ -1,0 +1,12 @@
+.git
+.gjc
+.claude
+.cursor
+.env
+.env.*
+logs
+node_modules
+.next
+.vercel
+*.tsbuildinfo
+stores_rows.csv

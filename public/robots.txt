@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /debug
+Disallow: /auth/
+Disallow: /login
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /profile
+Disallow: /favorites
+Disallow: /my-reviews
+Disallow: /unauthorized

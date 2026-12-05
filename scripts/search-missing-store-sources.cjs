@@ -1,0 +1,53 @@
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const input = process.argv[2] || "logs/missing-source-recovery-input.json";
+const output = process.argv[3] || "logs/missing-source-recovery-search.json";
+if (
+  require("node:path").resolve(input) === require("node:path").resolve(output)
+)
+  throw Error("Input/output must differ");
+const rows = JSON.parse(fs.readFileSync(input, "utf8"));
+const results = fs.existsSync(output)
+  ? JSON.parse(fs.readFileSync(output, "utf8")).records
+  : [];
+for (const row of rows) {
+  if (results.some((x) => x.storeId === row.storeId && x.status === "ok"))
+    continue;
+  const query = "서울 " + row.name;
+  const url =
+    "https://www.diningcode.com/list.dc?query=" + encodeURIComponent(query);
+  const code = `await listBrowserTabs();const p=await openTab(${JSON.stringify(url)});console.log(p.url(),await p.title());await snapshot(p,{interactive:true});console.log('RECOVERY_RESULT:'+JSON.stringify(await p.evaluate(()=>{if(/captcha|access denied|접근 차단|자동 입력 방지/i.test(document.title+' '+document.body.innerText))return {status:'blocked',candidates:[]};return {status:'ok',candidates:Array.from(document.querySelectorAll('a[href]')).filter(a=>a.querySelector('h2')&&a.href.startsWith('https://www.diningcode.com/profile.php?rid=')).slice(0,10).map(a=>({name:a.querySelector('h2').innerText,url:a.href,sourceId:new URL(a.href).searchParams.get('rid')}))};})));await p.close();`;
+  let raw = "";
+  try {
+    raw = execFileSync("aside", ["repl", code], {
+      encoding: "utf8",
+      timeout: 120000,
+      maxBuffer: 2000000,
+    });
+  } catch {
+    raw = "";
+  }
+  const marker = raw.split("\n").find((x) => x.startsWith("RECOVERY_RESULT:"));
+  const data = marker
+    ? JSON.parse(marker.slice("RECOVERY_RESULT:".length))
+    : { status: "browser_error", candidates: [] };
+  const old = results.findIndex((x) => x.storeId === row.storeId);
+  if (old >= 0) results.splice(old, 1);
+  results.push({
+    storeId: row.storeId,
+    query,
+    observedAt: new Date().toISOString(),
+    ...data,
+    identityVerified: false,
+  });
+  fs.writeFileSync(output, JSON.stringify({ records: results }, null, 2));
+  console.log(
+    JSON.stringify({
+      storeId: row.storeId,
+      status: data.status,
+      candidates: data.candidates.length,
+      processed: results.length,
+    }),
+  );
+  if (data.status === "blocked") break;
+}

@@ -1,77 +1,45 @@
-import { Store } from "@/types/store";
+import type { Store } from "@/types/store";
 
 export interface MapPlatformUrls {
   naver: string;
   kakao: string;
 }
 
-/**
- * 가게 정보를 기반으로 네이버지도와 카카오맵 URL을 생성합니다.
- */
+function encodeStoreSearch(store: Store): string {
+  // 도로명·번지·동을 모두 붙이면 검색 누락이 발생하므로 지역과 상호만 사용합니다.
+  const name = store.name.trim();
+  const address = store.address.trim();
+  const region = address.split(/\s+/).slice(0, 2).join(" ");
+  const query = [name ? region : address, name].filter(Boolean).join(" ");
+
+  return encodeURIComponent(query).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
+export function hasVerifiedPlaceId(id: string | null | undefined): boolean {
+  return typeof id === "string" && id.trim() === id && /^[1-9][0-9]*$/.test(id);
+}
+
+// ID는 상호·주소·지점을 검증한 값만 저장합니다. ID가 없으면 검색으로 연결합니다.
 export function generateMapPlatformUrls(store: Store): MapPlatformUrls {
-  const { name, address, position } = store;
-  const { lat, lng } = position;
-
-  // URL에 안전한 이름과 주소 준비
-  const encodedName = encodeURIComponent(name);
-  const encodedAddress = encodeURIComponent(address);
-
-  // 네이버지도 URL 생성
-  // 검색결과로 이동하는 URL 사용 (더 안정적)
-  const naverUrl = `https://map.naver.com/v5/search/${encodedName}?c=${lng},${lat},15,0,0,0,dh`;
-
-  // 카카오맵 URL 생성
-  // 검색결과로 이동하는 URL 사용
-  const kakaoUrl = `https://map.kakao.com/link/search/${encodedName}`;
-
   return {
-    naver: naverUrl,
-    kakao: kakaoUrl,
+    naver: generateNaverMapUrl(store),
+    kakao: generateKakaoMapUrl(store),
   };
 }
 
-/**
- * 네이버지도 검색 URL을 생성합니다 (더 정확한 위치 지정)
- */
 export function generateNaverMapUrl(store: Store): string {
-  const { name, position } = store;
-  const { lat, lng } = position;
-  const encodedName = encodeURIComponent(name);
-  
-  // 좌표를 포함한 네이버지도 URL
-  return `https://map.naver.com/v5/search/${encodedName}?c=${lng},${lat},15,0,0,0,dh`;
+  if (hasVerifiedPlaceId(store.naverPlaceId)) {
+    return `https://m.place.naver.com/place/${store.naverPlaceId}/home`;
+  }
+  return `https://m.map.naver.com/search?query=${encodeStoreSearch(store)}`;
 }
 
-/**
- * 카카오맵 검색 URL을 생성합니다
- */
 export function generateKakaoMapUrl(store: Store): string {
-  const { name, address } = store;
-  const encodedName = encodeURIComponent(name);
-  const encodedAddress = encodeURIComponent(address);
-  
-  // 가게명과 주소로 검색하는 카카오맵 URL
-  return `https://map.kakao.com/link/search/${encodedName}`;
-}
-
-/**
- * 네이버지도 앱 딥링크 URL을 생성합니다 (모바일용)
- */
-export function generateNaverMapAppUrl(store: Store): string {
-  const { name, position } = store;
-  const { lat, lng } = position;
-  const encodedName = encodeURIComponent(name);
-  
-  return `nmap://place?lat=${lat}&lng=${lng}&name=${encodedName}&appname=com.refillspot.app`;
-}
-
-/**
- * 카카오맵 앱 딥링크 URL을 생성합니다 (모바일용) 
- */
-export function generateKakaoMapAppUrl(store: Store): string {
-  const { name, position } = store;
-  const { lat, lng } = position;
-  const encodedName = encodeURIComponent(name);
-  
-  return `kakaomap://look?p=${lat},${lng}`;
+  if (hasVerifiedPlaceId(store.kakaoPlaceId)) {
+    return `https://place.map.kakao.com/${store.kakaoPlaceId}`;
+  }
+  return `https://m.map.kakao.com/actions/searchView?q=${encodeStoreSearch(store)}`;
 }

@@ -444,6 +444,15 @@ export default function StorePage() {
                             문의 관리
                           </button>
                         </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                          <button
+                            onClick={() => router.push("/admin/stores")}
+                            className="w-full flex items-center text-primary"
+                          >
+                            <Settings className="h-4 w-4 mr-2" />
+                            매장 데이터 관리
+                          </button>
+                        </DropdownMenuItem>
                       </>
                     )}
                     <DropdownMenuSeparator />

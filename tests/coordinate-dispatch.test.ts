@@ -9,7 +9,6 @@ import { create } from "zustand";
 import type { StoreFilters } from "../hooks/use-stores";
 import { extractFiltersFromURL } from "../lib/api-utils";
 import { coordinateSchema } from "../lib/validations";
-import * as storePublication from "../lib/store-publication";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Coordinates = { latitude: number; longitude: number };
@@ -193,7 +192,6 @@ function loadStore(providerError?: Error) {
   };
   const { useStoreStore: store } = loadModule("lib/store.ts", {
     zustand: { create },
-    "@/lib/store-publication": storePublication,
     "@/lib/api-utils": {
       fetchAllStores: async () => {
         calls.push({ kind: "all" });

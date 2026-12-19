@@ -1,4 +1,10 @@
 import type { MenuItem } from "../types/menu";
+import {
+  businessHoursSchema,
+  parseBusinessHours,
+  type BusinessHours,
+  type TimeRange,
+} from "./business-hours";
 import { coordinateDistanceMeters } from "./registry-coordinates";
 
 export interface StoreRefreshRow {
@@ -12,8 +18,8 @@ export interface StoreRefreshRow {
   position_y?: number | null;
   updated_at: string;
   refill_items?: unknown;
-  open_hours?: string | null;
-  break_time?: string | null;
+  business_hours?: unknown;
+  hours_verified_at?: string | null;
   [field: string]: unknown;
 }
 
@@ -56,8 +62,8 @@ export interface StoreRefreshUpdates {
   address?: string;
   phone_number?: string;
   refill_items?: MenuItem[];
-  open_hours?: string;
-  break_time?: string;
+  business_hours?: BusinessHours;
+  hours_verified_at?: string;
   position_lat?: number;
   position_lng?: number;
   position_x?: number;
@@ -99,8 +105,8 @@ const refreshFields: StoreRefreshField[] = [
   "address",
   "phone_number",
   "refill_items",
-  "open_hours",
-  "break_time",
+  "business_hours",
+  "hours_verified_at",
   "position_lat",
   "position_lng",
   "position_x",
@@ -468,7 +474,7 @@ function isChildOnlyMenu(item: MenuItem): boolean {
   );
 }
 
-function timeRange(value: string): string | null {
+function timeRange(value: string): TimeRange | null {
   const match = value.match(/^(\d{1,2}):(\d{2})\s*[-~–]\s*(\d{1,2}):(\d{2})$/);
   if (!match) {
     return null;
@@ -484,10 +490,19 @@ function timeRange(value: string): string | null {
   ) {
     return null;
   }
-  return `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}-${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}`;
+  const clock = (hour: number, minute: number) =>
+    `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return {
+    start: clock(startHour, startMinute),
+    end: clock(endHour, endMinute),
+  };
 }
 
-function recurringHours(value: unknown): { value?: string; reason: string } {
+/** One range per weekday, Monday first, or the reason the text is not a recurring week. */
+function recurringHours(value: unknown): {
+  value?: TimeRange[];
+  reason: string;
+} {
   const input = text(value);
   if (!input) {
     return { reason: "hours-not-observed" };
@@ -506,7 +521,7 @@ function recurringHours(value: unknown): { value?: string; reason: string } {
     const range = timeRange(daily[1]);
     return range
       ? {
-          value: dayNames.map((day) => `${day}: ${range}`).join(", "),
+          value: dayNames.map(() => range),
           reason: "explicit-daily-schedule",
         }
       : { reason: "unsupported-hours-format" };
@@ -515,7 +530,7 @@ function recurringHours(value: unknown): { value?: string; reason: string } {
     .split(/[,;\n]+/)
     .map((part) => part.trim())
     .filter(Boolean);
-  const schedule = new Map<string, string>();
+  const schedule = new Map<string, TimeRange>();
   for (const entry of entries) {
     const match = entry.match(
       /^(?:매주\s*)?([월화수목금토일])(?:요일)?\s*:\s*(.+)$/,
@@ -528,10 +543,82 @@ function recurringHours(value: unknown): { value?: string; reason: string } {
   }
   return schedule.size === 7
     ? {
-        value: dayNames.map((day) => `${day}: ${schedule.get(day)}`).join(", "),
+        value: dayNames.map((day) => schedule.get(day)!),
         reason: "explicit-weekly-schedule",
       }
     : { reason: "unsupported-or-incomplete-weekly-hours" };
+}
+
+const sameRange = (a: TimeRange, b: TimeRange) =>
+  a.start === b.start && a.end === b.end;
+
+type HoursDecision =
+  | { status: "hold"; reason: string }
+  | { status: "verified"; reason: string }
+  | { status: "update"; value: BusinessHours; reason: string };
+
+/**
+ * A recurring observation either confirms the stored opening periods, or
+ * replaces hours that carry no reviewed detail (breaks, last order, labels,
+ * note) the observation cannot express.
+ */
+function observedBusinessHours(
+  stored: unknown,
+  openHours: unknown,
+  breakTime: unknown,
+): HoursDecision {
+  const opening = recurringHours(openHours);
+  if (!opening.value) {
+    return { status: "hold", reason: opening.reason };
+  }
+  const pause = text(breakTime) ? recurringHours(breakTime) : undefined;
+  if (pause && !pause.value) {
+    return { status: "hold", reason: `break-${pause.reason}` };
+  }
+  if (stored !== null && stored !== undefined && !parseBusinessHours(stored)) {
+    return { status: "hold", reason: "stored-business-hours-invalid" };
+  }
+  const existing = parseBusinessHours(stored);
+  const matches = existing?.days.every(
+    (day, index) =>
+      day.status === "open" &&
+      day.periods.length === 1 &&
+      sameRange(day.periods[0], opening.value![index]) &&
+      (!pause ||
+        (day.breaks.length === 1 &&
+          sameRange(day.breaks[0], pause.value![index]))),
+  );
+  if (matches) {
+    return { status: "verified", reason: "observed-hours-match-stored" };
+  }
+  if (
+    existing &&
+    (existing.note !== null ||
+      existing.days.some(
+        (day) =>
+          day.status === "open" &&
+          (day.lastOrder !== null ||
+            (!pause && day.breaks.length > 0) ||
+            day.periods.some((period) => period.label)),
+      ))
+  ) {
+    return {
+      status: "hold",
+      reason: "changed-hours-would-drop-reviewed-details",
+    };
+  }
+  const candidate = businessHoursSchema.safeParse({
+    days: opening.value.map((period, index) => ({
+      status: "open",
+      periods: [period],
+      breaks: pause ? [pause.value![index]] : [],
+      lastOrder: null,
+    })),
+    note: null,
+  });
+  return candidate.success
+    ? { status: "update", value: candidate.data, reason: opening.reason }
+    : { status: "hold", reason: "observed-break-outside-opening" };
 }
 
 export function storeRefreshValuesEqual(
@@ -899,15 +986,38 @@ export function buildStoreRefreshPlan(
     } else {
       hold("refill_items", refill.reason);
     }
-    for (const [field, value] of [
-      ["open_hours", source.openHours],
-      ["break_time", source.breakTime],
-    ] as const) {
-      const hours = recurringHours(value);
-      if (hours.value) {
-        set(field, hours.value, hours.reason);
+    const hours = observedBusinessHours(
+      store.business_hours,
+      source.openHours,
+      source.breakTime,
+    );
+    if (hours.status === "hold") {
+      hold("business_hours", hours.reason);
+      hold("hours_verified_at", hours.reason);
+    } else {
+      if (hours.status === "update") {
+        set("business_hours", hours.value, hours.reason);
       } else {
-        hold(field, hours.reason);
+        decision.fields.business_hours = {
+          status: "unchanged",
+          reason: hours.reason,
+        };
+      }
+      // Verification only moves forward; a stale observation never rewinds it.
+      const verified = store.hours_verified_at
+        ? isoTime(store.hours_verified_at)
+        : Number.NEGATIVE_INFINITY;
+      if (!(isoTime(source.observedAt) > verified)) {
+        decision.fields.hours_verified_at = {
+          status: "unchanged",
+          reason: "already-verified-at-or-after-observation",
+        };
+      } else {
+        decision.updates.hours_verified_at = source.observedAt;
+        decision.fields.hours_verified_at = {
+          status: "update",
+          reason: hours.reason,
+        };
       }
     }
     let coordinateHold: string | undefined;
@@ -1063,7 +1173,12 @@ export function verifyStoreRefreshResult(
     ...Object.keys(updates),
     "updated_at",
   ])) {
-    if (field === "updated_at") {
+    if (field === "hours_verified_at" && Object.hasOwn(updates, field)) {
+      // timestamptz reads back as +00:00 rather than the written Z form.
+      if (isoTime(after.hours_verified_at) !== isoTime(updates.hours_verified_at)) {
+        mismatches.push(field);
+      }
+    } else if (field === "updated_at") {
       if (
         !Number.isFinite(isoTime(after.updated_at)) ||
         isoTime(after.updated_at) !== isoTime(updatedAt)

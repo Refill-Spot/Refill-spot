@@ -1,5 +1,5 @@
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
-import { isStorePublished } from "@/lib/store-publication";
+import { storeVisibility } from "@/lib/store-visibility";
 import {
   getReviewImageCleanup,
   REVIEW_IMAGES_BUCKET,
@@ -30,13 +30,6 @@ export async function POST(
     return NextResponse.json(
       { error: "올바르지 않은 가게 ID입니다." },
       { status: 400 },
-    );
-  }
-
-  if (!isStorePublished(storeId)) {
-    return NextResponse.json(
-      { error: "해당 가게를 찾을 수 없습니다." },
-      { status: 404 },
     );
   }
 
@@ -133,7 +126,7 @@ export async function POST(
       );
     }
 
-    // 가게 존재 확인
+    // 가게 존재 확인 (비공개 가게는 RLS가 제외하여 404가 됩니다)
     const { data: store, error: storeError } = await supabase
       .from("stores")
       .select("id")
@@ -387,15 +380,21 @@ export async function GET(
     );
   }
 
-  if (!isStorePublished(storeId)) {
-    return NextResponse.json(
-      { error: "해당 가게를 찾을 수 없습니다." },
-      { status: 404 },
-    );
-  }
-
   try {
     const supabase = createRouteHandlerSupabaseClient(request);
+
+    const visibility = await storeVisibility(supabase, storeId);
+    if (visibility !== "visible") {
+      return NextResponse.json(
+        {
+          error:
+            visibility === "error"
+              ? "가게 정보를 가져오지 못했습니다."
+              : "해당 가게를 찾을 수 없습니다.",
+        },
+        { status: visibility === "error" ? 500 : 404 },
+      );
+    }
 
     // 현재 로그인한 사용자 확인 (좋아요 상태 조회용)
     const {

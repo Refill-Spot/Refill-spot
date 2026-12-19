@@ -1,4 +1,4 @@
-import { isStorePublished } from "@/lib/store-publication";
+import { storeVisibility } from "@/lib/store-visibility";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { storeIdQuerySchema, favoriteSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
@@ -50,11 +50,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // 비공개 가게는 RLS로 stores가 비어 오며, 즐겨찾기 행은 그대로 보존합니다.
     return NextResponse.json({
       success: true,
-      data:
-        favorites?.filter((favorite) => isStorePublished(favorite.store_id)) ??
-        [],
+      data: favorites?.filter((favorite) => favorite.stores !== null) ?? [],
     });
   } catch (error) {
     console.error("즐겨찾기 조회 오류:", error);
@@ -92,10 +91,16 @@ export async function POST(request: NextRequest) {
     }
     const { store_id } = validation.data;
 
-    if (!isStorePublished(store_id)) {
+    const visibility = await storeVisibility(supabase, store_id);
+    if (visibility !== "visible") {
       return NextResponse.json(
-        { error: "가게 정보를 찾을 수 없습니다." },
-        { status: 404 },
+        {
+          error:
+            visibility === "error"
+              ? "가게 정보를 가져오지 못했습니다."
+              : "가게 정보를 찾을 수 없습니다.",
+        },
+        { status: visibility === "error" ? 500 : 404 },
       );
     }
 

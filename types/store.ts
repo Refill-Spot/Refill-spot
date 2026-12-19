@@ -1,6 +1,7 @@
 import { Json } from "@/types/supabase";
 import { MenuItem } from "@/types/menu";
 import type { ExternalRatings } from "@/lib/external-ratings";
+import type { BusinessHours } from "@/lib/business-hours";
 
 // 데이터베이스에서 가져오는 원본 가게 데이터 타입 (Supabase 응답 형식)
 export interface StoreFromDb {
@@ -17,9 +18,10 @@ export interface StoreFromDb {
   position_x: number;
   position_y: number;
   refill_items: Json;
-  open_hours: string | null;
+  business_hours: Json | null;
+  hours_verified_at?: string | null;
+  menu_verified_at?: string | null;
   phone_number: string | null;
-  break_time: string | null;
   categories: Array<{ category: { name: string } }> | string[];
   image_urls?: string[] | null;
   created_at: string;
@@ -49,7 +51,9 @@ export interface Store {
   };
   refillItems: MenuItem[] | null;
   priceCheckUrl?: string;
-  openHours: string | null;
+  businessHours: BusinessHours | null;
+  hoursVerifiedAt: string | null;
+  menuVerifiedAt: string | null;
   phoneNumber: string | null;
   imageUrls?: string[] | null;
 }

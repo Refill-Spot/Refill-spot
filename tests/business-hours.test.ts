@@ -1,246 +1,236 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseBusinessHours } from "../lib/business-hours";
+import {
+  businessHoursEntries,
+  businessHoursSchema,
+  describeDay,
+  parseBusinessHours,
+  summarizeBusinessHours,
+  weekdayOf,
+  type DayHours,
+} from "../lib/business-hours";
 
-function entry(value: string, day: string) {
-  const result = parseBusinessHours(value).find((item) => item.day === day);
-  assert.ok(result, `Expected a parsed ${day} entry`);
-  return result;
-}
+const open = (
+  periods: Array<[string, string, string?]>,
+  options: { breaks?: Array<[string, string]>; lastOrder?: string | null } = {},
+): DayHours => ({
+  status: "open",
+  periods: periods.map(([start, end, label]) =>
+    label ? { start, end, label } : { start, end },
+  ),
+  breaks: (options.breaks ?? []).map(([start, end]) => ({ start, end })),
+  lastOrder: options.lastOrder ?? null,
+});
+const closed: DayHours = { status: "closed" };
+const unknown: DayHours = { status: "unknown" };
+const week = (day: DayHours, overrides: Record<number, DayHours> = {}) =>
+  Array.from({ length: 7 }, (_, index) => overrides[index] ?? day);
+const valid = (days: DayHours[], note: string | null = null) =>
+  businessHoursSchema.safeParse({ days, note }).success;
 
-test("weekday entries retain their own distinct last-order times", () => {
-  const result = parseBusinessHours(
-    "월: 11:00-22:00 (라스트오더: 21:00), 화요일: 12:00-23:00 (라스트오더: 22:15)",
-  );
-  assert.equal(result.length, 7);
+test("a full week with per-day last orders parses Monday first", () => {
+  const value = {
+    days: week(open([["11:00", "22:00"]], { lastOrder: "21:00" }), {
+      1: open([["12:00", "23:00"]], { lastOrder: "22:15" }),
+      6: closed,
+    }),
+    note: null,
+  };
+  const entries = businessHoursEntries(parseBusinessHours(value));
   assert.deepEqual(
-    result.map((item) => item.day),
+    entries.map((entry) => entry.day),
     ["월", "화", "수", "목", "금", "토", "일"],
   );
-  assert.deepEqual(result[0], {
+  assert.deepEqual(entries[0], {
     day: "월",
     hours: "11:00-22:00",
+    segments: ["11:00-22:00"],
     isClosed: false,
     lastOrder: "21:00",
-    lastOrderNeedsReview: false,
   });
-  assert.equal(result[1].hours, "12:00-23:00");
-  assert.equal(result[1].lastOrder, "22:15");
-  assert.equal(result[1].lastOrderNeedsReview, false);
-  assert.deepEqual(result[2], {
-    day: "수",
-    hours: "정보 없음",
-    isClosed: false,
-    lastOrder: null,
-    lastOrderNeedsReview: false,
-  });
-});
-
-test("a day-local order does not leak to another day without an order", () => {
-  const value = "월: 11:00-22:00 (라스트오더: 21:00); 화: 12:00-23:00";
-  assert.equal(entry(value, "월").lastOrder, "21:00");
-  assert.equal(entry(value, "화").lastOrder, null);
-});
-
-test("overnight hours validate after-midnight and midnight orders", () => {
-  for (const [hours, lastOrder] of [
-    ["22:00-02:00", "01:30"],
-    ["22:00-02:00", "00:00"],
-    ["18:00-00:00", "00:00"],
-    ["18:00-24:00", "00:00"],
-    ["22:00-02:00", "24:00"],
-  ]) {
-    const result = entry(`금: ${hours} (라스트오더: ${lastOrder})`, "금");
-    assert.equal(result.hours, hours);
-    assert.equal(result.lastOrder, lastOrder);
-    assert.equal(result.lastOrderNeedsReview, false);
-  }
-  const outside = entry("금: 22:00-02:00 (라스트오더: 03:00)", "금");
-  assert.equal(outside.lastOrder, null);
-  assert.equal(outside.lastOrderNeedsReview, true);
-});
-
-test("explicit daily hours and a simple weekly closure are unambiguous", () => {
-  const result = parseBusinessHours(
-    "매일 11:00 ~ 22:00 (라스트오더: 21:00), 매주 월요일 정기휴무",
-  );
-  assert.deepEqual(result[0], {
-    day: "월",
+  assert.equal(entries[1].lastOrder, "22:15");
+  assert.deepEqual(entries[6], {
+    day: "일",
     hours: "휴무",
+    segments: ["휴무"],
     isClosed: true,
     lastOrder: null,
-    lastOrderNeedsReview: false,
   });
-  for (const item of result.slice(1)) {
-    assert.equal(item.hours, "11:00 ~ 22:00");
-    assert.equal(item.isClosed, false);
-    assert.equal(item.lastOrder, "21:00");
-  }
 });
 
-test("weekly closure overrides explicit hours without filling other missing days", () => {
-  const result = parseBusinessHours(
-    "월: 11:00-22:00; 일: 11:00-22:00; 매주 일요일 휴무",
-  );
-  assert.equal(result[0].hours, "11:00-22:00");
-  assert.equal(result[1].hours, "정보 없음");
-  assert.equal(result[6].hours, "휴무");
-  assert.equal(result[6].isClosed, true);
-  assert.equal(entry("매주 수요일 휴무", "수").isClosed, true);
-  assert.equal(entry("토: 정기휴무", "토").isClosed, true);
-});
-
-test("public holidays do not mean Sunday or supply a weekday last order", () => {
-  const result = parseBusinessHours(
-    "매일: 11:00-22:00; 공휴일: 휴무 (라스트오더: 20:00)",
-  );
-  assert.equal(result.length, 7);
-  for (const item of result) {
-    assert.equal(item.hours, "11:00-22:00");
-    assert.equal(item.isClosed, false);
-    assert.equal(item.lastOrder, null);
-  }
-  assert.deepEqual(parseBusinessHours("공휴일: 휴무"), []);
+test("the shape requires exactly seven typed days and an explicit note", () => {
+  const day = open([["11:00", "22:00"]]);
+  assert.ok(valid(week(day)));
+  assert.equal(parseBusinessHours({ days: week(day) }), null);
   assert.equal(
-    entry("일요일: 11:00-22:00, 공휴일: 12:00-18:00", "일").hours,
-    "11:00-22:00",
-  );
-});
-
-test("day hours preserve additional intervals and break-time text", () => {
-  const hours = "11:00-15:00, 17:00-22:00 (브레이크타임: 15:00-17:00)";
-  const result = entry(`월: ${hours} (라스트오더: 21:00)`, "월");
-  assert.equal(result.hours, hours);
-  assert.equal(result.lastOrder, "21:00");
-  assert.equal(result.lastOrderNeedsReview, false);
-
-  const bareBreak = "11:00-22:00 브레이크타임 15:00-17:00";
-  assert.equal(entry(`화: ${bareBreak}`, "화").hours, bareBreak);
-});
-
-test("last orders in an interval gap, break, or resumed opening need review", () => {
-  for (const hours of [
-    "11:00-15:00, 17:00-22:00",
-    "11:00-22:00 (브레이크타임 15:00-17:00)",
-  ]) {
-    for (const time of ["16:00", "17:00"]) {
-      const result = entry(`월: ${hours} (라스트오더: ${time})`, "월");
-      assert.equal(result.hours, hours);
-      assert.equal(result.lastOrder, null);
-      assert.equal(result.lastOrderNeedsReview, true);
-    }
-  }
-});
-
-test("an order equal to opening or outside hours is suppressed and flagged", () => {
-  for (const time of ["11:00", "10:59", "22:01", "00:00", "25:00", "21:60"]) {
-    const result = entry(`월: 11:00-22:00 (라스트오더: ${time})`, "월");
-    assert.equal(result.hours, "11:00-22:00");
-    assert.equal(result.lastOrder, null);
-    assert.equal(result.lastOrderNeedsReview, true);
-  }
-  assert.equal(
-    entry("월: 11:00-22:00 (라스트오더: 22:00)", "월").lastOrder,
-    "22:00",
-  );
-});
-
-test("24-hour and zero-hour inputs do not depend on truthy numeric times", () => {
-  assert.equal(entry("매일 00:00-24:00", "월").hours, "24시간 영업");
-  assert.equal(entry("매일: 24시간 영업", "일").hours, "24시간 영업");
-  assert.equal(
-    entry("월: 00:00-06:00 (라스트오더: 05:30)", "월").lastOrder,
-    "05:30",
-  );
-  assert.equal(
-    entry("월: 00:00-24:00 (라스트오더: 24:00)", "월").lastOrder,
-    "24:00",
-  );
-  const equalOpening = entry("월: 00:00-24:00 (라스트오더: 00:00)", "월");
-  assert.equal(equalOpening.lastOrder, null);
-  assert.equal(equalOpening.lastOrderNeedsReview, true);
-});
-
-test("an appended global order from the stored full-week format is not attributed", () => {
-  const hours = ["월", "화", "수", "목", "금", "토", "일"]
-    .map((day) => `${day}: 11:00-21:30`)
-    .join(", ");
-  const result = parseBusinessHours(`${hours} (라스트오더: 20:30)`);
-  assert.equal(result.length, 7);
-  assert.ok(result.every((item) => item.lastOrder === null));
-  assert.ok(result.every((item) => item.hours === "11:00-21:30"));
-  assert.equal(result[6].lastOrderNeedsReview, true);
-
-  const prefixed = parseBusinessHours(`라스트오더: 20:30; ${hours}`);
-  assert.ok(prefixed.every((item) => item.lastOrder === null));
-  const standalone = parseBusinessHours(`${hours}; 라스트오더: 20:30`);
-  assert.ok(standalone.every((item) => item.lastOrder === null));
-  const detached = entry("월: 11:00-22:00; 라스트오더: 21:00", "월");
-  assert.equal(detached.lastOrder, null);
-  assert.equal(detached.lastOrderNeedsReview, true);
-  const partial = parseBusinessHours(
-    "월: 11:00-22:00 (라스트오더: 21:00), 화: 11:00-22:00, 수: 11:00-22:00 (라스트오더: 20:30)",
-  );
-  assert.equal(partial[0].lastOrder, "21:00");
-  assert.equal(partial[2].lastOrder, null);
-  assert.equal(partial[2].lastOrderNeedsReview, true);
-});
-
-test("malformed or conflicting last-order annotations never invent a time", () => {
-  for (const annotation of [
-    "(라스트오더:)",
-    "라스트오더",
-    "(라스트오더: 미정)",
-    "(라스트오더: 21:00 / 21:30)",
-    "(라스트오더: 20:30) (라스트오더: 21:00)",
-  ]) {
-    const result = entry(`월: 11:00-22:00 ${annotation}`, "월");
-    assert.equal(result.hours, "11:00-22:00");
-    assert.equal(result.lastOrder, null);
-    assert.equal(result.lastOrderNeedsReview, true);
-  }
-  assert.equal(
-    entry("월: 11:00-22:00 라스트오더 21:00", "월").lastOrder,
-    "21:00",
-  );
-  const unknownBreak = entry(
-    "월: 11:00-22:00 (브레이크타임 변동) (라스트오더: 21:00)",
-    "월",
-  );
-  assert.equal(unknownBreak.hours, "11:00-22:00 (브레이크타임 변동)");
-  assert.equal(unknownBreak.lastOrder, null);
-  assert.equal(unknownBreak.lastOrderNeedsReview, true);
-});
-
-test("missing, unknown, malformed, and dated schedules have no parsed week", () => {
-  for (const value of [
+    parseBusinessHours({ days: week(day).slice(0, 6), note: null }),
     null,
-    undefined,
-    "",
-    "   ",
-    "영업시간 확인 필요",
-    "11:00-22:00",
-    "월: 시간 미정",
-    "월 11:00-22:00",
-    "매일 25:00-26:00",
-    "월: 24:00-01:00",
-    "월: 00:00-24:01",
-    "월: 11:00-11:00",
-    "월: 00:00-00:00",
-    "2026-11-15 일요일: 11:00-22:00",
-    "11월 15일 일요일: 11:00-22:00",
-    "오늘 일요일: 11:00-22:00",
-    "격주 월요일: 휴무",
-  ]) {
-    assert.deepEqual(parseBusinessHours(value), [], String(value));
-  }
+  );
+  assert.equal(
+    parseBusinessHours({ days: [...week(day), day], note: null }),
+    null,
+  );
+  assert.equal(
+    parseBusinessHours({
+      days: week({ status: "maybe" } as never),
+      note: null,
+    }),
+    null,
+  );
+  assert.equal(
+    parseBusinessHours({ days: week(day), note: null, extra: 1 }),
+    null,
+  );
+  assert.equal(parseBusinessHours("월: 11:00-22:00"), null);
+  assert.equal(parseBusinessHours(null), null);
+  assert.equal(parseBusinessHours({ days: week(day), note: "  " }), null);
 });
 
-test("conflicting duplicate days are unknown rather than arbitrarily selected", () => {
-  const result = parseBusinessHours(
-    "월: 11:00-22:00; 월: 12:00-23:00; 화: 11:00-22:00",
+test("an open day needs at least one well-formed period", () => {
+  assert.equal(valid(week(open([]))), false);
+  for (const [start, end] of [
+    ["24:00", "02:00"],
+    ["9:00", "18:00"],
+    ["11:60", "22:00"],
+    ["11:00", "24:30"],
+    ["11:00", "11:00"],
+  ]) {
+    assert.equal(valid(week(open([[start, end]]))), false, `${start}-${end}`);
+  }
+  assert.ok(valid(week(open([["00:00", "24:00"]]))));
+});
+
+test("overnight periods accept after-midnight and midnight last orders", () => {
+  for (const [start, end, lastOrder] of [
+    ["22:00", "02:00", "01:30"],
+    ["22:00", "02:00", "00:00"],
+    ["18:00", "00:00", "00:00"],
+    ["18:00", "24:00", "24:00"],
+    ["17:00", "04:00", "03:40"],
+  ]) {
+    assert.ok(
+      valid(week(open([[start, end]], { lastOrder }))),
+      `${start}-${end} ${lastOrder}`,
+    );
+  }
+  assert.equal(
+    valid(week(open([["22:00", "02:00"]], { lastOrder: "03:00" }))),
+    false,
   );
-  assert.equal(result[0].hours, "정보 없음");
-  assert.equal(result[1].hours, "11:00-22:00");
-  assert.deepEqual(parseBusinessHours("월: 11:00-22:00; 월: 12:00-23:00"), []);
+});
+
+test("a last order equal to opening, outside hours, or during a break is rejected", () => {
+  for (const day of [
+    open([["11:00", "22:00"]], { lastOrder: "11:00" }),
+    open([["11:00", "22:00"]], { lastOrder: "22:30" }),
+    open([["11:00", "22:00"]], {
+      breaks: [["15:00", "17:00"]],
+      lastOrder: "16:00",
+    }),
+    open([["11:00", "22:00"]], {
+      breaks: [["15:00", "17:00"]],
+      lastOrder: "17:00",
+    }),
+    open(
+      [
+        ["11:00", "14:00"],
+        ["17:00", "22:00"],
+      ],
+      { lastOrder: "15:00" },
+    ),
+  ]) {
+    assert.equal(valid(week(day)), false, JSON.stringify(day));
+  }
+  assert.ok(
+    valid(
+      week(
+        open(
+          [
+            ["11:00", "14:00"],
+            ["17:00", "22:00"],
+          ],
+          { lastOrder: "21:00" },
+        ),
+      ),
+    ),
+  );
+});
+
+test("breaks must fall inside an opening", () => {
+  assert.ok(
+    valid(week(open([["11:30", "22:00"]], { breaks: [["16:00", "17:00"]] }))),
+  );
+  assert.ok(
+    valid(week(open([["17:00", "04:00"]], { breaks: [["23:00", "01:00"]] }))),
+  );
+  assert.equal(
+    valid(week(open([["11:30", "22:00"]], { breaks: [["10:00", "12:00"]] }))),
+    false,
+  );
+  assert.equal(
+    valid(week(open([["11:30", "22:00"]], { breaks: [["11:30", "22:00"]] }))),
+    false,
+  );
+});
+
+test("labelled meal periods and breaks render in order", () => {
+  assert.equal(
+    describeDay(
+      open([
+        ["06:30", "10:00", "조식"],
+        ["11:30", "14:30", "점심"],
+        ["17:00", "19:00", "저녁 1부"],
+      ]),
+    ),
+    "조식 06:30-10:00, 점심 11:30-14:30, 저녁 1부 17:00-19:00",
+  );
+  assert.equal(
+    describeDay(open([["10:30", "21:00"]], { breaks: [["15:00", "17:00"]] })),
+    "10:30-21:00 (브레이크타임: 15:00-17:00)",
+  );
+  assert.equal(describeDay(open([["00:00", "24:00"]])), "24시간 영업");
+  assert.equal(describeDay(closed), "휴무");
+  assert.equal(describeDay(unknown), "정보 없음");
+});
+
+test("a week without any known day needs a note and has no day entries", () => {
+  assert.equal(valid(week(unknown)), false);
+  const noted = parseBusinessHours({
+    days: week(unknown),
+    note: "임시휴무 중.",
+  });
+  assert.ok(noted);
+  assert.deepEqual(businessHoursEntries(noted), []);
+  assert.equal(summarizeBusinessHours(noted, "월"), "임시휴무 중.");
+  assert.equal(summarizeBusinessHours(null, "월"), "요일별 영업시간 확인 필요");
+});
+
+test("summaries state today's hours and only a confirmed last order", () => {
+  const value = parseBusinessHours({
+    days: week(open([["11:00", "22:00"]], { lastOrder: "21:00" }), {
+      1: open([["11:00", "22:00"]]),
+      2: closed,
+      3: unknown,
+    }),
+    note: "매월 둘째 월요일 정기휴무.",
+  });
+  assert.equal(
+    summarizeBusinessHours(value, "월"),
+    "오늘(월) 영업시간: 11:00-22:00 · 라스트오더: 21:00",
+  );
+  assert.equal(
+    summarizeBusinessHours(value, "화"),
+    "오늘(화) 영업시간: 11:00-22:00",
+  );
+  assert.equal(summarizeBusinessHours(value, "수"), "오늘(수) 영업시간: 휴무");
+  assert.equal(
+    summarizeBusinessHours(value, "목"),
+    "오늘(목) 영업시간: 정보 없음",
+  );
+});
+
+test("weekdayOf is Monday first", () => {
+  assert.equal(weekdayOf(new Date(2026, 11, 13)), "일");
+  assert.equal(weekdayOf(new Date(2026, 11, 14)), "월");
+  assert.equal(weekdayOf(new Date(2026, 11, 19)), "토");
 });

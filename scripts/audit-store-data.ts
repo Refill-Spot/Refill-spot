@@ -54,7 +54,7 @@ async function main() {
         provenanceFields.add(field);
       }
     }
-    for (const field of ["name", "address", "phone_number", "open_hours"]) {
+    for (const field of ["name", "address", "phone_number", "business_hours"]) {
       if (empty(row[field])) {
         flag(`missing_${field}`, id);
       }
@@ -180,7 +180,7 @@ async function main() {
         "phone_number",
         "position_lat",
         "position_lng",
-        "open_hours",
+        "business_hours",
         "refill_items",
         "created_at",
         "updated_at",

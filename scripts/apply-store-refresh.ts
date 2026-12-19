@@ -541,8 +541,8 @@ async function main() {
         const invalidBusinessCas = (
           [
             "refill_items",
-            "open_hours",
-            "break_time",
+            "business_hours",
+            "hours_verified_at",
             "position_x",
             "position_y",
           ] as const
@@ -558,6 +558,9 @@ async function main() {
             // A top-level string is not a trustworthy jsonb[] snapshot; do not
             // guess whether it encodes an array or one JSON string element.
             return !Array.isArray(value);
+          }
+          if (field === "business_hours") {
+            return typeof value !== "object" || Array.isArray(value);
           }
           return field === "position_x" || field === "position_y"
             ? typeof value !== "number" || !Number.isFinite(value)
@@ -616,13 +619,21 @@ async function main() {
                     .lte(field, coordinate! + 1e-10);
           }
         }
-        for (const field of ["open_hours", "break_time"] as const) {
-          if (Object.hasOwn(fresh.updates, field)) {
-            query =
-              before[field] === null
-                ? query.is(field, null)
-                : query.eq(field, before[field]!);
-          }
+        if (Object.hasOwn(fresh.updates, "hours_verified_at")) {
+          query =
+            before.hours_verified_at === null
+              ? query.is("hours_verified_at", null)
+              : query.eq("hours_verified_at", before.hours_verified_at!);
+        }
+        if (Object.hasOwn(fresh.updates, "business_hours")) {
+          // jsonb equality: key order in the literal does not matter.
+          query =
+            before.business_hours === null
+              ? query.is("business_hours", null)
+              : query.eq(
+                  "business_hours",
+                  JSON.stringify(before.business_hours),
+                );
         }
         if (Object.hasOwn(fresh.updates, "refill_items")) {
           query =

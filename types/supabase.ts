@@ -71,14 +71,17 @@ export interface Database {
           kakao_rating: number | null;
           naver_place_id: string | null;
           kakao_place_id: string | null;
-          open_hours: string | null;
+          business_hours: Json | null;
+          hours_verified_at: string | null;
+          menu_verified_at: string | null;
+          publication_status: "published" | "hidden";
+          publication_reason: string | null;
           refill_items: Json | null;
           created_at: string;
           updated_at: string;
           geom: unknown;
           image_urls: string[] | null;
           phone_number: string | null;
-          break_time: string | null;
         };
         Insert: {
           id?: number;
@@ -92,14 +95,17 @@ export interface Database {
           kakao_rating?: number | null;
           naver_place_id?: string | null;
           kakao_place_id?: string | null;
-          open_hours?: string | null;
+          business_hours?: Json | null;
+          hours_verified_at?: string | null;
+          menu_verified_at?: string | null;
+          publication_status?: "published" | "hidden";
+          publication_reason?: string | null;
           refill_items?: Json[] | null;
           created_at?: string;
           updated_at?: string;
           geom?: unknown;
           image_urls?: string[] | null;
           phone_number?: string | null;
-          break_time?: string | null;
         };
         Update: {
           id?: number;
@@ -113,14 +119,70 @@ export interface Database {
           kakao_rating?: number | null;
           naver_place_id?: string | null;
           kakao_place_id?: string | null;
-          open_hours?: string | null;
+          business_hours?: Json | null;
+          hours_verified_at?: string | null;
+          menu_verified_at?: string | null;
+          publication_status?: "published" | "hidden";
+          publication_reason?: string | null;
           refill_items?: Json[] | null;
           image_urls?: string[] | null;
           created_at?: string;
           updated_at?: string;
           geom?: unknown;
           phone_number?: string | null;
-          break_time?: string | null;
+        };
+        Relationships: [];
+      };
+      store_changes: {
+        Row: {
+          id: number;
+          store_id: number;
+          field: string;
+          old_value: Json | null;
+          new_value: Json | null;
+          batch: string | null;
+          sources: string[];
+          note: string | null;
+          changed_at: string;
+        };
+        Insert: {
+          store_id: number;
+          field: string;
+          old_value?: Json | null;
+          new_value?: Json | null;
+          batch?: string | null;
+          sources?: string[];
+          note?: string | null;
+          changed_at?: string;
+        };
+        Update: { [key in never]: never };
+        Relationships: [];
+      };
+      store_data_issues: {
+        Row: {
+          id: number;
+          store_id: number;
+          field: StoreDataIssueField;
+          detail: string;
+          sources: string[];
+          status: "open" | "resolved" | "dismissed";
+          resolution: string | null;
+          created_at: string;
+          resolved_at: string | null;
+        };
+        Insert: {
+          store_id: number;
+          field: StoreDataIssueField;
+          detail: string;
+          sources?: string[];
+          status?: "open" | "resolved" | "dismissed";
+          resolution?: string | null;
+          resolved_at?: string | null;
+        };
+        Update: {
+          status?: "open" | "resolved" | "dismissed";
+          resolution?: string | null;
+          resolved_at?: string | null;
         };
         Relationships: [];
       };
@@ -480,6 +542,35 @@ export interface Database {
         };
         Returns: StoreWithinRadiusRow[];
       };
+      set_store_publication: {
+        Args: {
+          p_store_id: number;
+          p_status: "published" | "hidden";
+          p_reason: string;
+          p_sources?: string[];
+          p_batch?: string | null;
+        };
+        Returns: undefined;
+      };
+      admin_set_store_publication: {
+        Args: {
+          p_store_id: number;
+          p_status: "published" | "hidden";
+          p_reason: string;
+          p_sources?: string[];
+        };
+        Returns: undefined;
+      };
+      admin_hidden_stores: {
+        Args: { [key in never]: never };
+        Returns: {
+          id: number;
+          name: string;
+          address: string;
+          publication_reason: string;
+          hidden_at: string | null;
+        }[];
+      };
       delete_review_as_admin: {
         Args: {
           review_id: number;
@@ -502,7 +593,34 @@ type StoreWithinRadiusRow = Omit<
   distance: number | null;
 };
 
-type RecommendedStoreRow = Database["public"]["Tables"]["stores"]["Row"] & {
+type RecommendedStoreRow = Pick<
+  Database["public"]["Tables"]["stores"]["Row"],
+  | "id"
+  | "name"
+  | "address"
+  | "position_lat"
+  | "position_lng"
+  | "position_x"
+  | "position_y"
+  | "naver_rating"
+  | "kakao_rating"
+  | "business_hours"
+  | "refill_items"
+  | "created_at"
+  | "updated_at"
+  | "geom"
+  | "image_urls"
+  | "naver_place_id"
+  | "kakao_place_id"
+> & {
   categories: Json | null;
   distance_km: number | null;
 };
+
+type StoreDataIssueField =
+  | "business_hours"
+  | "refill_items"
+  | "phone_number"
+  | "address"
+  | "publication"
+  | "identity";

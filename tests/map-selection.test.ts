@@ -13,7 +13,9 @@ function store(id: number, overrides: Partial<Store> = {}): Store {
     rating: mapStoredExternalRatings({}),
     position: { lat: 37.5, lng: 127, x: 127, y: 37.5 },
     refillItems: null,
-    openHours: null,
+    businessHours: null,
+    hoursVerifiedAt: null,
+    menuVerifiedAt: null,
     phoneNumber: null,
     ...overrides,
   };

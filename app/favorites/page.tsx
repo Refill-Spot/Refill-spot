@@ -25,7 +25,7 @@ import {
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
-import { summarizeBusinessHours } from "@/lib/business-hours";
+import { summarizeBusinessHours, weekdayOf } from "@/lib/business-hours";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
 import { useStoreStore } from "@/lib/store";
 import { Store } from "@/types/store";
@@ -143,7 +143,7 @@ export default function FavoritesPage() {
     );
   }
 
-  const today = ["일", "월", "화", "수", "목", "금", "토"][new Date().getDay()];
+  const today = weekdayOf(new Date());
   return (
     <div className="container max-w-4xl mx-auto py-8 px-4">
       <div className="flex items-center mb-6">
@@ -266,9 +266,9 @@ export default function FavoritesPage() {
                     <span>{store.address}</span>
                   </address>
 
-                  {store.openHours && (
+                  {store.businessHours && (
                     <p className="mt-2 text-sm text-gray-600">
-                      {summarizeBusinessHours(store.openHours, today)}
+                      {summarizeBusinessHours(store.businessHours, today)}
                     </p>
                   )}
 

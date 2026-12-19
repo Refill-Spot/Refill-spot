@@ -35,6 +35,7 @@ export interface StoreSourceMapping {
 
 export interface StoreLiveObservation {
   sourceId: string;
+  sourceUrl?: string;
   status: "success" | "source_unavailable" | "missing_menu" | "parse_failure";
   observedAt: string;
   name?: string;

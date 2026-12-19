@@ -42,7 +42,7 @@ function loadCollector(argv: string[] = [], execute?: Execute) {
             subprocessCalls++;
             assert.ok(
               execute,
-              "Tests must never invoke Aside, a browser, or the registry",
+              "Tests must never invoke ego-browser, a browser, or the registry",
             );
             return execute(command, args, options);
           },
@@ -155,10 +155,12 @@ function successfulResult(id = 1) {
 }
 
 function returnResult(result: unknown): Execute {
-  return (command, args) => {
-    assert.equal(command, "aside");
-    assert.equal(args[0], "repl");
-    assert.ok(args[1].includes("HELD_REGISTRY_BATCH:"));
+  return (command, args, options) => {
+    assert.equal(command, "ego-browser");
+    assert.equal(args.length, 1);
+    assert.equal(args[0], "nodejs");
+    const input = (options as { input?: string } | undefined)?.input ?? "";
+    assert.ok(input.includes("HELD_REGISTRY_BATCH:"));
     return `HELD_REGISTRY_BATCH:${JSON.stringify(result)}\n`;
   };
 }
@@ -311,14 +313,14 @@ test("actual mocked process timeout keeps sanitized diagnostics and never fabric
   assert.equal(report.preflight.browserTransport.source, "observed");
   assert.equal(
     report.preflight.browserTransport.diagnostic,
-    "aside_transport_timeout",
+    "browser_transport_timeout",
   );
   assert.deepEqual(
     report.preflight.approvedAccountList,
     unknownPreflight.approvedAccountList,
   );
-  assert.equal(report.stoppedReason, "aside_transport_timeout");
-  assert.equal(report.batches[0].error, "aside_transport_timeout");
+  assert.equal(report.stoppedReason, "browser_transport_timeout");
+  assert.equal(report.batches[0].error, "browser_transport_timeout");
   assert.deepEqual(report.batches[0].processDiagnostic, {
     code: "ETIMEDOUT",
     status: null,
@@ -401,7 +403,7 @@ test("a no-evidence process failure leaves probe conclusions unknown", (t) => {
   const report = f.report();
   assert.equal(collector.subprocessCalls(), 1);
   assert.deepEqual(report.preflight, unknownPreflight);
-  assert.equal(report.batches[0].error, "aside_process_failure");
+  assert.equal(report.batches[0].error, "browser_process_failure");
   assert.equal(report.batches[0].processDiagnostic.code, "ENOENT");
   assert.deepEqual(report.batches[0].evidence, []);
   assertNoInventedHistory(report);

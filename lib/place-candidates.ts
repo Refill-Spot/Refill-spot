@@ -225,15 +225,18 @@ export function createNaverLookupCode(stores: StoreIdentity[]): string {
   return String.raw`await (async () => {
   const requests = ${JSON.stringify(requests)};
   const results = [];
+  let task;
   let page;
   try {
-    await listBrowserTabs();
-    if (requests.length) page = await openTab("https://m.map.naver.com/search?query=" + encodeURIComponent(requests[0].query));
-    for (const [index, request] of requests.entries()) {
+    if (requests.length) {
+      task = await createTaskSpace("refill-spot-naver-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8));
+      page = task.page("p1");
+    }
+    for (const request of requests) {
       try {
         const target = "https://m.map.naver.com/search?query=" + encodeURIComponent(request.query);
-        if (index > 0) await page.goto(target, { waitUntil: "domcontentloaded", timeout: 15000 });
-        const current = new URL(page.url());
+        await page.goto(target, { timeout: 15000 });
+        const current = new URL(await page.url());
         const title = await page.title();
         if (current.origin !== "https://m.map.naver.com" ||
             !/^\/search\/?$/.test(current.pathname) ||
@@ -241,7 +244,7 @@ export function createNaverLookupCode(stores: StoreIdentity[]): string {
             typeof title !== "string" || !title.trim()) {
           throw new Error("NAVER_UNEXPECTED_PAGE");
         }
-        await snapshot(page, { interactive: true });
+        await page.snapshot();
         const deadline = Date.now() + 15000;
         let complete = false;
         do {
@@ -312,8 +315,8 @@ export function createNaverLookupCode(stores: StoreIdentity[]): string {
       results.push({ storeId: request.storeId, candidates: [], error: "NAVER_BROWSER_UNAVAILABLE" });
     }
   } finally {
-    if (page && typeof page.close === "function") {
-      try { await page.close(); } catch {}
+    if (task && typeof task.finish === "function") {
+      try { await task.finish({ keep: [] }); } catch {}
     }
   }
   console.log("PLACE_CANDIDATES_JSON:" + JSON.stringify(results));

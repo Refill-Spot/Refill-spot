@@ -2188,7 +2188,10 @@ for (const mode of [
         assert.equal(url.pathname, "/rest/v1/stores");
         if (req.method === "GET") {
           const idFilter = url.searchParams.get("id");
-          if (idFilter) {
+          assert.equal(req.headers["x-refill-batch"], undefined);
+        assert.equal(req.headers["x-refill-sources"], undefined);
+        assert.equal(req.headers["x-refill-note"], undefined);
+        if (idFilter) {
             const current = stores.find(
               (store) => `eq.${store.id}` === idFilter,
             );
@@ -2481,6 +2484,9 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
       assert.equal(url.pathname, "/rest/v1/stores");
       if (req.method === "GET") {
         const idFilter = url.searchParams.get("id");
+        assert.equal(req.headers["x-refill-batch"], undefined);
+        assert.equal(req.headers["x-refill-sources"], undefined);
+        assert.equal(req.headers["x-refill-note"], undefined);
         if (idFilter) {
           const current = stores.find((store) => `eq.${store.id}` === idFilter);
           assert.ok(current);
@@ -2872,6 +2878,9 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       assert.equal(url.pathname, "/rest/v1/stores");
       if (req.method === "GET") {
         const idFilter = url.searchParams.get("id");
+        assert.equal(req.headers["x-refill-batch"], undefined);
+        assert.equal(req.headers["x-refill-sources"], undefined);
+        assert.equal(req.headers["x-refill-note"], undefined);
         if (idFilter) {
           const current = stores.find((store) => `eq.${store.id}` === idFilter);
           assert.ok(current);
@@ -2896,6 +2905,24 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       patches.push(body);
       const saved = JSON.parse(await readFile(reportPath, "utf8"));
       const backup = JSON.parse(await readFile(saved.backup, "utf8"));
+      assert.equal(
+        req.headers["x-refill-batch"],
+        `store-refresh:${saved.runId}`,
+      );
+      const expectedSourceRecord = backup.observations.records.find(
+        (record: { sourceId?: string; sourceUrl?: string }) =>
+          record.sourceId === saved.receipts[0].sourceId,
+      );
+      const expectedSource =
+        expectedSourceRecord?.sourceUrl ??
+        `diningcode:${saved.receipts[0].sourceId}`;
+      assert.equal(req.headers["x-refill-sources"], expectedSource);
+      assert.equal(typeof req.headers["x-refill-note"], "string");
+      const decodedNote = Buffer.from(
+        req.headers["x-refill-note"] as string,
+        "base64",
+      ).toString("utf8");
+      assert.match(decodedNote, /^apply-store-refresh \(.+\)$/);
       const before: StoreRefreshRow = backup.rows[0];
       const current = stores[0];
       assert.equal(saved.receipts[0].status, "write_pending");

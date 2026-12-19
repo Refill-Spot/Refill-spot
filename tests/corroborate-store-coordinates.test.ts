@@ -27,7 +27,7 @@ const observation = {
 };
 
 const noBrowser = () =>
-  assert.fail("Tests must never invoke Aside or the registry");
+  assert.fail("Tests must never invoke ego-browser or the registry");
 
 async function fixture(t: TestContext, records = [observation]) {
   const dir = await mkdtemp(join(tmpdir(), "corroboration-paths-"));

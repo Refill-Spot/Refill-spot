@@ -306,6 +306,7 @@ async function main() {
     previous = saved;
   }
   // Disable automatic mutation retries, including SDK retries on transient failures.
+  let auditHeaders: Record<string, string> = {};
   const db = createClient(url, key, {
     db: { retry: false },
     auth: {
@@ -314,8 +315,17 @@ async function main() {
       detectSessionInUrl: false,
     },
     global: {
-      fetch: (input, init) =>
-        fetch(input, { ...init, signal: AbortSignal.timeout(30_000) }),
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        for (const [headerName, headerValue] of Object.entries(auditHeaders)) {
+          headers.set(headerName, headerValue);
+        }
+        return fetch(input, {
+          ...init,
+          headers,
+          signal: AbortSignal.timeout(30_000),
+        });
+      },
     },
   });
   const stores: StoreRefreshRow[] = [];
@@ -644,7 +654,32 @@ async function main() {
                   jsonbArrayLiteral(before.refill_items as unknown[]),
                 );
         }
-        const { data, error } = await query.select("id");
+        const observedSourceUrl = observations.records.find(
+          (record) => record.sourceId === fresh.sourceId,
+        )?.sourceUrl;
+        const sourceAttribution =
+          typeof observedSourceUrl === "string" &&
+          observedSourceUrl.trim() &&
+          !/\s/.test(observedSourceUrl.trim())
+            ? observedSourceUrl.trim()
+            : fresh.sourceId
+              ? `diningcode:${fresh.sourceId}`
+              : "";
+        const changeNote = `apply-store-refresh (${Object.keys(fresh.updates).join(", ")})`;
+        let data: { id: number }[] | null;
+        let error: unknown;
+        try {
+          auditHeaders = {
+            "x-refill-batch": `store-refresh:${runId}`,
+            ...(sourceAttribution
+              ? { "x-refill-sources": sourceAttribution }
+              : {}),
+            "x-refill-note": Buffer.from(changeNote, "utf8").toString("base64"),
+          };
+          ({ data, error } = await query.select("id"));
+        } finally {
+          auditHeaders = {};
+        }
         if (error || !data) {
           receipt.reason = "write-outcome-unverified-no-retry";
           throw new RefreshFailure("database-write-failed-or-outcome-unknown");

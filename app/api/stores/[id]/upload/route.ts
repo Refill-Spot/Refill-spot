@@ -1,5 +1,4 @@
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { isStorePublished } from "@/lib/store-publication";
 import {
   readImageUploadFormData,
   validateImageUpload,
@@ -20,12 +19,6 @@ export async function POST(
     return NextResponse.json(
       { error: "올바르지 않은 가게 ID입니다." },
       { status: 400 },
-    );
-  }
-  if (!isStorePublished(storeId)) {
-    return NextResponse.json(
-      { error: "가게를 찾을 수 없습니다." },
-      { status: 404 },
     );
   }
   try {
@@ -73,6 +66,7 @@ export async function POST(
       return NextResponse.json({ error: message }, { status: 400 });
     }
 
+    // 비공개 가게는 RLS가 조회 결과에서 제외하므로 없는 가게와 같이 404가 됩니다.
     const { data: store, error: storeError } = await supabase
       .from("stores")
       .select("id")

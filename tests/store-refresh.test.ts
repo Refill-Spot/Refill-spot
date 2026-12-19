@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import {
   buildStoreRefreshPlan,
   normalizeStoreRefreshName,
@@ -59,8 +60,8 @@ function row(overrides: Partial<StoreRefreshRow> = {}): StoreRefreshRow {
     position_y: 37.5,
     geom: point(127, 37.5),
     refill_items: structuredClone(oldMenu),
-    open_hours: "기존 영업시간",
-    break_time: "기존 휴식시간",
+    business_hours: null,
+    hours_verified_at: null,
     naver_rating: 4.5,
     kakao_rating: 4,
     naver_place_id: "123",
@@ -688,7 +689,7 @@ test("new legacy identity leaves meal eligibility, dated hours, movement and rea
     assert.equal(result.status, "update");
     assert.equal(Object.hasOwn(result.updates, "refill_items"), false);
     assert.equal(result.fields.refill_items.status, "hold");
-    for (const field of ["open_hours", "break_time"] as const) {
+    for (const field of ["business_hours", "hours_verified_at"] as const) {
       assert.equal(result.fields[field].status, "hold");
       assert.equal(
         result.fields[field].reason,
@@ -1089,7 +1090,7 @@ test("malformed district recovery preserves freshness, mapping, menu, recurring 
     result.fields.refill_items.reason,
     "refill-meal-scope-required-existing-preserved",
   );
-  for (const field of ["open_hours", "break_time"] as const) {
+  for (const field of ["business_hours", "hours_verified_at"] as const) {
     assert.equal(
       result.fields[field].reason,
       "dated-or-exception-hours-not-recurring",
@@ -1110,8 +1111,8 @@ test("malformed district recovery preserves freshness, mapping, menu, recurring 
   for (const field of [
     "name",
     "refill_items",
-    "open_hours",
-    "break_time",
+    "business_hours",
+    "hours_verified_at",
     "position_lat",
     "position_lng",
     "position_x",
@@ -1648,13 +1649,28 @@ test("dated/partial/unsupported hours are preserved rather than made evergreen",
       row(),
       observation({ openHours, breakTime: "15:00-17:00" }),
     );
-    assert.equal(Object.hasOwn(result.updates, "open_hours"), false);
-    assert.equal(Object.hasOwn(result.updates, "break_time"), false);
-    assert.equal(result.fields.open_hours.status, "hold");
+    assert.equal(Object.hasOwn(result.updates, "business_hours"), false);
+    assert.equal(Object.hasOwn(result.updates, "hours_verified_at"), false);
+    assert.equal(result.fields.business_hours.status, "hold");
   }
 });
 
-test("explicit recurring daily/full-week hours map into supported weekday formatting", () => {
+function openWeek(
+  period: { start: string; end: string },
+  breaks: { start: string; end: string }[] = [],
+) {
+  return {
+    days: Array.from({ length: 7 }, () => ({
+      status: "open" as const,
+      periods: [period],
+      breaks,
+      lastOrder: null,
+    })),
+    note: null,
+  };
+}
+
+test("explicit recurring daily/full-week hours become structured business hours", () => {
   const result = decision(
     row(),
     observation({
@@ -1662,34 +1678,132 @@ test("explicit recurring daily/full-week hours map into supported weekday format
       breakTime: "매일 15:00-17:00",
     }),
   );
-  assert.equal(
-    result.updates.open_hours,
-    ["월", "화", "수", "목", "금", "토", "일"]
-      .map((day) => `${day}: 11:00-22:00`)
-      .join(", "),
+  assert.deepEqual(
+    result.updates.business_hours,
+    openWeek({ start: "11:00", end: "22:00" }, [
+      { start: "15:00", end: "17:00" },
+    ]),
   );
-  assert.match(result.updates.break_time!, /^월: 15:00-17:00, 화:/);
-  assert.equal(
+  assert.equal(result.updates.hours_verified_at, now);
+  assert.deepEqual(
     decision(row(), observation({ openHours: "매일 00:00-24:00" })).updates
-      .open_hours,
-    ["월", "화", "수", "목", "금", "토", "일"]
-      .map((day) => `${day}: 00:00-24:00`)
-      .join(", "),
+      .business_hours,
+    openWeek({ start: "00:00", end: "24:00" }),
   );
   const weekly = ["월", "화", "수", "목", "금", "토", "일"]
-    .map((day) => `${day}: 00:00-24:00`)
+    .map((day, index) => `${day}: ${index === 6 ? "12:00" : "00:00"}-24:00`)
     .join("\n");
-  assert.match(
-    decision(row(), observation({ openHours: weekly })).updates.open_hours!,
-    /일: 00:00-24:00$/,
-  );
+  const days = decision(row(), observation({ openHours: weekly })).updates
+    .business_hours!.days;
+  assert.deepEqual(days[0], openWeek({ start: "00:00", end: "24:00" }).days[0]);
+  assert.deepEqual(days[6], openWeek({ start: "12:00", end: "24:00" }).days[6]);
   assert.equal(
     Object.hasOwn(
       decision(row(), observation({ openHours: `${weekly}\n월: 11:00-22:00` }))
         .updates,
-      "open_hours",
+      "business_hours",
     ),
     false,
+  );
+});
+
+test("a matching observation only advances hours_verified_at", () => {
+  const stored = openWeek({ start: "11:00", end: "22:00" });
+  const result = decision(
+    row({
+      business_hours: stored,
+      hours_verified_at: "2025-01-01T00:00:00+00:00",
+    }),
+    observation({ openHours: "매일 11:00-22:00" }),
+  );
+  assert.equal(result.fields.business_hours.status, "unchanged");
+  assert.equal(Object.hasOwn(result.updates, "business_hours"), false);
+  assert.equal(result.updates.hours_verified_at, now);
+  const later = decision(
+    row({
+      business_hours: stored,
+      hours_verified_at: "2099-01-01T00:00:00+00:00",
+    }),
+    observation({ openHours: "매일 11:00-22:00" }),
+  );
+  assert.equal(later.fields.hours_verified_at.status, "unchanged");
+  assert.equal(Object.hasOwn(later.updates, "hours_verified_at"), false);
+});
+
+test("changed hours never drop reviewed breaks, last order, labels or notes", () => {
+  const base = openWeek({ start: "11:00", end: "22:00" });
+  for (const stored of [
+    { ...base, note: "공휴일 휴무" },
+    { ...base, days: base.days.map((day) => ({ ...day, lastOrder: "21:00" })) },
+    openWeek({ start: "11:00", end: "22:00" }, [
+      { start: "15:00", end: "17:00" },
+    ]),
+    {
+      ...base,
+      days: base.days.map((day) => ({
+        ...day,
+        periods: [{ start: "11:00", end: "22:00", label: "점심" }],
+      })),
+    },
+  ]) {
+    const result = decision(
+      row({ business_hours: stored }),
+      observation({ openHours: "매일 10:00-23:00" }),
+    );
+    assert.equal(
+      result.fields.business_hours.reason,
+      "changed-hours-would-drop-reviewed-details",
+    );
+    assert.equal(Object.hasOwn(result.updates, "business_hours"), false);
+    assert.equal(Object.hasOwn(result.updates, "hours_verified_at"), false);
+  }
+  // An observed break that replaces the stored one is a full observation.
+  const replaced = decision(
+    row({
+      business_hours: openWeek({ start: "11:00", end: "22:00" }, [
+        { start: "15:00", end: "17:00" },
+      ]),
+    }),
+    observation({
+      openHours: "매일 10:00-23:00",
+      breakTime: "매일 15:00-16:00",
+    }),
+  );
+  assert.deepEqual(
+    replaced.updates.business_hours,
+    openWeek({ start: "10:00", end: "23:00" }, [
+      { start: "15:00", end: "16:00" },
+    ]),
+  );
+});
+
+test("invalid stored hours and breaks outside the opening are held", () => {
+  assert.equal(
+    decision(
+      row({ business_hours: { days: [] } }),
+      observation({ openHours: "매일 11:00-22:00" }),
+    ).fields.business_hours.reason,
+    "stored-business-hours-invalid",
+  );
+  assert.equal(
+    decision(
+      row(),
+      observation({
+        openHours: "매일 11:00-22:00",
+        breakTime: "매일 09:00-10:00",
+      }),
+    ).fields.business_hours.reason,
+    "observed-break-outside-opening",
+  );
+  assert.equal(
+    decision(
+      row(),
+      observation({
+        openHours: "매일 11:00-22:00",
+        breakTime: "오늘 15:00-16:00",
+      }),
+    ).fields.business_hours.reason,
+    "break-dated-or-exception-hours-not-recurring",
   );
 });
 
@@ -1704,9 +1818,9 @@ test("date-labelled seven-day observations cannot become an evergreen weekly sch
     "10월 31일 토요일: 00:00-24:00",
   ].join("\n");
   const result = decision(row(), observation({ openHours }));
-  assert.equal(Object.hasOwn(result.updates, "open_hours"), false);
+  assert.equal(Object.hasOwn(result.updates, "business_hours"), false);
   assert.equal(
-    result.fields.open_hours.reason,
+    result.fields.business_hours.reason,
     "dated-or-exception-hours-not-recurring",
   );
 });
@@ -2074,7 +2188,10 @@ for (const mode of [
         assert.equal(url.pathname, "/rest/v1/stores");
         if (req.method === "GET") {
           const idFilter = url.searchParams.get("id");
-          if (idFilter) {
+          assert.equal(req.headers["x-refill-batch"], undefined);
+        assert.equal(req.headers["x-refill-sources"], undefined);
+        assert.equal(req.headers["x-refill-note"], undefined);
+        if (idFilter) {
             const current = stores.find(
               (store) => `eq.${store.id}` === idFilter,
             );
@@ -2336,11 +2453,12 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
   const approvalPath = join(dir, "approved.json");
   const observationPath = join(dir, "observations.json");
   const mappingPath = join(dir, "mapping.json");
-  const openHours = ["월", "화", "수", "목", "금", "토", "일"]
-    .map((day) => `${day}: 11:00-22:00`)
-    .join(", ");
   const originalStores = Array.from({ length: 462 }, (_, index) =>
-    row({ id: 1848 + index, status: "active", open_hours: openHours }),
+    row({
+      id: 1848 + index,
+      status: "active",
+      business_hours: openWeek({ start: "11:00", end: "22:00" }),
+    }),
   );
   const originalMapping = mapping();
   const originalObservations: StoreLiveVerification = {
@@ -2366,6 +2484,9 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
       assert.equal(url.pathname, "/rest/v1/stores");
       if (req.method === "GET") {
         const idFilter = url.searchParams.get("id");
+        assert.equal(req.headers["x-refill-batch"], undefined);
+        assert.equal(req.headers["x-refill-sources"], undefined);
+        assert.equal(req.headers["x-refill-note"], undefined);
         if (idFilter) {
           const current = stores.find((store) => `eq.${store.id}` === idFilter);
           assert.ok(current);
@@ -2410,8 +2531,8 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
           current.refill_items,
         );
         for (const field of [
-          "open_hours",
-          "break_time",
+          "business_hours",
+          "hours_verified_at",
           "position_x",
           "position_y",
         ]) {
@@ -2528,16 +2649,19 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
             stores[0].new_column = { value: "concurrent change" };
             break;
           case "scope-expansion":
-            stores[0].open_hours = "바뀐 영업시간";
+            stores[0].business_hours = openWeek({
+              start: "10:00",
+              end: "23:00",
+            });
             assert.equal(
-              Object.hasOwn(approved.receipts[0].updates, "open_hours"),
+              Object.hasOwn(approved.receipts[0].updates, "business_hours"),
               false,
             );
             assert.equal(
               Object.hasOwn(
                 buildStoreRefreshPlan(stores, links, observations).rows[0]
                   .updates,
-                "open_hours",
+                "business_hours",
               ),
               true,
             );
@@ -2754,6 +2878,9 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       assert.equal(url.pathname, "/rest/v1/stores");
       if (req.method === "GET") {
         const idFilter = url.searchParams.get("id");
+        assert.equal(req.headers["x-refill-batch"], undefined);
+        assert.equal(req.headers["x-refill-sources"], undefined);
+        assert.equal(req.headers["x-refill-note"], undefined);
         if (idFilter) {
           const current = stores.find((store) => `eq.${store.id}` === idFilter);
           assert.ok(current);
@@ -2778,6 +2905,24 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       patches.push(body);
       const saved = JSON.parse(await readFile(reportPath, "utf8"));
       const backup = JSON.parse(await readFile(saved.backup, "utf8"));
+      assert.equal(
+        req.headers["x-refill-batch"],
+        `store-refresh:${saved.runId}`,
+      );
+      const expectedSourceRecord = backup.observations.records.find(
+        (record: { sourceId?: string; sourceUrl?: string }) =>
+          record.sourceId === saved.receipts[0].sourceId,
+      );
+      const expectedSource =
+        expectedSourceRecord?.sourceUrl ??
+        `diningcode:${saved.receipts[0].sourceId}`;
+      assert.equal(req.headers["x-refill-sources"], expectedSource);
+      assert.equal(typeof req.headers["x-refill-note"], "string");
+      const decodedNote = Buffer.from(
+        req.headers["x-refill-note"] as string,
+        "base64",
+      ).toString("utf8");
+      assert.match(decodedNote, /^apply-store-refresh \(.+\)$/);
       const before: StoreRefreshRow = backup.rows[0];
       const current = stores[0];
       assert.equal(saved.receipts[0].status, "write_pending");
@@ -2790,8 +2935,8 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       }
       for (const field of [
         "refill_items",
-        "open_hours",
-        "break_time",
+        "business_hours",
+        "hours_verified_at",
       ] as const) {
         const filter = url.searchParams.get(field);
         assert.equal(filter !== null, Object.hasOwn(body, field));
@@ -2802,6 +2947,11 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
             assert.deepEqual(
               parseJsonbArrayFilter(filter!),
               before.refill_items,
+            );
+          } else if (field === "business_hours") {
+            assert.deepEqual(
+              JSON.parse(filter!.slice(3)),
+              before.business_hours,
             );
           } else {
             assert.equal(filter, `eq.${before[field]}`);
@@ -2837,14 +2987,14 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         mode === "concurrent-hours" ||
         mode === "approved-concurrent-hours"
       ) {
-        current.open_hours = "동시 수정 영업시간";
+        current.business_hours = openWeek({ start: "09:00", end: "21:00" });
       } else if (
-        mode === "concurrent-break" ||
-        mode === "approved-concurrent-break"
+        mode === "concurrent-verification" ||
+        mode === "approved-concurrent-verification"
       ) {
-        current.break_time = "동시 수정 휴식시간";
+        current.hours_verified_at = "2025-06-01T00:00:00+00:00";
       } else if (mode === "unrelated-not-overwritten-hours") {
-        current.open_hours = "동시 수정 영업시간";
+        current.business_hours = openWeek({ start: "09:00", end: "21:00" });
       } else if (mode === "unrelated-image") {
         current.image_urls = ["https://example.com/concurrent.jpg"];
       } else if (
@@ -2858,7 +3008,7 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       }
       assert.equal(current.updated_at, before.updated_at);
       const businessMatches = (
-        ["refill_items", "open_hours", "break_time"] as const
+        ["refill_items", "business_hours", "hours_verified_at"] as const
       ).every((field) => {
         const filter = url.searchParams.get(field);
         if (!filter) {
@@ -2866,6 +3016,12 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         }
         if (filter === "is.null") {
           return current[field] === null;
+        }
+        if (field === "business_hours") {
+          return isDeepStrictEqual(
+            JSON.parse(filter.slice(3)),
+            current.business_hours,
+          );
         }
         return field === "refill_items"
           ? JSON.stringify(parseJsonbArrayFilter(filter)) ===
@@ -2924,8 +3080,9 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       "malformed-string-menu",
       "missing-menu",
       "concurrent-menu",
+      "stored-business-hours",
       "concurrent-hours",
-      "concurrent-break",
+      "concurrent-verification",
       "unrelated-not-overwritten-hours",
       "unrelated-image",
       "mirror-roundtrip-x",
@@ -2937,7 +3094,7 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       "approved-quoted-jsonb-array",
       "approved-concurrent-menu",
       "approved-concurrent-hours",
-      "approved-concurrent-break",
+      "approved-concurrent-verification",
       "approved-coordinate-hold",
       "approved-geom-only-hold",
     ] as const) {
@@ -2963,8 +3120,13 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         if (scenario === "null-business-values") {
           Object.assign(stores[0], {
             refill_items: null,
-            open_hours: null,
-            break_time: null,
+            business_hours: null,
+            hours_verified_at: null,
+          });
+        } else if (scenario === "stored-business-hours") {
+          Object.assign(stores[0], {
+            business_hours: openWeek({ start: "10:00", end: "21:00" }),
+            hours_verified_at: "2025-01-01T00:00:00+00:00",
           });
         } else if (scenario === "empty-menu") {
           stores[0].refill_items = [];
@@ -3088,7 +3250,7 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         if (unrelated) {
           assert.ok(
             saved.receipts[0].verificationMismatches.includes(
-              scenario === "unrelated-image" ? "image_urls" : "open_hours",
+              scenario === "unrelated-image" ? "image_urls" : "business_hours",
             ),
           );
         }

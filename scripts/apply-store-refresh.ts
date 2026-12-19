@@ -306,6 +306,7 @@ async function main() {
     previous = saved;
   }
   // Disable automatic mutation retries, including SDK retries on transient failures.
+  let auditHeaders: Record<string, string> = {};
   const db = createClient(url, key, {
     db: { retry: false },
     auth: {
@@ -314,8 +315,17 @@ async function main() {
       detectSessionInUrl: false,
     },
     global: {
-      fetch: (input, init) =>
-        fetch(input, { ...init, signal: AbortSignal.timeout(30_000) }),
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        for (const [headerName, headerValue] of Object.entries(auditHeaders)) {
+          headers.set(headerName, headerValue);
+        }
+        return fetch(input, {
+          ...init,
+          headers,
+          signal: AbortSignal.timeout(30_000),
+        });
+      },
     },
   });
   const stores: StoreRefreshRow[] = [];
@@ -541,8 +551,8 @@ async function main() {
         const invalidBusinessCas = (
           [
             "refill_items",
-            "open_hours",
-            "break_time",
+            "business_hours",
+            "hours_verified_at",
             "position_x",
             "position_y",
           ] as const
@@ -558,6 +568,9 @@ async function main() {
             // A top-level string is not a trustworthy jsonb[] snapshot; do not
             // guess whether it encodes an array or one JSON string element.
             return !Array.isArray(value);
+          }
+          if (field === "business_hours") {
+            return typeof value !== "object" || Array.isArray(value);
           }
           return field === "position_x" || field === "position_y"
             ? typeof value !== "number" || !Number.isFinite(value)
@@ -616,13 +629,21 @@ async function main() {
                     .lte(field, coordinate! + 1e-10);
           }
         }
-        for (const field of ["open_hours", "break_time"] as const) {
-          if (Object.hasOwn(fresh.updates, field)) {
-            query =
-              before[field] === null
-                ? query.is(field, null)
-                : query.eq(field, before[field]!);
-          }
+        if (Object.hasOwn(fresh.updates, "hours_verified_at")) {
+          query =
+            before.hours_verified_at === null
+              ? query.is("hours_verified_at", null)
+              : query.eq("hours_verified_at", before.hours_verified_at!);
+        }
+        if (Object.hasOwn(fresh.updates, "business_hours")) {
+          // jsonb equality: key order in the literal does not matter.
+          query =
+            before.business_hours === null
+              ? query.is("business_hours", null)
+              : query.eq(
+                  "business_hours",
+                  JSON.stringify(before.business_hours),
+                );
         }
         if (Object.hasOwn(fresh.updates, "refill_items")) {
           query =
@@ -633,7 +654,32 @@ async function main() {
                   jsonbArrayLiteral(before.refill_items as unknown[]),
                 );
         }
-        const { data, error } = await query.select("id");
+        const observedSourceUrl = observations.records.find(
+          (record) => record.sourceId === fresh.sourceId,
+        )?.sourceUrl;
+        const sourceAttribution =
+          typeof observedSourceUrl === "string" &&
+          observedSourceUrl.trim() &&
+          !/\s/.test(observedSourceUrl.trim())
+            ? observedSourceUrl.trim()
+            : fresh.sourceId
+              ? `diningcode:${fresh.sourceId}`
+              : "";
+        const changeNote = `apply-store-refresh (${Object.keys(fresh.updates).join(", ")})`;
+        let data: { id: number }[] | null;
+        let error: unknown;
+        try {
+          auditHeaders = {
+            "x-refill-batch": `store-refresh:${runId}`,
+            ...(sourceAttribution
+              ? { "x-refill-sources": sourceAttribution }
+              : {}),
+            "x-refill-note": Buffer.from(changeNote, "utf8").toString("base64"),
+          };
+          ({ data, error } = await query.select("id"));
+        } finally {
+          auditHeaders = {};
+        }
         if (error || !data) {
           receipt.reason = "write-outcome-unverified-no-retry";
           throw new RefreshFailure("database-write-failed-or-outcome-unknown");

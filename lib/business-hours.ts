@@ -1,245 +1,201 @@
-export type BusinessHoursEntry = {
-  day: string;
-  hours: string;
-  isClosed: boolean;
-  lastOrder: string | null;
-  lastOrderNeedsReview: boolean;
-};
+import { z } from "zod";
+
+// Weekly opening hours stored in stores.business_hours.
+// days[0..6] are Monday..Sunday. A period or break whose end is not after its
+// start closes on the next day (17:00-01:00). "24:00" is valid only as an end.
+export const WEEKDAYS = ["월", "화", "수", "목", "금", "토", "일"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
+
+const startTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const endTime = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/);
+const timeRange = z.object({ start: startTime, end: endTime }).strict();
+const period = timeRange
+  .extend({ label: z.string().trim().min(1).optional() })
+  .strict();
+
+const openDay = z
+  .object({
+    status: z.literal("open"),
+    periods: z.array(period).min(1),
+    breaks: z.array(timeRange),
+    lastOrder: endTime.nullable(),
+  })
+  .strict();
+const daySchema = z.discriminatedUnion("status", [
+  openDay,
+  z.object({ status: z.literal("closed") }).strict(),
+  z.object({ status: z.literal("unknown") }).strict(),
+]);
+
+export type TimeRange = z.infer<typeof timeRange>;
+export type OpenDay = z.infer<typeof openDay>;
+export type DayHours = z.infer<typeof daySchema>;
 
 type Interval = { start: number; end: number };
 
-const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
-const RANGE = String.raw`\d{1,2}:\d{2}\s*[-~–]\s*\d{1,2}:\d{2}`;
-
-function minutes(value: string, allowMidnightEnd = true): number | null {
-  const match = value.match(/^(\d{1,2}):(\d{2})$/);
-  if (!match) {
-    return null;
-  }
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  if (
-    minute > 59 ||
-    hour > 24 ||
-    (hour === 24 && (!allowMidnightEnd || minute !== 0))
-  ) {
-    return null;
-  }
+function minutes(value: string): number {
+  const [hour, minute] = value.split(":").map(Number);
   return hour * 60 + minute;
 }
 
-function interval(value: string): Interval | null {
-  const [opening, closing] = value.split(/\s*[-~–]\s*/);
-  const start = minutes(opening, false);
-  const end = minutes(closing);
-  if (start === null || end === null || start === end) {
-    return null;
-  }
-  return { start, end: end <= start ? end + 1440 : end };
+function interval({ start, end }: TimeRange): Interval {
+  const from = minutes(start);
+  const to = minutes(end);
+  return { start: from, end: to <= from ? to + 1440 : to };
 }
 
-function lastOrderIsWithinHours(
-  time: number,
-  openings: Interval[],
-  breaks: Interval[],
-): boolean {
-  const duringBreak = breaks.some(({ start, end }) => {
-    let candidate = time % 1440;
-    if (candidate < start) {
-      candidate += 1440;
+function within(time: number, { start, end }: Interval): boolean {
+  const candidate = time <= start ? time + 1440 : time;
+  return candidate > start && candidate <= end;
+}
+
+function dayProblems(day: OpenDay): string[] {
+  const problems: string[] = [];
+  for (const range of [...day.periods, ...day.breaks]) {
+    if (range.start === range.end) {
+      problems.push(`empty range ${range.start}-${range.end}`);
     }
-    // The end of a break is another opening, not a valid last-order time.
-    return candidate >= start && candidate <= end;
+  }
+  const openings = day.periods.map(interval);
+  for (const range of day.breaks) {
+    const pause = interval(range);
+    const inside = openings.some(
+      (open) =>
+        within(pause.start % 1440, open) &&
+        within(pause.end % 1440, open) &&
+        pause.end - pause.start < open.end - open.start,
+    );
+    if (!inside) {
+      problems.push(`break ${range.start}-${range.end} is outside the opening`);
+    }
+  }
+  if (day.lastOrder !== null) {
+    const order = minutes(day.lastOrder);
+    const duringBreak = day.breaks.some((range) => {
+      const pause = interval(range);
+      const candidate = order < pause.start ? order + 1440 : order;
+      return candidate >= pause.start && candidate <= pause.end;
+    });
+    if (duringBreak || !openings.some((open) => within(order, open))) {
+      problems.push(`last order ${day.lastOrder} is outside the opening`);
+    }
+  }
+  return problems;
+}
+
+export const businessHoursSchema = z
+  .object({
+    days: z.array(daySchema).length(7),
+    note: z.string().trim().min(1).nullable(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    value.days.forEach((day, index) => {
+      if (day.status === "open") {
+        for (const message of dayProblems(day)) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["days", index],
+            message,
+          });
+        }
+      }
+    });
+    if (
+      value.note === null &&
+      value.days.every((day) => day.status === "unknown")
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "hours without any known day need a note",
+      });
+    }
   });
-  return (
-    !duringBreak &&
-    openings.some(({ start, end }) => {
-      let candidate = time;
-      if (candidate < start && end >= 1440) {
-        candidate += 1440;
-      }
-      return candidate > start && candidate <= end;
-    })
-  );
+
+export type BusinessHours = z.infer<typeof businessHoursSchema>;
+
+export function parseBusinessHours(value: unknown): BusinessHours | null {
+  const result = businessHoursSchema.safeParse(value);
+  return result.success ? result.data : null;
 }
 
-function parseSegment(
-  text: string,
-  ambiguousLastOrder: boolean,
-): Omit<BusinessHoursEntry, "day"> | null {
-  const lastOrders: string[] = [];
-  const hours = text
-    .replace(
-      /\(\s*라스트\s*오더\s*:?\s*([^)]*)\)|라스트\s*오더\s*:?\s*([^\s,;()]*)/g,
-      (_, parenthesized: string | undefined, bare: string | undefined) => {
-        lastOrders.push((parenthesized ?? bare ?? "").trim());
-        return "";
-      },
-    )
-    .replace(/^[\s,;]+|[\s,;]+$/g, "");
+export function formatRange({ start, end }: TimeRange): string {
+  return start === "00:00" && end === "24:00"
+    ? "24시간 영업"
+    : `${start}-${end}`;
+}
 
-  if (/^(?:정기\s*)?휴무$/.test(hours)) {
-    return {
-      hours,
-      isClosed: true,
-      lastOrder: null,
-      lastOrderNeedsReview: lastOrders.length > 0,
-    };
+// Display pieces for one day; a UI may wrap between pieces but never inside one.
+export function daySegments(day: DayHours): string[] {
+  if (day.status === "closed") {
+    return ["휴무"];
   }
-
-  const breaks: Interval[] = [];
-  let invalidRange = false;
-  const openingText = hours.replace(
-    new RegExp(
-      String.raw`(?:브레이크\s*타임|브레이크|휴게\s*시간|휴식\s*시간|break\s*time)\s*:?\s*(${RANGE})`,
-      "gi",
+  if (day.status === "unknown") {
+    return ["정보 없음"];
+  }
+  const periods = day.periods.map((range) =>
+    range.label ? `${range.label} ${formatRange(range)}` : formatRange(range),
+  );
+  const breaks = day.breaks.map(
+    (range) => `(브레이크타임: ${formatRange(range)})`,
+  );
+  return [
+    ...periods.map((period, index) =>
+      index < periods.length - 1 ? `${period},` : period,
     ),
-    (_, range: string) => {
-      const parsed = interval(range);
-      if (parsed) {
-        breaks.push(parsed);
-      } else {
-        invalidRange = true;
-      }
-      return "";
-    },
-  );
-  const isAllDay = /^24시간(?:\s*영업)?$/.test(openingText.trim());
-  if (!isAllDay && !new RegExp(`^${RANGE}`).test(openingText)) {
-    return null;
-  }
-
-  const openings: Interval[] = isAllDay ? [{ start: 0, end: 1440 }] : [];
-  for (const match of openingText.matchAll(new RegExp(RANGE, "g"))) {
-    const parsed = interval(match[0]);
-    if (parsed) {
-      openings.push(parsed);
-    } else {
-      invalidRange = true;
-    }
-  }
-  if (invalidRange || openings.length === 0) {
-    return null;
-  }
-
-  const lastOrder = lastOrders.length === 1 ? lastOrders[0] : null;
-  const lastOrderMinutes = lastOrder === null ? null : minutes(lastOrder);
-  const validLastOrder =
-    !ambiguousLastOrder &&
-    !/[,;\n]\s*\(?\s*라스트\s*오더|(?:공통|전체)\s*라스트\s*오더/.test(text) &&
-    !/브레이크|휴게\s*시간|휴식\s*시간|break\s*time/i.test(openingText) &&
-    lastOrderMinutes !== null &&
-    lastOrderIsWithinHours(lastOrderMinutes, openings, breaks);
-  return {
-    hours: /^00:00\s*[-~–]\s*24:00$/.test(hours) ? "24시간 영업" : hours,
-    isClosed: false,
-    lastOrder: validLastOrder ? lastOrder : null,
-    lastOrderNeedsReview: lastOrders.length > 0 && !validLastOrder,
-  };
+    ...breaks,
+  ];
 }
 
-export function parseBusinessHours(
-  value: string | null | undefined,
+export function describeDay(day: DayHours): string {
+  return daySegments(day).join(" ");
+}
+
+export type BusinessHoursEntry = {
+  day: Weekday;
+  hours: string;
+  segments: string[];
+  isClosed: boolean;
+  lastOrder: string | null;
+};
+
+export function businessHoursEntries(
+  value: BusinessHours | null | undefined,
 ): BusinessHoursEntry[] {
-  const input = value?.trim();
-  if (!input) {
+  if (!value || value.days.every((day) => day.status === "unknown")) {
     return [];
   }
-  // Calendar-specific observations cannot establish a recurring weekly schedule.
-  if (
-    /\d[^\S\r\n]*[월일년]|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|(?:^|\s)\d{1,2}[./]\d{1,2}(?:[.\s(]|$)|오늘|내일|이번|임시|격주|첫째|둘째|셋째|넷째|다섯째/.test(
-      input,
-    )
-  ) {
-    return [];
-  }
-
-  // Holiday/group labels terminate a day segment but never imply a weekday.
-  const markers = Array.from(
-    input.matchAll(
-      /(^|[\s,;])(?:(매일)\s*:?\s*|(?:매주\s*)?([월화수목금토일])(?:요일)?\s*:\s*|매주\s*([월화수목금토일])(?:요일)?\s*(?:정기\s*)?휴무|(공휴일|주말|평일|설날|추석)\s*:?\s*)/g,
-    ),
-  );
-  const segments = markers.map((marker, index) => ({
-    day: marker[3],
-    daily: Boolean(marker[2]),
-    closedDay: marker[4],
-    text: input
-      .slice(
-        marker.index! + marker[0].length,
-        markers[index + 1]?.index ?? input.length,
-      )
-      .replace(/^[\s,;]+|[\s,;]+$/g, ""),
+  return value.days.map((day, index) => ({
+    day: WEEKDAYS[index],
+    hours: describeDay(day),
+    segments: daySegments(day),
+    isClosed: day.status === "closed",
+    lastOrder: day.status === "open" ? day.lastOrder : null,
   }));
-  const schedules = segments.filter((segment) => segment.day || segment.daily);
-  const lastOrderSegments = schedules.filter((segment) =>
-    /라스트\s*오더/.test(segment.text),
-  );
-  const weekly = new Map<string, Omit<BusinessHoursEntry, "day"> | null>();
-  const closedDays = new Set<string>();
-  let daily: Omit<BusinessHoursEntry, "day"> | null = null;
-  let dailyCount = 0;
-
-  for (const segment of segments) {
-    if (segment.closedDay && !segment.text) {
-      closedDays.add(segment.closedDay);
-    } else if (segment.day || segment.daily) {
-      // The stored format also appends one global annotation after the last day.
-      // If only some days have orders, the trailing annotation is ambiguous.
-      const ambiguousLastOrder =
-        Boolean(segment.day) &&
-        schedules.length > 1 &&
-        lastOrderSegments.length < schedules.length &&
-        schedules[schedules.length - 1] === segment &&
-        /라스트\s*오더/.test(segment.text);
-      const parsed = parseSegment(segment.text, ambiguousLastOrder);
-      if (segment.daily) {
-        dailyCount += 1;
-        daily = dailyCount === 1 ? parsed : null;
-      } else {
-        weekly.set(segment.day, weekly.has(segment.day) ? null : parsed);
-      }
-    }
-  }
-
-  const result = DAYS.map((day): BusinessHoursEntry => {
-    if (closedDays.has(day)) {
-      return {
-        day,
-        hours: "휴무",
-        isClosed: true,
-        lastOrder: null,
-        lastOrderNeedsReview: false,
-      };
-    }
-    const parsed = weekly.has(day) ? weekly.get(day) : daily;
-    return {
-      day,
-      ...(parsed ?? {
-        hours: "정보 없음",
-        isClosed: false,
-        lastOrder: null,
-        lastOrderNeedsReview: false,
-      }),
-    };
-  });
-  return result.some((entry) => entry.hours !== "정보 없음") ? result : [];
 }
 
-export function summarizeBusinessHours(value: string, day: string): string {
-  const week = parseBusinessHours(value);
-  const today = week.find((entry) => entry.day === day);
-  const summary = today
-    ? `오늘(${day}) 영업시간: ${today.hours}`
-    : "요일별 영업시간 확인 필요";
-  if (today?.lastOrder) {
-    return `${summary} · 라스트오더: ${today.lastOrder}`;
+export function summarizeBusinessHours(
+  value: BusinessHours | null | undefined,
+  day: Weekday,
+): string {
+  const today = businessHoursEntries(value).find((entry) => entry.day === day);
+  if (!today) {
+    return value?.note ?? "요일별 영업시간 확인 필요";
   }
-  if (
-    week.some((entry) => entry.lastOrderNeedsReview) ||
-    (/라스트\s*오더/.test(value) && !week.some((entry) => entry.lastOrder))
-  ) {
-    return `${summary} · 라스트오더 확인 필요`;
-  }
-  return summary;
+  const summary = `오늘(${day}) 영업시간: ${today.hours}`;
+  return today.lastOrder
+    ? `${summary} · 라스트오더: ${today.lastOrder}`
+    : summary;
+}
+
+// "2026. 12. 13." in Korea time for *_verified_at timestamps.
+export function formatVerifiedDate(value: string): string {
+  return new Date(value).toLocaleDateString("ko-KR", {
+    timeZone: "Asia/Seoul",
+  });
+}
+
+// Monday-first weekday for a Date in the viewer's time zone.
+export function weekdayOf(date: Date): Weekday {
+  return WEEKDAYS[(date.getDay() + 6) % 7];
 }

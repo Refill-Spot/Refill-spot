@@ -25,7 +25,7 @@ const HELP = `Usage: node scripts/daily-store-refresh.cjs --confirm-source-permi
 Default: observe all known DiningCode sources and generate a database-read-only plan.
 Reviewed official branch registrations are not DiningCode sources and are omitted.
 Requires the sibling refill-spot-crawler/venv/Scripts/python.exe and a logged-in
-Aside session. Source permission must be explicitly confirmed on every invocation.
+Ego Lite (ego-browser) session. Source permission must be explicitly confirmed on every invocation.
 --apply-verified additionally authorizes the existing apply CLI with --approved-plan,
 the exact fresh observations/mapping, and a separate applied-plan.json report.
 Its exclusive backup, identity CAS, freshness checks and full-row verification remain

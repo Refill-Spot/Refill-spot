@@ -136,7 +136,7 @@ async function main() {
   }
   const pass =
     Object.entries(update).every(([k, v]) => sameValue(after[k], v)) &&
-    ["name", "phone_number", "refill_items", "open_hours", "image_urls"].every(
+    ["name", "phone_number", "refill_items", "business_hours", "image_urls"].every(
       (k) => JSON.stringify(after[k]) === JSON.stringify(old[k]),
     );
   await writeFile(

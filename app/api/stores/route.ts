@@ -1,6 +1,5 @@
 import { errorResponse } from "@/lib/api-response";
 import { summarizeReviews } from "@/lib/review-summary";
-import { isStorePublished } from "@/lib/store-publication";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { storeQuerySchema } from "@/lib/validations";
@@ -84,9 +83,6 @@ export async function GET(request: NextRequest) {
 
     const searchQuery = query?.toLowerCase();
     const filteredStores = (stores as DbStore[]).filter((store) => {
-      if (!isStorePublished(store.id)) {
-        return false;
-      }
       if (categories && categories.length > 0) {
         const storeCategories = getCategoryNames(store.categories);
         if (

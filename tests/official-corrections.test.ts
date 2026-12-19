@@ -25,13 +25,12 @@ function row(): StoreRefreshRow {
     kakao_rating: 4,
     naver_place_id: "123456",
     kakao_place_id: "654321",
-    open_hours: "기존 영업시간",
+    business_hours: null,
     refill_items: [{ name: "기존 메뉴", price: "12,000원" }],
     created_at: "2025-07-07T00:00:00.000Z",
     updated_at: "2025-07-07T00:00:00.000Z",
     geom: { type: "Point", coordinates: [127.025, 37.635] },
     image_urls: ["https://example.com/existing.jpg"],
-    break_time: null,
     extra_column: { preserved: [1, 2] },
   };
 }
@@ -62,7 +61,15 @@ const scripts: Array<{
     name: "official Suyu",
     updates: {
       address: correctedAddress,
-      open_hours: "월: 11:00-21:30 (라스트오더: 20:30)",
+      business_hours: {
+        days: Array.from({ length: 7 }, () => ({
+          status: "open" as const,
+          periods: [{ start: "11:00", end: "21:30" }],
+          breaks: [],
+          lastOrder: "20:30",
+        })),
+        note: null,
+      },
       refill_items: [
         {
           name: "성인 평일 런치 (17시 이전 퇴장)",

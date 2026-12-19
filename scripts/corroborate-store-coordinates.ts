@@ -88,8 +88,9 @@ export async function validateCorroborationPaths(
   }
 }
 
-function runAside(code: string) {
-  return execFileSync("aside", ["repl", code], {
+function runEgoBrowser(code: string) {
+  return execFileSync("ego-browser", ["nodejs"], {
+    input: code,
     encoding: "utf8",
     timeout: 180000,
     maxBuffer: 8000000,
@@ -98,7 +99,7 @@ function runAside(code: string) {
 
 export async function corroborateStoreCoordinates(
   args = process.argv.slice(2),
-  runBrowser = runAside,
+  runBrowser = runEgoBrowser,
 ) {
   const [
     inputPath = "logs/store-live-verification.json",
@@ -147,11 +148,7 @@ export async function corroborateStoreCoordinates(
       phone: r.phone,
       address: r.address,
     }));
-    const code = `await listBrowserTabs();const p=await openTab("https://www.data.go.kr/iim/api/selectAcountList.do");console.log(p.url().split("?")[0],await p.title());await snapshot(p,{interactive:true});const a=p.locator("a").filter({hasText:"행정안전부_식품_일반음식점 조회서비스"});if(await a.count()!==1)throw Error("approved_account_unavailable");await a.first().click();let ready=false;for(let i=0;i<20;i++){ready=await p.evaluate(()=>!!document.querySelector("#ServiceKey")?.value);if(ready)break;await new Promise(r=>setTimeout(r,500));}if(!ready)throw Error("credential_unavailable");console.log("REGISTRY_BATCH:"+JSON.stringify(await p.evaluate(async(input)=>{const raw=document.querySelector("#ServiceKey").value;const key=raw.includes("%")?decodeURIComponent(raw):raw;const out=[];for(const entry of input){const m=entry.address.match(/(?:서울특별시|서울)\\s+([가-힣]+구)\\s+([^\\s]+(?:로|길))\\s+(\\d+(?:-\\d+)?)(?:\\s|$)/);if(!m){out.push({sourceId:entry.sourceId,status:"unsupported_address",candidates:[]});continue;}const u=new URL("https://apis.data.go.kr/1741000/general_restaurants/info");for(const [k,v]of Object.entries({serviceKey:key,pageNo:"1",numOfRows:"100",returnType:"JSON","cond[ROAD_NM_ADDR::LIKE]":m[1]+" "+m[2]+" "+m[3]}))u.searchParams.set(k,v);try{const response=await fetch(u);const b=await response.json();const body=b.response?.body;const rows=body?.items?.item||[];out.push({sourceId:entry.sourceId,status:response.ok&&b.response?.header?.resultCode==="0"?"queried":"api_error",total:body?.totalCount,candidates:(Array.isArray(rows)?rows:[rows]).map(x=>({id:x.MNG_NO,name:x.BPLC_NM,address:x.ROAD_NM_ADDR,phone:x.TELNO,x:x.CRD_INFO_X,y:x.CRD_INFO_Y,state:x.SALS_STTS_NM,updatedAt:x.DAT_UPDT_PNT}))});}catch{out.push({sourceId:entry.sourceId,status:"api_error",candidates:[]});}await new Promise(r=>setTimeout(r,200));}return out;},${JSON.stringify(queries)})));await p.close();`;
-    const navigationCode = code.replace(
-      "await a.first().click();",
-      'await p.evaluate(()=>Array.from(document.querySelectorAll("a")).find(a=>a.textContent.includes("행정안전부_식품_일반음식점 조회서비스")).click());await new Promise(r=>setTimeout(r,1200));',
-    );
+    const navigationCode = `let task;try{task=await createTaskSpace("refill-spot-registry-"+Date.now()+"-"+Math.random().toString(36).slice(2,8));const p=task.page("p1");await p.goto("https://www.data.go.kr/iim/api/selectAcountList.do");console.log((await p.url()).split("?")[0],await p.title());await p.snapshot();const count=await p.evaluate(()=>Array.from(document.querySelectorAll("a")).filter(a=>a.textContent.includes("행정안전부_식품_일반음식점 조회서비스")).length);if(count!==1)throw Error("approved_account_unavailable");await p.evaluate(()=>Array.from(document.querySelectorAll("a")).find(a=>a.textContent.includes("행정안전부_식품_일반음식점 조회서비스")).click());await new Promise(r=>setTimeout(r,1200));let ready=false;for(let i=0;i<20;i++){ready=await p.evaluate(()=>!!document.querySelector("#ServiceKey")?.value);if(ready)break;await new Promise(r=>setTimeout(r,500));}if(!ready)throw Error("credential_unavailable");console.log("REGISTRY_BATCH:"+JSON.stringify(await p.evaluate(async(input)=>{const raw=document.querySelector("#ServiceKey").value;const key=raw.includes("%")?decodeURIComponent(raw):raw;const out=[];for(const entry of input){const m=entry.address.match(/(?:서울특별시|서울)\\s+([가-힣]+구)\\s+([^\\s]+(?:로|길))\\s+(\\d+(?:-\\d+)?)(?:\\s|$)/);if(!m){out.push({sourceId:entry.sourceId,status:"unsupported_address",candidates:[]});continue;}const u=new URL("https://apis.data.go.kr/1741000/general_restaurants/info");for(const [k,v]of Object.entries({serviceKey:key,pageNo:"1",numOfRows:"100",returnType:"JSON","cond[ROAD_NM_ADDR::LIKE]":m[1]+" "+m[2]+" "+m[3]}))u.searchParams.set(k,v);try{const response=await fetch(u);const b=await response.json();const body=b.response?.body;const rows=body?.items?.item||[];out.push({sourceId:entry.sourceId,status:response.ok&&b.response?.header?.resultCode==="0"?"queried":"api_error",total:body?.totalCount,candidates:(Array.isArray(rows)?rows:[rows]).map(x=>({id:x.MNG_NO,name:x.BPLC_NM,address:x.ROAD_NM_ADDR,phone:x.TELNO,x:x.CRD_INFO_X,y:x.CRD_INFO_Y,state:x.SALS_STTS_NM,updatedAt:x.DAT_UPDT_PNT}))});}catch{out.push({sourceId:entry.sourceId,status:"api_error",candidates:[]});}await new Promise(r=>setTimeout(r,200));}return out;},${JSON.stringify(queries)})));}finally{if(task){try{await task.finish({keep:[]});}catch{}}}`;
     let text = "";
     for (let attempt = 0; attempt < 3; attempt++) {
       text = runBrowser(navigationCode);

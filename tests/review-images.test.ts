@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as reviewImages from "../lib/review-images";
-import * as storePublication from "../lib/store-publication";
+import * as storeVisibility from "../lib/store-visibility";
 
 const USER_ID = "12345678-1234-4234-9234-123456789abc";
 const OTHER_USER_ID = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
@@ -266,7 +266,7 @@ function loadRoute(options: Options = {}) {
   const dependencies: Record<string, unknown> = {
     "next/server": { NextRequest, NextResponse },
     "@/lib/review-images": reviewImages,
-    "@/lib/store-publication": storePublication,
+    "@/lib/store-visibility": storeVisibility,
     "@/lib/supabase/server": {
       createRouteHandlerSupabaseClient: (request: NextRequest) => {
         calls.clientRequests.push(request);

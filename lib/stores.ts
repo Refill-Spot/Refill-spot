@@ -1,8 +1,8 @@
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { Store, StoreFromDb } from "@/types/store";
 
+import { parseBusinessHours } from "@/lib/business-hours";
 import { mapStoredExternalRatings } from "@/lib/external-ratings";
-import { isStorePublished } from "@/lib/store-publication";
 import { z } from "zod";
 import { currentMenu } from "./menu-validity";
 import { menuTariffSchema } from "./menu-tariff-schema";
@@ -89,7 +89,18 @@ export function mapStoreFromDb(
       }
       return { refillItems: null };
     })(),
-    openHours: store.open_hours,
+    businessHours: (() => {
+      if (store.business_hours === null) {
+        return null;
+      }
+      const hours = parseBusinessHours(store.business_hours);
+      if (!hours) {
+        console.error("business_hours 데이터 형식이 올바르지 않습니다.");
+      }
+      return hours;
+    })(),
+    hoursVerifiedAt: store.hours_verified_at ?? null,
+    menuVerifiedAt: store.menu_verified_at ?? null,
     phoneNumber: store.phone_number,
     imageUrls: store.image_urls || [],
   };
@@ -98,11 +109,8 @@ export function mapStoreFromDb(
 }
 
 // 가게 상세 정보 조회
+// 비공개 가게는 RLS가 조회 결과에서 제외합니다.
 export async function getStoreById(id: number): Promise<Store | null> {
-  if (!isStorePublished(id)) {
-    return null;
-  }
-
   const { data, error } = await supabaseBrowser
     .from("stores")
     .select(
@@ -114,10 +122,12 @@ export async function getStoreById(id: number): Promise<Store | null> {
     `,
     )
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
-  if (error) {
-    console.error("가게 상세 정보 조회 오류:", error);
+  if (error || !data) {
+    if (error) {
+      console.error("가게 상세 정보 조회 오류:", error);
+    }
     return null;
   }
 

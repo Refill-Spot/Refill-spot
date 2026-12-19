@@ -21,7 +21,9 @@ function store(overrides: Partial<Store> = {}): Store {
     rating: mapStoredExternalRatings({ naver_rating: 4.8, kakao_rating: 3.2 }),
     position: { lat: 37.5, lng: 127, x: 127, y: 37.5 },
     refillItems: null,
-    openHours: null,
+    businessHours: null,
+    hoursVerifiedAt: null,
+    menuVerifiedAt: null,
     phoneNumber: null,
     ...overrides,
   };
@@ -242,9 +244,10 @@ test("database place IDs survive store mapping into direct link destinations", a
     position_y: 37.5272419,
     categories: [],
     refill_items: null,
-    open_hours: null,
+    business_hours: null,
+    hours_verified_at: null,
+    menu_verified_at: null,
     phone_number: "02-484-4759",
-    break_time: null,
     created_at: "",
     updated_at: "",
   };

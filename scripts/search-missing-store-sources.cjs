@@ -16,10 +16,11 @@ for (const row of rows) {
   const query = "서울 " + row.name;
   const url =
     "https://www.diningcode.com/list.dc?query=" + encodeURIComponent(query);
-  const code = `await listBrowserTabs();const p=await openTab(${JSON.stringify(url)});console.log(p.url(),await p.title());await snapshot(p,{interactive:true});console.log('RECOVERY_RESULT:'+JSON.stringify(await p.evaluate(()=>{if(/captcha|access denied|접근 차단|자동 입력 방지/i.test(document.title+' '+document.body.innerText))return {status:'blocked',candidates:[]};return {status:'ok',candidates:Array.from(document.querySelectorAll('a[href]')).filter(a=>a.querySelector('h2')&&a.href.startsWith('https://www.diningcode.com/profile.php?rid=')).slice(0,10).map(a=>({name:a.querySelector('h2').innerText,url:a.href,sourceId:new URL(a.href).searchParams.get('rid')}))};})));await p.close();`;
+  const code = `let task;try{task=await createTaskSpace("refill-spot-recovery-"+Date.now()+"-"+Math.random().toString(36).slice(2,8));const p=task.page("p1");await p.goto(${JSON.stringify(url)});console.log(await p.url(),await p.title());await p.snapshot();console.log('RECOVERY_RESULT:'+JSON.stringify(await p.evaluate(()=>{if(/captcha|access denied|접근 차단|자동 입력 방지/i.test(document.title+' '+document.body.innerText))return {status:'blocked',candidates:[]};return {status:'ok',candidates:Array.from(document.querySelectorAll('a[href]')).filter(a=>a.querySelector('h2')&&a.href.startsWith('https://www.diningcode.com/profile.php?rid=')).slice(0,10).map(a=>({name:a.querySelector('h2').innerText,url:a.href,sourceId:new URL(a.href).searchParams.get('rid')}))};})));}finally{if(task){try{await task.finish({keep:[]});}catch{}}}`;
   let raw = "";
   try {
-    raw = execFileSync("aside", ["repl", code], {
+    raw = execFileSync("ego-browser", ["nodejs"], {
+      input: code,
       encoding: "utf8",
       timeout: 120000,
       maxBuffer: 2000000,

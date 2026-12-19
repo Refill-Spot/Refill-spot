@@ -49,14 +49,21 @@ function queryFor(address) {
 }
 
 async function browserBatch(input) {
+  let task;
   let owned;
   const evidence = [];
   try {
-    await listBrowserTabs();
-    owned = await openTab("https://www.data.go.kr/iim/api/selectAcountList.do");
-    const url = new URL(owned.url());
+    task = await createTaskSpace(
+      "refill-spot-held-registry-" +
+        Date.now() +
+        "-" +
+        Math.random().toString(36).slice(2, 8),
+    );
+    owned = task.page("p1");
+    await owned.goto("https://www.data.go.kr/iim/api/selectAcountList.do");
+    const url = new URL(await owned.url());
     const title = await owned.title();
-    await snapshot(owned, { interactive: true });
+    await owned.snapshot();
     const accountEvidence = {
       stage: "account_list",
       url: url.origin + url.pathname,
@@ -65,10 +72,12 @@ async function browserBatch(input) {
     evidence.push(accountEvidence);
     if (url.hostname !== "www.data.go.kr" || /login/i.test(url.pathname))
       return { stop: "login_or_access_block", evidence, records: [] };
-    accountEvidence.approvedServiceLinkCount = await owned
-      .locator("a")
-      .filter({ hasText: "행정안전부_식품_일반음식점 조회서비스" })
-      .count();
+    accountEvidence.approvedServiceLinkCount = await owned.evaluate(
+      () =>
+        [...document.querySelectorAll("a")].filter((a) =>
+          a.textContent.includes("행정안전부_식품_일반음식점 조회서비스"),
+        ).length,
+    );
     if (accountEvidence.approvedServiceLinkCount !== 1)
       return { stop: "approved_service_unavailable", evidence, records: [] };
     const clicked = await owned.evaluate(() => {
@@ -90,7 +99,7 @@ async function browserBatch(input) {
       if (ready) break;
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    const detail = new URL(owned.url());
+    const detail = new URL(await owned.url());
     evidence.push({
       stage: "approved_service",
       url: detail.origin + detail.pathname,
@@ -350,9 +359,9 @@ async function browserBatch(input) {
       records: [],
     };
   } finally {
-    if (owned) {
+    if (task) {
       try {
-        await owned.close();
+        await task.finish({ keep: [] });
       } catch {}
     }
   }
@@ -363,11 +372,12 @@ function runBatch(records) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let text = "";
     try {
-      text = execFileSync("aside", ["repl", code], {
+      text = execFileSync("ego-browser", ["nodejs"], {
+        input: code,
         encoding: "utf8",
         timeout: 115000,
         maxBuffer: 8000000,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ["pipe", "pipe", "pipe"],
       });
     } catch (error) {
       // Never print child stdout/stderr or error messages: they may contain URLs.
@@ -375,7 +385,7 @@ function runBatch(records) {
       if (!text.includes("HELD_REGISTRY_BATCH:")) {
         const transport =
           error.code === "ETIMEDOUT" ||
-          /CDP command timeout|Execution context was destroyed|Cannot find context/.test(
+          /CDP command timeout|Execution context was destroyed|Cannot find context|EGO_DEADLINE/.test(
             String(error.stderr || "") + text,
           );
         if (transport && attempt === 0) continue;
@@ -383,8 +393,8 @@ function runBatch(records) {
           stop: null,
           transportFailure: true,
           error: transport
-            ? "aside_transport_timeout"
-            : "aside_process_failure",
+            ? "browser_transport_timeout"
+            : "browser_process_failure",
           processDiagnostic: {
             code: /^[A-Z_]+$/.test(error.code || "") ? error.code : null,
             status: Number.isInteger(error.status) ? error.status : null,
@@ -401,7 +411,7 @@ function runBatch(records) {
       .find((line) => line.startsWith("HELD_REGISTRY_BATCH:"));
     if (!line)
       return {
-        stop: "aside_missing_sanitized_result",
+        stop: "browser_missing_sanitized_result",
         records: [],
         evidence: [],
       };
@@ -410,7 +420,7 @@ function runBatch(records) {
       result = JSON.parse(line.slice("HELD_REGISTRY_BATCH:".length));
     } catch {
       return {
-        stop: "aside_invalid_sanitized_result",
+        stop: "browser_invalid_sanitized_result",
         records: [],
         evidence: [],
       };
@@ -565,7 +575,10 @@ function main({ inputPath = INPUT, outputPath = OUTPUT } = {}) {
         source: "observed",
         observedAt,
       };
-    } else if (result.error === "aside_transport_timeout") {
+    } else if (
+      result.error === "browser_transport_timeout" ||
+      result.error === "aside_transport_timeout"
+    ) {
       report.preflight.browserTransport = {
         status: "failed",
         source: "observed",

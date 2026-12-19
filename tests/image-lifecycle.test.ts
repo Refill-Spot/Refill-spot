@@ -67,7 +67,7 @@ test("quota migration preserves reservation provenance checks and confines chang
       /function public\.reserve_managed_image\(p_bucket_id text, p_extension text\)[\s\S]*?as \$function\$([\s\S]*?)\$function\$;/,
     );
     assert.ok(match);
-    return match[1].trim();
+    return match[1].replace(/\r\n/g, "\n").trim();
   };
   const admission =
     /\n  insert into public\.managed_image_reservation_owners[\s\S]*?  end if;\n\n/;

@@ -5,7 +5,6 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as imageUtils from "../lib/image-utils";
-import * as storePublication from "../lib/store-publication";
 
 const FILE_ID = "11111111-1111-4111-8111-111111111111";
 const BUCKET = "custom-store-images";
@@ -144,9 +143,6 @@ function loadRoute(options: RouteOptions = {}) {
     require(name: string) {
       if (name === "@/lib/image-utils") {
         return imageUtils;
-      }
-      if (name === "@/lib/store-publication") {
-        return storePublication;
       }
       if (name === "next/server") {
         return { NextResponse };

@@ -3,6 +3,7 @@
 import { ExternalRatings } from "@/components/external-ratings";
 import { MenuPriceNotice } from "@/components/menu-price-notice";
 import { PlatformLinks } from "@/components/platform-links";
+import { HoursText } from "@/components/hours-text";
 import { Button } from "@/components/ui/button";
 import {
   Carousel,
@@ -21,7 +22,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
-import { parseBusinessHours } from "@/lib/business-hours";
+import {
+  businessHoursEntries,
+  formatVerifiedDate,
+  weekdayOf,
+} from "@/lib/business-hours";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
 import { useStoreStore } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -423,29 +428,22 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
     setFailedImages((previous) => new Set(previous).add(url));
   };
 
-  // 요일 배열 (Date 객체의 getDay() 순서와 맞춤: 일요일=0)
-  const DAYS_OF_WEEK = ["일", "월", "화", "수", "목", "금", "토"];
-
-  // 현재 요일 구하기
-  const today = new Date();
-  const todayDayOfWeek = DAYS_OF_WEEK[today.getDay()];
-
-  const businessHours = parseBusinessHours(storeData.openHours);
+  const todayDayOfWeek = weekdayOf(new Date());
+  const businessHours = businessHoursEntries(storeData.businessHours);
+  const hoursNote = storeData.businessHours?.note ?? null;
   const todayHours = businessHours.find((item) => item.day === todayDayOfWeek);
 
   // 오늘 요일의 영업시간 가져오기
   const getTodayHours = () => {
-    const todayInfo = businessHours.find((h) => h.day === todayDayOfWeek);
-    if (!todayInfo) {
-      return storeData.openHours
+    if (!todayHours) {
+      return storeData.businessHours
         ? "요일별 영업시간 확인 필요"
         : "영업시간 정보가 없습니다.";
     }
-
-    if (todayInfo.isClosed) {
+    if (todayHours.isClosed) {
       return "오늘은 휴무일입니다.";
     }
-    return todayInfo.hours;
+    return <HoursText segments={todayHours.segments} />;
   };
 
   return (
@@ -619,6 +617,9 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
             </p>
           )}
           <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+            {storeData.menuVerifiedAt
+              ? `${formatVerifiedDate(storeData.menuVerifiedAt)} 출처 확인. `
+              : ""}
             가격과 이용 조건은 방문 전 매장에 확인해주세요.
           </p>
         </section>
@@ -704,11 +705,6 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                           라스트오더: {todayHours.lastOrder}
                         </p>
                       )}
-                      {todayHours?.lastOrderNeedsReview && (
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          라스트오더 확인 필요
-                        </p>
-                      )}
                     </>
                   ) : (
                     <>
@@ -741,16 +737,11 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                                   item.isClosed ? "text-muted-foreground" : ""
                                 }
                               >
-                                {item.hours}
+                                <HoursText segments={item.segments} />
                               </p>
-                              {item.lastOrder && !item.isClosed && (
+                              {item.lastOrder && (
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   라스트오더: {item.lastOrder}
-                                </p>
-                              )}
-                              {item.lastOrderNeedsReview && (
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                  라스트오더 확인 필요
                                 </p>
                               )}
                             </div>
@@ -781,22 +772,18 @@ export default function StoreDetails({ storeId }: StoreDetailsProps) {
                     )}
                   </Button>
                 )}
-                {storeData.openHours && (
-                  <details
-                    className="mt-3 text-xs text-muted-foreground"
-                    open={businessHours.length === 0}
-                  >
-                    <summary className="cursor-pointer py-2 focus-visible:outline focus-visible:outline-2">
-                      등록된 영업시간 원문
-                    </summary>
-                    <p className="whitespace-pre-line break-words leading-relaxed">
-                      {storeData.openHours}
-                    </p>
-                    <p className="mt-2">
-                      등록 원문은 최신 영업정보를 보증하지 않습니다. 방문 전
-                      매장에 확인해주세요.
-                    </p>
-                  </details>
+                {hoursNote && (
+                  <p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
+                    {hoursNote}
+                  </p>
+                )}
+                {storeData.businessHours && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {storeData.hoursVerifiedAt
+                      ? `${formatVerifiedDate(storeData.hoursVerifiedAt)} 출처 확인. `
+                      : ""}
+                    방문 전 매장에 확인해주세요.
+                  </p>
                 )}
               </dd>
             </div>

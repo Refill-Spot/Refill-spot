@@ -26,7 +26,7 @@ async function main() {
     1974,
     1976,
     2041,
-    ...(audit.issueStoreIds.missing_open_hours ?? []).slice(0, 2),
+    ...(audit.issueStoreIds.missing_business_hours ?? []).slice(0, 2),
     ...(audit.issueStoreIds.missing_phone_number ?? []).slice(0, 2),
     ...(audit.issueStoreIds.no_menu_items ?? []).slice(0, 2),
   ]);

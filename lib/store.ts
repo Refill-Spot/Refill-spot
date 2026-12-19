@@ -1,7 +1,6 @@
 "use client";
 
 import { fetchAllStores, fetchFilteredStores } from "@/lib/api-utils";
-import { isStorePublished } from "@/lib/store-publication";
 import { getStoreById, mapStoreFromDb } from "@/lib/stores";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { coordinateSchema } from "@/lib/validations";
@@ -59,19 +58,6 @@ interface StoreState {
 
 let favoritesAbortController: AbortController | null = null;
 
-function publishedStoreState(state: StoreState) {
-  const currentStore =
-    state.currentStore && isStorePublished(state.currentStore.id)
-      ? state.currentStore
-      : null;
-  return {
-    stores: state.stores.filter((store) => isStorePublished(store.id)),
-    favorites: state.favorites.filter((store) => isStorePublished(store.id)),
-    currentStore,
-    reviews: currentStore ? state.reviews : [],
-  };
-}
-
 // 스토어 생성
 export const useStoreStore = create<StoreState>((set, get) => ({
   // 스토어 목록 관련 상태
@@ -104,7 +90,6 @@ export const useStoreStore = create<StoreState>((set, get) => ({
     favoritesAbortController?.abort();
     favoritesAbortController = null;
     set((state) => ({
-      ...publishedStoreState(state),
       favorites: [],
       favoritesOwnerId: userId,
       favoritesOwnerVersion: state.favoritesOwnerVersion + 1,
@@ -118,16 +103,10 @@ export const useStoreStore = create<StoreState>((set, get) => ({
   // 모든 가게 목록 가져오기
   fetchStores: async () => {
     try {
-      set((state) => ({
-        ...publishedStoreState(state),
-        loading: true,
-        error: null,
-      }));
-      const data = await fetchAllStores();
-      set({
-        stores: data.filter((store: Store) => isStorePublished(store.id)),
-        loading: false,
-      });
+      set({ loading: true, error: null });
+      // 비공개 가게는 서버(RLS)가 응답에서 제외합니다.
+      const data: Store[] = await fetchAllStores();
+      set({ stores: data, loading: false });
     } catch (err) {
       console.error("가게 데이터 로드 오류:", err);
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -140,11 +119,7 @@ export const useStoreStore = create<StoreState>((set, get) => ({
     const { filters } = get();
 
     try {
-      set((state) => ({
-        ...publishedStoreState(state),
-        loading: true,
-        error: null,
-      }));
+      set({ loading: true, error: null });
 
       if (
         coordinateSchema.safeParse(filters).success ||
@@ -152,11 +127,8 @@ export const useStoreStore = create<StoreState>((set, get) => ({
         filters.minRating ||
         filters.query
       ) {
-        const data = await fetchFilteredStores(filters);
-        set({
-          stores: data.filter((store: Store) => isStorePublished(store.id)),
-          loading: false,
-        });
+        const data: Store[] = await fetchFilteredStores(filters);
+        set({ stores: data, loading: false });
       } else {
         await get().fetchStores();
       }
@@ -181,16 +153,12 @@ export const useStoreStore = create<StoreState>((set, get) => ({
 
   // 특정 가게 상세 정보 가져오기
   fetchStoreById: async (id) => {
-    set((state) => ({
-      ...publishedStoreState(state),
+    set({
       currentStore: null,
       reviews: [],
-      storeLoading: isStorePublished(id),
-      storeError: isStorePublished(id) ? null : "가게 정보를 찾을 수 없습니다.",
-    }));
-    if (!isStorePublished(id)) {
-      return;
-    }
+      storeLoading: true,
+      storeError: null,
+    });
 
     try {
       console.log("🔍 [Store] fetchStoreById called", { id });
@@ -202,15 +170,12 @@ export const useStoreStore = create<StoreState>((set, get) => ({
           ? {
               id: storeData.id,
               name: storeData.name,
-              openHours: storeData.openHours,
-              hasOpenHours: !!storeData.openHours,
-              openHoursType: typeof storeData.openHours,
-              openHoursLength: storeData.openHours?.length,
+              hasBusinessHours: storeData.businessHours !== null,
             }
           : null,
       });
 
-      if (!storeData || !isStorePublished(storeData.id)) {
+      if (!storeData) {
         console.log("🔍 [Store] No store data found");
         set({
           storeError: "가게 정보를 찾을 수 없습니다.",
@@ -233,11 +198,6 @@ export const useStoreStore = create<StoreState>((set, get) => ({
 
   // 리뷰 가져오기
   fetchReviews: async (storeId) => {
-    if (!isStorePublished(storeId)) {
-      set({ reviews: [] });
-      return;
-    }
-
     try {
       const { data, error } = await supabaseBrowser
         .from("reviews")
@@ -311,11 +271,7 @@ export const useStoreStore = create<StoreState>((set, get) => ({
           throw error;
         }
       } else {
-        if (!isStorePublished(storeId)) {
-          throw new Error("가게 정보를 찾을 수 없습니다.");
-        }
-
-        // 즐겨찾기 추가
+        // 즐겨찾기 추가 (비공개 가게는 RLS 정책이 거부합니다)
         const { error } = await supabaseBrowser.from("favorites").insert({
           user_id: userId,
           store_id: storeId,
@@ -354,12 +310,11 @@ export const useStoreStore = create<StoreState>((set, get) => ({
       get().favoritesOwnerId === userId &&
       get().favoritesRequestId === requestId &&
       !controller.signal.aborted;
-    set((state) => ({
-      ...publishedStoreState(state),
+    set({
       favoritesRequestId: requestId,
       favoritesLoading: true,
       favoritesError: null,
-    }));
+    });
 
     try {
       // 즐겨찾기 ID 목록 가져오기
@@ -379,9 +334,7 @@ export const useStoreStore = create<StoreState>((set, get) => ({
         throw new Error("즐겨찾기 목록을 확인할 수 없습니다.");
       }
 
-      const storeIds = favoriteData
-        .map((item) => item.store_id)
-        .filter(isStorePublished);
+      const storeIds = favoriteData.map((item) => item.store_id);
       if (storeIds.length > 0) {
         // 가게 정보 가져오기
         const { data: storesData, error: storesError } = await supabaseBrowser
@@ -407,10 +360,10 @@ export const useStoreStore = create<StoreState>((set, get) => ({
           throw new Error("즐겨찾기 가게 정보를 확인할 수 없습니다.");
         }
 
-        // 가게 데이터 가공 - mapStoreFromDb 사용
-        const formattedStores = storesData
-          .filter((store) => isStorePublished(store.id))
-          .map((store) => mapStoreFromDb(store));
+        // 비공개 가게는 RLS가 제외하므로 즐겨찾기 행은 보존한 채 목록에서만 빠집니다.
+        const formattedStores = storesData.map((store) =>
+          mapStoreFromDb(store),
+        );
 
         set({
           favorites: formattedStores,
@@ -436,10 +389,6 @@ export const useStoreStore = create<StoreState>((set, get) => ({
 
   // 서버의 인증·검증·동시성 처리를 통해 등록과 수정을 수행합니다.
   saveReview: async (storeId, rating, content) => {
-    if (!isStorePublished(storeId)) {
-      throw new Error("가게 정보를 찾을 수 없습니다.");
-    }
-
     const response = await fetch(`/api/stores/${storeId}/reviews`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

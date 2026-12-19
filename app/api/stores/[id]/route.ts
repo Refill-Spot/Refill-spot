@@ -1,6 +1,5 @@
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { summarizeReviews } from "@/lib/review-summary";
-import { isStorePublished } from "@/lib/store-publication";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ReviewFromDb, Store } from "@/types/store";
@@ -36,20 +35,10 @@ export async function GET(
     );
   }
 
-  if (!isStorePublished(storeId)) {
-    return errorResponse(
-      {
-        code: "store_not_found",
-        message: "가게를 찾을 수 없습니다.",
-      },
-      404,
-    );
-  }
-
   try {
     const supabase = await createServerSupabaseClient();
 
-    // 가게 정보 조회
+    // 가게 정보 조회 (비공개 가게는 RLS가 제외하여 404가 됩니다)
     const { data: store, error: storeError } = await supabase
       .from("stores")
       .select(

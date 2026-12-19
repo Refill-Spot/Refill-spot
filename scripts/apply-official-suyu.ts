@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { businessHoursSchema } from "../lib/business-hours";
 import {
   verifyStoreRefreshResult,
   type StoreRefreshRow,
@@ -10,7 +11,10 @@ import {
 } from "../lib/store-refresh";
 export function verifyOfficialSuyuResult(
   before: StoreRefreshRow,
-  update: Pick<StoreRefreshUpdates, "address" | "open_hours" | "refill_items">,
+  update: Pick<
+    StoreRefreshUpdates,
+    "address" | "business_hours" | "refill_items"
+  >,
   after: StoreRefreshRow,
   updatedAt: string,
 ) {
@@ -83,10 +87,15 @@ async function main() {
   }));
   const update = {
     address: "서울특별시 강북구 도봉로 308, 9층",
-    open_hours:
-      ["월", "화", "수", "목", "금", "토", "일"]
-        .map((d) => d + ": 11:00-21:30")
-        .join(", ") + " (라스트오더: 20:30)",
+    business_hours: businessHoursSchema.parse({
+      days: Array.from({ length: 7 }, () => ({
+        status: "open",
+        periods: [{ start: "11:00", end: "21:30" }],
+        breaks: [],
+        lastOrder: "20:30",
+      })),
+      note: null,
+    }),
     refill_items: menus,
   };
   console.log(
@@ -114,9 +123,9 @@ async function main() {
     .eq("phone_number", old.phone_number)
     .eq("updated_at", old.updated_at);
   q =
-    old.open_hours === null
-      ? q.is("open_hours", null)
-      : q.eq("open_hours", old.open_hours);
+    old.business_hours === null
+      ? q.is("business_hours", null)
+      : q.eq("business_hours", JSON.stringify(old.business_hours));
   assert.ok(Array.isArray(old.refill_items));
   q = q.eq(
     "refill_items",

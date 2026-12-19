@@ -1,6 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
+import { HoursText } from "@/components/hours-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -33,7 +34,11 @@ import { PlatformLinks } from "@/components/platform-links";
 import { ExternalRatings } from "@/components/external-ratings";
 import { MenuPriceNotice } from "@/components/menu-price-notice";
 import { BrandMark } from "@/components/brand-mark";
-import { parseBusinessHours } from "@/lib/business-hours";
+import {
+  businessHoursEntries,
+  formatVerifiedDate,
+  weekdayOf,
+} from "@/lib/business-hours";
 import { getUserLocation, isLocationValid } from "@/lib/location-storage";
 import type { LocationResult } from "@/lib/location-search";
 import { Store } from "@/types/store";
@@ -309,10 +314,9 @@ export default function StorePage() {
     store.avgRating > 0
       ? store.avgRating
       : null;
-  const businessHours = parseBusinessHours(store.openHours);
-  const todayName = ["일", "월", "화", "수", "목", "금", "토"][
-    new Date().getDay()
-  ];
+  const businessHours = businessHoursEntries(store.businessHours);
+  const hoursNote = store.businessHours?.note ?? null;
+  const todayName = weekdayOf(new Date());
   const todayHours = businessHours.find((item) => item.day === todayName);
   const saved = isFavorite(store.id);
   const handlePhotoError = (url: string) => {
@@ -438,6 +442,15 @@ export default function StorePage() {
                           >
                             <Settings className="h-4 w-4 mr-2" />
                             문의 관리
+                          </button>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild>
+                          <button
+                            onClick={() => router.push("/admin/stores")}
+                            className="w-full flex items-center text-primary"
+                          >
+                            <Settings className="h-4 w-4 mr-2" />
+                            매장 데이터 관리
                           </button>
                         </DropdownMenuItem>
                       </>
@@ -749,6 +762,9 @@ export default function StorePage() {
                   </div>
                 )}
                 <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                  {store.menuVerifiedAt
+                    ? `${formatVerifiedDate(store.menuVerifiedAt)} 출처 확인. `
+                    : ""}
                   가격과 이용 조건은 방문 전 매장에 확인해주세요.
                 </p>
               </CardContent>
@@ -826,7 +842,7 @@ export default function StorePage() {
                 </div>
 
                 {/* 운영시간 */}
-                {store.openHours && (
+                {store.businessHours && (
                   <div className="flex items-start gap-3">
                     <Clock
                       className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0"
@@ -865,8 +881,7 @@ export default function StorePage() {
                       >
                         {businessHours.length === 0 ? (
                           <p className="text-muted-foreground">
-                            요일별 영업시간을 확인하지 못했습니다. 아래 원문은
-                            확인되지 않은 등록 정보입니다.
+                            요일별 영업시간을 확인하지 못했습니다.
                           </p>
                         ) : showAllHours ? (
                           <div className="space-y-3">
@@ -904,17 +919,13 @@ export default function StorePage() {
                                           : "text-foreground"
                                       }`}
                                     >
-                                      {item.hours}
+                                      <HoursText segments={item.segments} />
                                     </div>
-                                    {item.lastOrderNeedsReview ? (
-                                      <div className="text-xs text-muted-foreground mt-1">
-                                        라스트오더 확인 필요
-                                      </div>
-                                    ) : item.lastOrder && !item.isClosed ? (
+                                    {item.lastOrder && (
                                       <div className="text-xs text-muted-foreground mt-1 tabular-nums">
                                         라스트오더: {item.lastOrder}
                                       </div>
-                                    ) : null}
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -932,37 +943,31 @@ export default function StorePage() {
                                   : "text-foreground"
                               }`}
                             >
-                              {todayHours?.hours ?? "정보 없음"}
+                              {todayHours ? (
+                                <HoursText segments={todayHours.segments} />
+                              ) : (
+                                "정보 없음"
+                              )}
                             </p>
-                            {todayHours?.lastOrderNeedsReview ? (
-                              <p className="mt-1 text-xs text-muted-foreground">
-                                라스트오더 확인 필요
-                              </p>
-                            ) : todayHours?.lastOrder &&
-                              !todayHours.isClosed ? (
+                            {todayHours?.lastOrder && (
                               <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                                 라스트오더: {todayHours.lastOrder}
                               </p>
-                            ) : null}
+                            )}
                           </div>
                         )}
                       </div>
-                      <details
-                        className="mt-3"
-                        open={businessHours.length === 0}
-                      >
-                        <summary className="cursor-pointer rounded-sm text-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                          등록된 영업시간 원문
-                        </summary>
-                        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                          등록된 원문이며 확인되지 않은 정보가 포함될 수
-                          있습니다. 영업시간과 라스트오더는 방문 전 매장에
-                          확인해주세요.
+                      {hoursNote && (
+                        <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+                          {hoursNote}
                         </p>
-                        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-                          {store.openHours}
-                        </p>
-                      </details>
+                      )}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {store.hoursVerifiedAt
+                          ? `${formatVerifiedDate(store.hoursVerifiedAt)} 출처 확인. `
+                          : ""}
+                        영업시간과 라스트오더는 방문 전 매장에 확인해주세요.
+                      </p>
                     </div>
                   </div>
                 )}

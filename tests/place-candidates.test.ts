@@ -385,10 +385,9 @@ async function executeLookup(
     }),
   };
   const page = {
-    goto: async (url: string, init: { timeout: number; waitUntil: string }) => {
+    goto: async (url: string, init: { timeout: number }) => {
       calls.push(`goto:${url}`);
       assert.deepEqual(init.timeout, 15_000);
-      assert.equal(init.waitUntil, "domcontentloaded");
       requestIndex++;
       pollIndex = 0;
       currentUrl = url;
@@ -396,7 +395,7 @@ async function executeLookup(
         throw new Error(scenarios[requestIndex].gotoError);
       }
     },
-    url: () => {
+    url: async () => {
       calls.push("url");
       return scenarios[requestIndex]?.url ?? currentUrl;
     },
@@ -407,6 +406,10 @@ async function executeLookup(
       }
       return scenarios[requestIndex]?.title ?? "네이버 지도";
     },
+    snapshot: async () => {
+      calls.push("snapshot");
+      return "PRIVATE RAW SNAPSHOT NEVER LOG";
+    },
     evaluate: async (callback: () => unknown) => {
       calls.push("evaluate");
       const documents = scenarios[requestIndex]?.documents ?? [
@@ -415,43 +418,33 @@ async function executeLookup(
       sandbox.document = documents[Math.min(pollIndex++, documents.length - 1)];
       return callback();
     },
+  };
+  const task = {
+    page: (label: string) => {
+      assert.equal(label, "p1");
+      calls.push("page:p1");
+      return page;
+    },
     ...(options.withoutClose
       ? {}
       : {
-          close: async () => {
-            calls.push("close-own-page");
+          finish: async (init: { keep: string[] }) => {
+            assert.equal(Array.isArray(init?.keep), true);
+            assert.equal(init.keep.length, 0);
+            calls.push("close-own-space");
             if (options.closeError) {
               throw new Error("private close error");
             }
           },
         }),
   };
-  sandbox.listBrowserTabs = async () => {
-    calls.push("listBrowserTabs");
-    if (options.listError) {
-      throw new Error("private profile error");
-    }
-    return [
-      {
-        targetId: "unrelated-user-tab",
-        url: "https://private.example/profile",
-      },
-    ];
-  };
-  sandbox.openTab = async (url: string) => {
-    calls.push(`openTab:${url}`);
-    if (options.openError) {
+  sandbox.createTaskSpace = async (name: string) => {
+    assert.match(name, /^refill-spot-naver-/);
+    calls.push("createTaskSpace");
+    if (options.listError || options.openError) {
       throw new Error("private browser error");
     }
-    requestIndex = 0;
-    currentUrl = url;
-    return page;
-  };
-  sandbox.snapshot = async (_page: unknown, init: { interactive: boolean }) => {
-    calls.push("snapshot");
-    assert.equal(_page, page);
-    assert.equal(init.interactive, true);
-    return "PRIVATE RAW SNAPSHOT NEVER LOG";
+    return task;
   };
   await runInNewContext(
     `(async () => { ${createNaverLookupCode(stores)} })()`,
@@ -491,9 +484,9 @@ test("Naver generated code validates a five-store batch and includes only minima
     /attachBrowserTab|attachActiveBrowserTab|private-phone-value|삼광빌딩|__NEXT_DATA__|__INITIAL_STATE__|\.fetch\(|api\.place|className/,
   );
   assert.ok(
-    code.indexOf("await listBrowserTabs()") < code.indexOf("await openTab("),
+    code.indexOf("await createTaskSpace(") < code.indexOf("await page.goto("),
   );
-  assert.match(code, /snapshot\(page, \{ interactive: true \}\)/);
+  assert.match(code, /await page\.snapshot\(\)/);
 });
 
 test("Naver extracts visible public place links and share metadata without guessing coordinates or URLs", async () => {
@@ -533,15 +526,16 @@ test("Naver extracts visible public place links and share metadata without guess
       ],
     },
   ]);
-  assert.deepEqual(result.calls.slice(0, 6), [
-    "listBrowserTabs",
-    `openTab:https://m.map.naver.com/search?query=${encodeURIComponent("서울특별시 강동구 채선당 월남쌈&샤브샤브 올림픽공원점")}`,
+  assert.deepEqual(result.calls.slice(0, 7), [
+    "createTaskSpace",
+    "page:p1",
+    `goto:https://m.map.naver.com/search?query=${encodeURIComponent("서울특별시 강동구 채선당 월남쌈&샤브샤브 올림픽공원점")}`,
     "url",
     "title",
     "snapshot",
     "evaluate",
   ]);
-  assert.equal(result.calls.at(-1), "close-own-page");
+  assert.equal(result.calls.at(-1), "close-own-space");
 });
 
 test("Naver falls back to a public address button and tel link when share metadata is unavailable", async () => {
@@ -697,15 +691,15 @@ test("Naver processes sequentially in one owned tab, sanitizes per-store failure
     result.results.slice(1).every((entry) => entry.candidates.length === 1),
   );
   assert.equal(
-    result.calls.filter((call) => call.startsWith("openTab:")).length,
+    result.calls.filter((call) => call === "createTaskSpace").length,
     1,
   );
   assert.equal(
     result.calls.filter((call) => call.startsWith("goto:")).length,
-    4,
+    5,
   );
   assert.equal(
-    result.calls.filter((call) => call === "close-own-page").length,
+    result.calls.filter((call) => call === "close-own-space").length,
     1,
   );
   const withoutClose = await executeLookup(
@@ -727,11 +721,11 @@ test("Naver browser initialization failures are explicit and do not expose tab o
       { storeId: 1, candidates: [], error: "NAVER_BROWSER_UNAVAILABLE" },
       { storeId: 2, candidates: [], error: "NAVER_BROWSER_UNAVAILABLE" },
     ]);
-    assert.equal(result.calls.includes("close-own-page"), false);
+    assert.equal(result.calls.includes("close-own-space"), false);
   }
   const empty = await executeLookup([], []);
   assert.deepEqual(empty.results, []);
-  assert.deepEqual(empty.calls, ["listBrowserTabs"]);
+  assert.deepEqual(empty.calls, []);
 });
 
 const naverCandidate: PlaceCandidate = {

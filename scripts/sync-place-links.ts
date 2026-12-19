@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 import {
   createNaverLookupCode,
@@ -19,14 +19,62 @@ import {
   type StoredSyncResult,
 } from "../lib/place-sync-report";
 
-const run = promisify(execFile);
+function runEgoBrowser(
+  code: string,
+  timeoutMs = 120_000,
+  maxBuffer = 4 * 1024 * 1024,
+): Promise<{ stdout: string }> {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const child = spawn("ego-browser", ["nodejs"], {
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let settled = false;
+    const finish = (error: Error | null, output?: string) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      if (error) {
+        rejectPromise(error);
+      } else {
+        resolvePromise({ stdout: output ?? "" });
+      }
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(new Error("EGO_BROWSER_TIMEOUT"));
+    }, timeoutMs);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+      if (Buffer.byteLength(stdout) > maxBuffer) {
+        child.kill();
+        finish(new Error("EGO_BROWSER_MAX_BUFFER"));
+      }
+    });
+    child.on("error", (error) => finish(error));
+    child.on("close", (status) => {
+      if (status === 0) {
+        finish(null, stdout);
+      } else {
+        finish(new Error("EGO_BROWSER_EXIT_NONZERO"));
+      }
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(code, "utf8");
+  });
+}
+
 const usage = `Usage: pnpm places:sync [--platform both|naver|kakao] [--ids 1851,1852]
   [--limit 10] [--report logs/place-links.json] [--resume] [--apply]
 
 Default: read-only discovery and matching; no database writes.
 --apply: persist matched IDs with an identity/previous-ID compare-and-set.
 Requires the place-ID migrations first. Ambiguous/missing places are NOT linked.
-Naver discovery uses installed Aside CLI public rendered search results.
+Naver discovery uses installed ego-browser CLI public rendered search results.
 Kakao discovery uses KAKAO_API_KEY. Reports store only IDs/URLs and sync metadata.
 Version-2 checkpoints resume within 24 hours; apply freshly checks unapplied links.
 Credentials are loaded from .env (or --config-env), never written to the report.
@@ -214,17 +262,13 @@ async function main() {
           }
           if (!naverCache.has(store.id)) {
             // One rendered search per CLI deadline: multiple navigations can exceed
-            // Aside's 120-second session limit even when each page eventually loads.
+            // the 120-second timeout even when each page eventually loads.
             const batch = [store];
             try {
-              const { stdout } = await run(
-                "aside",
-                ["repl", createNaverLookupCode(batch)],
-                {
-                  timeout: 120_000,
-                  maxBuffer: 4 * 1024 * 1024,
-                  windowsHide: true,
-                },
+              const { stdout } = await runEgoBrowser(
+                createNaverLookupCode(batch),
+                120_000,
+                4 * 1024 * 1024,
               );
               const parsed = parseNaverLookupOutput(stdout);
               for (const item of parsed) {

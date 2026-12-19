@@ -9,7 +9,6 @@ import { create } from "zustand";
 import type { useStoreStore } from "../lib/store";
 import * as businessHours from "../lib/business-hours";
 import { getSafeReturnUrl } from "../lib/utils";
-import * as storePublication from "../lib/store-publication";
 import * as validations from "../lib/validations";
 
 type StoreHook = typeof useStoreStore;
@@ -157,7 +156,6 @@ function loadStore(fetchMock?: typeof fetch) {
     "lib/store.ts",
     {
       zustand: { create },
-      "@/lib/store-publication": storePublication,
       "@/lib/validations": validations,
       "@/lib/supabase/client": { supabaseBrowser: supabase },
       "@/lib/api-utils": {
@@ -652,29 +650,48 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
   return { render: () => Page() as Element, effects, toasts, redirects };
 }
 
-test("favorites card labels mixed menus neutrally and does not assert an unverified last order", () => {
+test("favorites card labels mixed menus neutrally and shows only structured hours", () => {
   const { store } = loadStore();
   const favorite = {
     ...savedStore(1),
     refillItems: [{ name: "샤브 뷔페" }, { name: "반반냄비 (전 인원 추가)" }],
   };
+  const open = (lastOrder: string | null) => ({
+    status: "open",
+    periods: [{ start: "11:00", end: "22:00" }],
+    breaks: [],
+    lastOrder,
+  });
   const page = loadPage(store, "A");
-  for (const [openHours, expected] of [
-    ["매일 11:00-22:00 (라스트오더: 11:00)", "라스트오더 확인 필요"],
+  for (const [businessHours, expected, absent] of [
     [
-      "임시 운영 (라스트오더: 11:00)",
-      "요일별 영업시간 확인 필요 · 라스트오더 확인 필요",
+      { days: Array.from({ length: 7 }, () => open("21:00")), note: null },
+      /영업시간: 11:00-22:00 · 라스트오더: 21:00/,
+      /확인 필요/,
     ],
-    ["매일 11:00-22:00 (라스트오더: 21:00)", "라스트오더: 21:00"],
-  ]) {
+    [
+      { days: Array.from({ length: 7 }, () => open(null)), note: null },
+      /영업시간: 11:00-22:00/,
+      /라스트오더/,
+    ],
+    [
+      {
+        days: Array.from({ length: 7 }, () => ({ status: "unknown" })),
+        note: "매장 정비로 임시휴무.",
+      },
+      /매장 정비로 임시휴무\./,
+      /영업시간:/,
+    ],
+  ] as const) {
     store.setState({
       favoritesOwnerId: "A",
       favoritesLoaded: true,
-      favorites: [{ ...favorite, openHours }] as any,
+      favorites: [{ ...favorite, businessHours }] as any,
     });
     const card = text(page.render());
-    assert.ok(card.includes(expected));
-    assert.doesNotMatch(card, /라스트오더: 11:00|무한리필 메뉴/);
+    assert.match(card, expected);
+    assert.doesNotMatch(card, absent);
+    assert.doesNotMatch(card, /무한리필 메뉴/);
     assert.match(card, /등록 메뉴 및 옵션.*샤브 뷔페.*반반냄비/);
   }
 });

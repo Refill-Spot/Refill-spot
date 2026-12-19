@@ -16,14 +16,14 @@
 
 ## 공개 상태·영업시간·변경 기록
 
-`202612130001_store_data_management.sql`과 `202612130002_store_geom_search_path.sql`이 적용되어 있어야 합니다.
+`202612130001_store_data_management.sql`, `202612130002_store_geom_search_path.sql`, `202612190001_radius_rpc_search_path.sql`, `202612190002_drop_legacy_hours_columns.sql`이 순서대로 적용되어 있어야 합니다.
 
-- **공개 상태:** `stores.publication_status`(`published`/`hidden`)가 공개 여부를 정합니다. 비공개 가게는 RLS로 앱·지도 RPC·즐겨찾기 조회에서 제외되고, 새 즐겨찾기와 리뷰도 막힙니다. 기존 즐겨찾기·리뷰는 삭제하지 않습니다. 비공개에는 `publication_reason`이 필요합니다. 상태는 직접 UPDATE하지 말고 서버(service role)에서 `set_store_publication(id, 'hidden'|'published', 사유, 출처배열, 배치명)`, 관리자 계정에서 `admin_set_store_publication(id, 상태, 사유, 출처배열)`로 바꿉니다. 비공개 목록은 `admin_hidden_stores()`로 확인합니다.
+- **공개 상태:** `stores.publication_status`(`published`/`hidden`)가 공개 여부를 정합니다. 비공개 가게는 RLS로 앱·지도 RPC·즐겨찾기 조회에서 제외되고, 새 즐겨찾기와 리뷰도 막힙니다. 기존 즐겨찾기·리뷰는 삭제하지 않습니다. 비공개에는 `publication_reason`이 필요합니다. 상태는 직접 UPDATE하지 말고 서버(service role)에서 `set_store_publication(id, 'hidden'|'published', 사유, 출처배열, 배치명)`, 관리자 계정에서 `admin_set_store_publication(id, 상태, 사유, 출처배열)`로 바꿉니다. 비공개 목록은 `admin_hidden_stores()` 또는 관리자 화면(`/admin/stores`)에서 확인합니다.
 - **영업시간:** `stores.business_hours`는 월요일부터 7일의 `open`(영업 구간·브레이크·라스트오더)/`closed`/`unknown`과 `note`로 구성됩니다. 형식과 규칙은 `lib/business-hours.ts`의 `businessHoursSchema`가 기준이며, DB 제약은 형태만 검사하므로 쓰기 전에 이 스키마로 검증합니다. 날짜가 붙은 임시 공지는 요일 시간으로 바꾸지 않고 `note`에 둡니다. 출처와 일치를 확인한 시각은 `hours_verified_at`·`menu_verified_at`에 기록하며, 확인 근거가 없으면 비워 둡니다. 일일 최신화는 관찰한 시간이 저장값과 같으면 확인 시각만 갱신하고, 브레이크·라스트오더·구간 이름·메모가 있는 저장값은 바꾸지 않고 보류합니다.
 - **변경 기록:** 매장 행이 바뀌면 `store_changes`에 필드별 이전·이후 값이 남습니다. REST 쓰기는 `x-refill-batch`, `x-refill-sources`(공백 구분), `x-refill-note`(UTF-8 base64) 헤더로, SQL 작업은 같은 트랜잭션의 `refill.change_batch`·`refill.change_sources`·`refill.change_note` 설정으로 근거를 남깁니다.
-- **확인 필요 항목:** 전화 확인이나 새 출처가 필요한 질문은 `store_data_issues`에 `open`으로 기록하고, 해결하면 `resolved`/`dismissed`와 `resolution`, `resolved_at`을 함께 채웁니다.
+- **확인 필요 항목:** 전화 확인이나 새 출처가 필요한 질문은 `store_data_issues`에 `open`으로 기록하고, 해결하면 `resolved`/`dismissed`와 `resolution`, `resolved_at`을 함께 채웁니다. 공개 전환·이슈 관리·변경 이력 비교는 관리자 화면(`/admin/stores`)에서 수행할 수 있습니다.
 
-두 표는 일반 사용자에게 공개되지 않습니다. 기존 `open_hours`·`break_time` 열은 이전 배포와의 호환을 위해 남아 있으며 새 코드는 읽거나 쓰지 않습니다.
+두 표는 일반 사용자에게 공개되지 않습니다. 레거시 `open_hours`·`break_time` 열은 `202612190002_drop_legacy_hours_columns.sql`에서 반경 RPC 갱신과 함께 제거합니다.
 
 ## 원본 데이터 점검과 최신화
 

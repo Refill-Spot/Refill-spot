@@ -516,11 +516,11 @@ export interface Database {
           user_lat: number;
           user_lng: number;
           radius_km: number;
-        };
+        } & StorePageArgs;
         Returns: RecommendedStoreRow[];
       };
       get_default_recommended_stores: {
-        Args: { [key in never]: never };
+        Args: StorePageArgs;
         Returns: RecommendedStoreRow[];
       };
       // Argument names, defaults and result columns are in init-postgis.sql.
@@ -591,6 +591,13 @@ type StoreWithinRadiusRow = Omit<
 > & {
   refill_items: Json[] | null;
   distance: number | null;
+};
+
+type StorePageArgs = {
+  category_names?: string[];
+  search_query?: string;
+  page_limit?: number;
+  page_offset?: number;
 };
 
 type RecommendedStoreRow = Pick<

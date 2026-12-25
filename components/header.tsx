@@ -43,7 +43,6 @@ interface FilterOptions {
 }
 
 interface HeaderProps {
-  initialSearchValue?: string;
   onSearch?: (query: string) => void;
   onLocationRequest?: () => void;
   onCustomLocationSet?: (lat: number, lng: number, radius: number) => void;
@@ -53,7 +52,6 @@ interface HeaderProps {
 }
 
 export default function Header({
-  initialSearchValue = "",
   onSearch,
   onLocationRequest,
   onCustomLocationSet,
@@ -63,7 +61,6 @@ export default function Header({
 }: HeaderProps) {
   const router = useRouter();
   const { user, profile, loading, signOut } = useAuth();
-  const [searchQuery, setSearchQuery] = useState(initialSearchValue);
   const [isLocationDialogOpen, setIsLocationDialogOpen] = useState(false);
   const [currentLocationInfo, setCurrentLocationInfo] = useState<{
     address: string;
@@ -78,22 +75,11 @@ export default function Header({
     onDialogClose: () => setIsLocationDialogOpen(false),
   });
 
-  useEffect(() => {
-    setSearchQuery(initialSearchValue);
-  }, [initialSearchValue]);
-
   // 현재 위치 정보 업데이트
   useEffect(() => {
     // 위치가 설정되어 있어도 항상 "위치 설정"으로 표시
     setCurrentLocationInfo(null);
   }, [userLocation]);
-
-  const handleMobileSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (onSearch) {
-      onSearch(searchQuery);
-    }
-  };
 
   const handleLogout = async () => {
     try {
@@ -187,6 +173,7 @@ export default function Header({
               onLocationDialogOpen={handleLocationDialogOpen}
               onLocationDialogClose={handleLocationDialogClose}
               onPlaceSelect={locationSearch.handlePlaceSelect}
+              onSearch={onSearch}
             />
           </div>
 
@@ -201,6 +188,7 @@ export default function Header({
               onLocationDialogOpen={handleLocationDialogOpen}
               onLocationDialogClose={handleLocationDialogClose}
               onPlaceSelect={locationSearch.handlePlaceSelect}
+              onSearch={onSearch}
             />
           </div>
 

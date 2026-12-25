@@ -254,10 +254,10 @@ export function useMapView() {
         // 검색 시 다른 필터는 초기화
         const searchFilters: StoreFilters = {
           query: query.trim(),
-          // 위치 정보는 유지하되 다른 필터는 초기화
+          // 위치는 유지하고, 등록된 가게를 놓치지 않도록 API 최대 반경에서 찾습니다.
           latitude: userLocation?.lat,
           longitude: userLocation?.lng,
-          maxDistance: userLocation ? 5 : undefined,
+          maxDistance: userLocation ? 50 : undefined,
         };
 
         setFilters(searchFilters);
@@ -269,7 +269,7 @@ export function useMapView() {
         if (userLocation) {
           params.set("lat", userLocation.lat.toString());
           params.set("lng", userLocation.lng.toString());
-          params.set("distance", "5");
+          params.set("distance", "50");
         }
 
         router.replace(`${window.location.pathname}?${params.toString()}`);

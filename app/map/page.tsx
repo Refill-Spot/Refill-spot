@@ -152,24 +152,39 @@ function HomeContent() {
     },
   ].filter((condition) => condition.label);
 
+  // 주소는 이동이 끝나야 바뀌므로, 그 사이의 조작이 직전 변경을 지우지 않도록
+  // 마지막으로 요청한 주소를 기준으로 다음 조건을 만듭니다.
+  const latestParamsRef = useRef(searchParams.toString());
+  useEffect(() => {
+    latestParamsRef.current = searchParams.toString();
+  }, [searchParams]);
+
+  const replaceParams = useCallback(
+    (params: URLSearchParams) => {
+      latestParamsRef.current = params.toString();
+      const queryString = params.toString();
+      const path = window.location.pathname;
+      router.replace(queryString ? `${path}?${queryString}` : path, {
+        scroll: false,
+      });
+    },
+    [router],
+  );
+
   const removeCondition = (key: string) => {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(latestParamsRef.current);
     params.delete(key);
-    const queryString = params.toString();
-    router.replace(
-      queryString
-        ? `${window.location.pathname}?${queryString}`
-        : window.location.pathname,
-      { scroll: false },
-    );
+    replaceParams(params);
   };
 
   const handleCategorySelect = (category: string | null) => {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(latestParamsRef.current);
+    const categories =
+      params.get("categories")?.split(",").filter(Boolean) || [];
     const nextCategories = category
-      ? activeCategories.includes(category)
-        ? activeCategories.filter((value) => value !== category)
-        : [...activeCategories, category]
+      ? categories.includes(category)
+        ? categories.filter((value) => value !== category)
+        : [...categories, category]
       : [];
 
     if (nextCategories.length > 0) {
@@ -178,14 +193,7 @@ function HomeContent() {
       params.delete("categories");
     }
 
-    const queryString = params.toString();
-    const currentPath = window.location.pathname;
-    router.replace(
-      queryString ? `${currentPath}?${queryString}` : currentPath,
-      {
-        scroll: false,
-      },
-    );
+    replaceParams(params);
   };
 
   const handleStoreSelect = useCallback(
@@ -735,11 +743,34 @@ function HomeContent() {
         radius,
       });
 
-      // 위치 설정과 동시에 가게 데이터 fetch
       const location: MapCenter = { lat, lng, source: "manual" };
       setCenter(location);
 
-      fetchStores(lat, lng, radius, undefined, undefined, 1, false);
+      // 새 위치의 가게는 주소가 바뀌면 초기 로드 effect가 가져옵니다.
+      // 음식 종류는 유지하고 이전 위치의 이름·반경과 가게 검색어는 지웁니다.
+      const params = new URLSearchParams(latestParamsRef.current);
+      const previousParams = params.toString();
+      params.set("lat", String(lat));
+      params.set("lng", String(lng));
+      params.set("source", location.source);
+      params.delete("searchLocation");
+      params.delete("q");
+      if (radius === 5) {
+        params.delete("distance");
+      } else {
+        params.set("distance", String(radius));
+      }
+      if (params.toString() === previousParams) {
+        fetchStores(
+          lat,
+          lng,
+          radius,
+          Number(params.get("rating")) || undefined,
+          params.get("categories")?.split(","),
+        );
+      } else {
+        replaceParams(params);
+      }
 
       // 수동 설정 위치 정보 저장
       confirmCenter(location);
@@ -752,35 +783,23 @@ function HomeContent() {
         description: "설정한 위치 주변의 가게를 표시합니다.",
       });
     },
-    [toast, fetchStores, confirmCenter],
+    [toast, replaceParams, fetchStores, confirmCenter],
   );
 
-  // 검색 처리
+  // 등록된 가게 검색. 다른 조건에 가려지지 않도록 검색어만 남기고 API 최대 반경에서 찾습니다.
   const handleSearch = useCallback(
     (query: string) => {
-      if (!query.trim()) {
-        // 검색어가 없으면 기본 위치로 다시 로드
-        fetchStores(userLocation?.lat, userLocation?.lng, 5);
-        return;
+      const params = new URLSearchParams();
+      if (center) {
+        params.set("lat", String(center.lat));
+        params.set("lng", String(center.lng));
+        params.set("source", center.source);
       }
-
-      // 검색어가 있으면 현재 가게 목록에서 필터링
-      const filteredStores = stores.filter(
-        (store) =>
-          store.name.toLowerCase().includes(query.toLowerCase()) ||
-          store.address.toLowerCase().includes(query.toLowerCase()),
-      );
-
-      setStores(filteredStores);
-
-      if (filteredStores.length === 0) {
-        toast({
-          title: "검색 결과 없음",
-          description: "검색 조건에 맞는 가게가 없습니다.",
-        });
-      }
+      params.set("q", query.trim());
+      params.set("distance", "50");
+      replaceParams(params);
     },
-    [stores, userLocation, toast, fetchStores],
+    [center, replaceParams],
   );
 
   // 사이드바 필터 적용

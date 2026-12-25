@@ -27,32 +27,6 @@ export default function ClientSearchPage() {
 
   // URL 파라미터 처리는 use-map-view.ts에서 담당하므로 여기서는 제거
 
-  // 주소/지역명 검색 핸들러
-  const handleSearchWithGeocode = async (query: string) => {
-    if (!query?.trim()) {
-      return;
-    }
-
-    try {
-      // 1. geocode API 호출하여 주소를 좌표로 변환
-      const res = await fetch(
-        `/api/geocode?address=${encodeURIComponent(query)}`,
-      );
-      const data = await res.json();
-
-      if (res.ok && data.lat && data.lng) {
-        // 주소가 인식되면 해당 위치 주변 가게 검색
-        setCustomLocation(data.lat, data.lng);
-      } else {
-        // 주소가 아니면 기존 가게명 검색
-        handleSearch(query);
-      }
-    } catch (err) {
-      // 오류 시 기존 가게명 검색
-      handleSearch(query);
-    }
-  };
-
   // 네이버 지도로 보기
   const handleViewInNaverMap = useCallback((store: Store) => {
     const naverMapUrl = `nmap://place?lat=${store.position.lat}&lng=${
@@ -80,7 +54,7 @@ export default function ClientSearchPage() {
   return (
     <main className="flex flex-col h-screen bg-[#F5F5F5]">
       <Header
-        onSearch={handleSearchWithGeocode}
+        onSearch={handleSearch}
         onLocationRequest={getCurrentLocation}
         onCustomLocationSet={setCustomLocation}
       />

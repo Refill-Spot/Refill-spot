@@ -176,6 +176,8 @@ function loadMapPage(
   }> = [];
   const saved: Array<Record<string, any>> = [];
   const toasts: Array<Record<string, any>> = [];
+  const replaced: string[] = [];
+  const router = { replace: (url: string) => replaced.push(url) };
   const jsx = (type: unknown, props: Element["props"]) => ({ type, props });
   const toast = (message: Record<string, any>) =>
     toasts.push(structuredClone(message));
@@ -225,7 +227,7 @@ function loadMapPage(
       X: "X",
     },
     "next/navigation": {
-      useRouter: () => ({ replace: () => {} }),
+      useRouter: () => router,
       useSearchParams: () => searchParams,
     },
   };
@@ -329,6 +331,7 @@ function loadMapPage(
     requests,
     saved,
     toasts,
+    replaced,
     element,
     button,
     snapshot,
@@ -776,4 +779,117 @@ test("failed or stale initial URL, saved and default loads never announce succes
     assert.equal(stale.timerCount, 0);
     stale.cleanup();
   }
+});
+
+test("header store search asks the server for registered stores instead of filtering loaded rows", async () => {
+  const page = loadMapPage(`${hongdae}&categories=고기&distance=3`);
+  page.requests[0].succeed(rows(2));
+  await page.flush();
+  const toastCount = page.toasts.length;
+
+  page.element("Header").props.onSearch(" 조개창고 ");
+  assert.deepEqual(Object.fromEntries(params(page.replaced.at(-1)!)), {
+    lat: "37.557",
+    lng: "126.924",
+    source: "manual",
+    q: "조개창고",
+    distance: "50",
+  });
+  page.setQuery(page.replaced.at(-1)!.split("?")[1]);
+  assert.equal(page.requests.length, 2);
+  const search = params(page.requests[1].url);
+  assert.equal(search.get("query"), "조개창고");
+  assert.equal(search.get("radius"), "50");
+  assert.equal(search.get("categories"), null);
+
+  page.requests[1].succeed(rows(20, 100), true);
+  await page.flush();
+  assert.equal(page.snapshot().stores.length, 20);
+  assert.equal(page.snapshot().mapStores.length, 20);
+  assert.equal(page.toasts.length, toastCount);
+  page.button(/가게 더 보기/).props.onClick();
+  assert.equal(params(page.requests[2].url).get("query"), "조개창고");
+  assert.equal(params(page.requests[2].url).get("page"), "2");
+  page.cleanup();
+  await setImmediate();
+});
+
+test("choosing another center ends the store search and keeps the pressed categories", async () => {
+  const page = loadMapPage(`${hongdae}&q=조개창고&distance=50&categories=고기`);
+  page.requests[0].succeed(rows(2));
+  await page.flush();
+  const toastCount = page.toasts.length;
+  const move = () =>
+    page.element("KakaoMap").props.onManualSearch(37.5, 127.03);
+
+  move();
+  assert.deepEqual(Object.fromEntries(params(page.replaced.at(-1)!)), {
+    lat: "37.5",
+    lng: "127.03",
+    source: "manual",
+    categories: "고기",
+  });
+  page.setQuery(page.replaced.at(-1)!.split("?")[1]);
+  assert.equal(page.requests.length, 2);
+  const search = params(page.requests[1].url);
+  assert.equal(search.get("lat"), "37.5");
+  assert.equal(search.get("radius"), "5");
+  assert.equal(search.get("query"), null);
+  assert.equal(search.get("categories"), "고기");
+  page.requests[1].succeed(rows(3));
+  await page.flush();
+  assert.deepEqual(page.saved.at(-1), {
+    lat: 37.5,
+    lng: 127.03,
+    source: "manual",
+  });
+  assert.equal(page.toasts.length, toastCount + 1);
+
+  // The URL cannot change here, so the page has to reload the list itself.
+  const replacedCount = page.replaced.length;
+  move();
+  await page.flush();
+  assert.equal(page.replaced.length, replacedCount);
+  assert.equal(page.requests.length, 3);
+  assert.equal(page.requests[2].url, page.requests[1].url);
+  page.cleanup();
+  await setImmediate();
+});
+
+test("a change made before the previous URL change lands builds on it", async () => {
+  const last = () => Object.fromEntries(params(page.replaced.at(-1)!));
+  const page = loadMapPage(`${hongdae}&categories=고기`);
+  page.requests[0].succeed(rows(2));
+  await page.flush();
+  // The location dialog keeps the handler it had when the position was requested.
+  const moveWhenLocated = page.element("Header").props.onCustomLocationSet;
+
+  page.button(/^해산물$/).props.onClick();
+  page.button(/^일식$/).props.onClick();
+  assert.equal(last().categories, "고기,해산물,일식");
+  page.button(/^고기$/).props.onClick();
+  assert.equal(last().categories, "해산물,일식");
+
+  moveWhenLocated(35.1577, 129.059, 5);
+  assert.deepEqual(last(), {
+    lat: "35.1577",
+    lng: "129.059",
+    source: "manual",
+    categories: "해산물,일식",
+  });
+  page.button(/^해산물$/).props.onClick();
+  assert.deepEqual(last(), {
+    lat: "35.1577",
+    lng: "129.059",
+    source: "manual",
+    categories: "일식",
+  });
+
+  // A URL changed elsewhere, such as browser back, becomes the new base.
+  page.setQuery(`${hongdae}&categories=한식`);
+  page.button(/^고기$/).props.onClick();
+  assert.equal(last().lat, "37.557");
+  assert.equal(last().categories, "한식,고기");
+  page.cleanup();
+  await setImmediate();
 });

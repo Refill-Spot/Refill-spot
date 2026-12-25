@@ -23,6 +23,7 @@ interface DesktopHeaderProps {
   onLocationDialogOpen: () => void;
   onLocationDialogClose: () => void;
   onPlaceSelect?: (place: LocationResult) => void;
+  onSearch?: (query: string) => void;
 }
 
 export function DesktopHeader({
@@ -34,6 +35,7 @@ export function DesktopHeader({
   onLocationDialogOpen,
   onLocationDialogClose,
   onPlaceSelect,
+  onSearch,
 }: DesktopHeaderProps) {
   return (
     <>
@@ -57,6 +59,7 @@ export function DesktopHeader({
         <div className="mx-auto min-w-0 max-w-2xl flex-1">
           <SearchInput
             onPlaceSelect={onPlaceSelect}
+            onSearch={onSearch}
             placeholder="지역, 역 이름, 가게 이름 검색"
           />
         </div>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import type { FilterIntent } from "../components/search-filters";
@@ -482,11 +483,20 @@ test("reset drops invalid coordinates and distance, but preserves the valid sele
   const selected = loadFilters({
     query: "lat=37&lng=127&distance=5",
     props: { userLocation: { lat: 0, lng: 0 } },
-    filters: { query: "국수", categories: ["한식"], maxDistance: 5, minRating: 4 },
+    filters: {
+      query: "국수",
+      categories: ["한식"],
+      maxDistance: 5,
+      minRating: 4,
+    },
   });
   selected.button(ko.reset).props.onClick();
   assert.equal(selected.redirects[0], "/map?lat=0&lng=0");
-  assert.equal(selected.resets, 0, "must not trigger an unfiltered store fetch");
+  assert.equal(
+    selected.resets,
+    0,
+    "must not trigger an unfiltered store fetch",
+  );
   for (const filters of [selected.filters, selected.applied[0]]) {
     assert.equal(filters.latitude, 0);
     assert.equal(filters.longitude, 0);
@@ -625,4 +635,108 @@ test("invalid selected coordinates never invoke the callback, navigation, or pro
   assert.equal(harness.closed, 0);
   assert.equal(harness.toasts.length, 4);
   assert.ok(harness.toasts.every((toast) => toast.variant === "destructive"));
+});
+
+function loadSearchInput(props: Record<string, unknown>) {
+  const harness = hookHarness();
+  const jsx = (type: unknown, props: Element["props"]) => ({ type, props });
+  const searches: Array<{
+    resolve: (places: LocationResult[]) => void;
+    reject: (error: Error) => void;
+  }> = [];
+  const { SearchInput } = loadModule("components/header/search-input.tsx", {
+    react: { ...harness.hooks, forwardRef: (render: unknown) => render },
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "@/components/ui/button": { Button: "Button" },
+    "@/components/ui/input": { Input: "Input" },
+    "@/hooks/use-place-search": loadModule("hooks/use-place-search.ts", {
+      react: harness.hooks,
+      "@/lib/location-search": {
+        searchLocations: () =>
+          new Promise<LocationResult[]>((resolve, reject) =>
+            searches.push({ resolve, reject }),
+          ),
+      },
+    }),
+    "@/lib/utils": { cn: (...names: unknown[]) => names.join(" ") },
+    "lucide-react": { Loader2: "Loader2", MapPin: "MapPin", Search: "Search" },
+  });
+  const render = () => elements(harness.render(() => SearchInput(props, null)));
+  const input = () => render().find((node) => node.type === "Input")!.props;
+  const press = (key: string) =>
+    input().onKeyDown({
+      key,
+      nativeEvent: { isComposing: false, keyCode: 0 },
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    });
+  return {
+    searches,
+    input,
+    press,
+    search: (query: string) => {
+      input().onChange({ target: { value: query } });
+      press("Enter");
+    },
+    options: () => render().filter((node) => node.props.role === "option"),
+    cleanup: harness.cleanup,
+  };
+}
+
+const places = ["강남역삼점", "은평구청점"].map((branch, index) => ({
+  ...zeroPlace,
+  id: branch,
+  name: `명륜진사갈비 ${branch}`,
+  lat: 37.5 + index,
+}));
+
+test("header search always offers registered stores next to the provider's places", async () => {
+  for (const outcome of ["places", "none", "failure"]) {
+    const queries: string[] = [];
+    const field = loadSearchInput({
+      onSearch: (query: string) => queries.push(query),
+    });
+    field.search(" 명륜진사갈비 ");
+    assert.equal(field.options().length, 0);
+    if (outcome === "failure") {
+      field.searches[0].reject(new Error("Provider unavailable"));
+    } else {
+      field.searches[0].resolve(outcome === "places" ? places : []);
+    }
+    await setImmediate();
+    assert.equal(field.options().length, outcome === "places" ? 3 : 1);
+    assert.match(text(field.options()[0]), /명륜진사갈비.*가게 찾기/);
+
+    field.press("ArrowDown");
+    assert.equal(
+      field.input()["aria-activedescendant"],
+      field.options()[0].props.id,
+    );
+    field.press("Enter");
+    assert.deepEqual(queries, ["명륜진사갈비"]);
+    assert.equal(field.options().length, 0);
+    assert.equal(field.searches.length, 1);
+    field.cleanup();
+  }
+});
+
+test("places stay selectable after the store option and alone where stores cannot be searched", async () => {
+  for (const onSearch of [() => assert.fail("Not a store search"), undefined]) {
+    const selected: string[] = [];
+    const field = loadSearchInput({
+      onSearch,
+      onPlaceSelect: (place: LocationResult) => selected.push(place.id),
+    });
+    field.search("명륜진사갈비");
+    field.searches[0].resolve(places);
+    await setImmediate();
+    const offset = onSearch ? 1 : 0;
+    assert.equal(field.options().length, places.length + offset);
+    for (let step = 0; step <= offset; step += 1) {
+      field.press("ArrowDown");
+    }
+    field.press("Enter");
+    assert.deepEqual(selected, ["강남역삼점"]);
+    field.cleanup();
+  }
 });

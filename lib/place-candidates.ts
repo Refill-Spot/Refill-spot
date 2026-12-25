@@ -222,7 +222,9 @@ export function createNaverLookupCode(stores: StoreIdentity[]): string {
     storeId: store.id,
     query: searchQuery(store),
   }));
-  return String.raw`await (async () => {
+  // No leading await: "await (...)" also parses as a plain call, so ego-browser
+  // would run it as a sync script and fail. The CLI waits for the pending promise.
+  return String.raw`(async () => {
   const requests = ${JSON.stringify(requests)};
   const results = [];
   let task;

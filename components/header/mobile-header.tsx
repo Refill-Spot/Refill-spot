@@ -44,6 +44,7 @@ interface MobileHeaderProps {
   onLocationDialogOpen: () => void;
   onLocationDialogClose: () => void;
   onPlaceSelect?: (place: LocationResult) => void;
+  onSearch?: (query: string) => void;
 }
 
 export function MobileHeader({
@@ -55,6 +56,7 @@ export function MobileHeader({
   onLocationDialogOpen,
   onLocationDialogClose,
   onPlaceSelect,
+  onSearch,
 }: MobileHeaderProps) {
   const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
 
@@ -164,6 +166,13 @@ export function MobileHeader({
                 onPlaceSelect?.(place);
                 setIsSearchDialogOpen(false);
               }}
+              onSearch={
+                onSearch &&
+                ((query) => {
+                  onSearch(query);
+                  setIsSearchDialogOpen(false);
+                })
+              }
               placeholder="지역, 역 이름, 가게 이름 검색"
             />
             <Button

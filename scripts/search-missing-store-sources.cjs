@@ -1,5 +1,5 @@
 const fs = require("node:fs");
-const { execFileSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const input = process.argv[2] || "logs/missing-source-recovery-input.json";
 const output = process.argv[3] || "logs/missing-source-recovery-search.json";
 if (
@@ -17,17 +17,17 @@ for (const row of rows) {
   const url =
     "https://www.diningcode.com/list.dc?query=" + encodeURIComponent(query);
   const code = `let task;try{task=await createTaskSpace("refill-spot-recovery-"+Date.now()+"-"+Math.random().toString(36).slice(2,8));const p=task.page("p1");await p.goto(${JSON.stringify(url)});console.log(await p.url(),await p.title());await p.snapshot();console.log('RECOVERY_RESULT:'+JSON.stringify(await p.evaluate(()=>{if(/captcha|access denied|접근 차단|자동 입력 방지/i.test(document.title+' '+document.body.innerText))return {status:'blocked',candidates:[]};return {status:'ok',candidates:Array.from(document.querySelectorAll('a[href]')).filter(a=>a.querySelector('h2')&&a.href.startsWith('https://www.diningcode.com/profile.php?rid=')).slice(0,10).map(a=>({name:a.querySelector('h2').innerText,url:a.href,sourceId:new URL(a.href).searchParams.get('rid')}))};})));}finally{if(task){try{await task.finish({keep:[]});}catch{}}}`;
-  let raw = "";
-  try {
-    raw = execFileSync("ego-browser", ["nodejs"], {
-      input: code,
-      encoding: "utf8",
-      timeout: 120000,
-      maxBuffer: 2000000,
-    });
-  } catch {
-    raw = "";
-  }
+  const child = spawnSync("ego-browser", ["nodejs"], {
+    input: code,
+    encoding: "utf8",
+    timeout: 120000,
+    maxBuffer: 2000000,
+  });
+  // ego-browser prints console.log to stderr, so read both streams.
+  const raw =
+    !child.error && child.status === 0
+      ? `${child.stdout}\n${child.stderr}`
+      : "";
   const marker = raw.split("\n").find((x) => x.startsWith("RECOVERY_RESULT:"));
   const data = marker
     ? JSON.parse(marker.slice("RECOVERY_RESULT:".length))

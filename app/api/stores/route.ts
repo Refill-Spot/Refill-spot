@@ -15,25 +15,6 @@ interface ReviewData {
   rating: number;
 }
 
-function getCategoryNames(categories: unknown): string[] {
-  if (typeof categories === "string") {
-    try {
-      categories = JSON.parse(categories);
-    } catch {
-      return [];
-    }
-  }
-  if (!Array.isArray(categories)) {
-    return [];
-  }
-  return categories.flatMap((item) => {
-    if (typeof item === "string") {
-      return [item];
-    }
-    return typeof item?.category?.name === "string" ? [item.category.name] : [];
-  });
-}
-
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const queryParameters: Record<string, string | string[]> =
@@ -69,38 +50,27 @@ export async function GET(request: NextRequest) {
   try {
     const supabase = await createServerSupabaseClient();
     const hasLocation = lat !== undefined && lng !== undefined;
+    // 필터와 페이지는 DB에서 처리합니다. 한 행을 더 읽어 다음 페이지 유무만 확인합니다.
+    const pageArgs = {
+      category_names: categories?.length ? categories : undefined,
+      search_query: query || undefined,
+      page_limit: limit + 1,
+      page_offset: (page - 1) * limit,
+    };
     const { data: stores, error: storeError } = hasLocation
       ? await supabase.rpc("get_stores_within_radius", {
           user_lat: lat,
           user_lng: lng,
           radius_km: radius,
+          ...pageArgs,
         })
-      : await supabase.rpc("get_default_recommended_stores");
+      : await supabase.rpc("get_default_recommended_stores", pageArgs);
 
     if (storeError || !Array.isArray(stores)) {
       throw storeError || new Error("Store query did not return an array");
     }
 
-    const searchQuery = query?.toLowerCase();
-    const filteredStores = (stores as DbStore[]).filter((store) => {
-      if (categories && categories.length > 0) {
-        const storeCategories = getCategoryNames(store.categories);
-        if (
-          !categories.some((category) => storeCategories.includes(category))
-        ) {
-          return false;
-        }
-      }
-      return (
-        !searchQuery ||
-        store.name?.toLowerCase().includes(searchQuery) ||
-        store.address?.toLowerCase().includes(searchQuery)
-      );
-    });
-
-    const startIndex = (page - 1) * limit;
-    const endIndex = startIndex + limit;
-    const paginatedStores = filteredStores.slice(startIndex, endIndex);
+    const paginatedStores = (stores as DbStore[]).slice(0, limit);
     const groupedReviews = new Map<number, ReviewData[]>();
     let reviewStats: unknown = [];
     let reviewStatsError: unknown = null;
@@ -149,9 +119,7 @@ export async function GET(request: NextRequest) {
         pagination: {
           page,
           limit,
-          total: filteredStores.length,
-          hasMore: endIndex < filteredStores.length,
-          totalPages: Math.ceil(filteredStores.length / limit),
+          hasMore: stores.length > limit,
         },
       },
       {

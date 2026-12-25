@@ -27,7 +27,8 @@ Its mapping, observations, full before rows and exact planned updates must match
 Every update uses an identity/updated_at compare-and-set and full-row read-back.
 Overwritten menus, hours and coordinate mirrors also require atomic before-value CAS.
 Coordinate CAS bounds allow only +/-1e-10 numeric serialization error.
-Approved coordinate-changing rows are held pending independent geometry CAS review.
+Approved coordinate-changing rows are held pending independent geometry CAS review;
+such a hold writes nothing and does not fail the run.
 refill_items accepts only confirmed explicit main_meal/buffet offerings with evidence.
 General menuItems stay local staging; side-refill offerings are never published here.
 --resume regenerates from current rows and current observation files, not saved updates.
@@ -764,7 +765,6 @@ async function main() {
       (receipt) =>
         receipt.status === "conflict" ||
         receipt.reason === "approval-drift-before-write" ||
-        receipt.reason === "coordinate-cas-review-required" ||
         receipt.reason === "business-field-cas-review-required" ||
         unfinished.has(receipt.storeId),
     )

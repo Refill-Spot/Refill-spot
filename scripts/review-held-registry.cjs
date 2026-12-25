@@ -2,7 +2,7 @@
 
 // Read-only licensing review. The service key never leaves page.evaluate().
 const { readFileSync, writeFileSync } = require("node:fs");
-const { execFileSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const INPUT = "logs/independent-verification-104.json";
 const OUTPUT = "logs/held-registry-status-review.json";
@@ -368,47 +368,47 @@ async function browserBatch(input) {
 }
 
 function runBatch(records) {
-  const code = `console.log("HELD_REGISTRY_BATCH:"+JSON.stringify(await (${browserBatch.toString()})(${JSON.stringify(records)})));`;
+  // No "await (...)": it also parses as a plain call, so ego-browser would run
+  // it as a sync script and fail. The CLI waits for the pending promise.
+  const code = `(${browserBatch.toString()})(${JSON.stringify(records)}).then((result) => console.log("HELD_REGISTRY_BATCH:"+JSON.stringify(result)));`;
   for (let attempt = 0; attempt < 2; attempt++) {
-    let text = "";
-    try {
-      text = execFileSync("ego-browser", ["nodejs"], {
-        input: code,
-        encoding: "utf8",
-        timeout: 115000,
-        maxBuffer: 8000000,
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-    } catch (error) {
-      // Never print child stdout/stderr or error messages: they may contain URLs.
-      text = typeof error.stdout === "string" ? error.stdout : "";
-      if (!text.includes("HELD_REGISTRY_BATCH:")) {
-        const transport =
-          error.code === "ETIMEDOUT" ||
-          /CDP command timeout|Execution context was destroyed|Cannot find context|EGO_DEADLINE/.test(
-            String(error.stderr || "") + text,
-          );
-        if (transport && attempt === 0) continue;
-        return {
-          stop: null,
-          transportFailure: true,
-          error: transport
-            ? "browser_transport_timeout"
-            : "browser_process_failure",
-          processDiagnostic: {
-            code: /^[A-Z_]+$/.test(error.code || "") ? error.code : null,
-            status: Number.isInteger(error.status) ? error.status : null,
-            stdoutBytes: Buffer.byteLength(text),
-            stderrBytes: Buffer.byteLength(String(error.stderr || "")),
-          },
-          records: [],
-          evidence: [],
-        };
-      }
-    }
-    const line = text
+    const child = spawnSync("ego-browser", ["nodejs"], {
+      input: code,
+      encoding: "utf8",
+      timeout: 115000,
+      maxBuffer: 8000000,
+    });
+    // ego-browser prints console.log to stderr, so read both streams.
+    // Never print them or error messages: they may contain URLs.
+    const stdout = child.stdout || "";
+    const stderr = child.stderr || "";
+    const line = `${stdout}\n${stderr}`
       .split(/\r?\n/)
       .find((line) => line.startsWith("HELD_REGISTRY_BATCH:"));
+    if (!line && (child.error || child.status !== 0)) {
+      const errorCode = child.error?.code || "";
+      const transport =
+        errorCode === "ETIMEDOUT" ||
+        /CDP command timeout|Execution context was destroyed|Cannot find context|EGO_DEADLINE/.test(
+          stderr + stdout,
+        );
+      if (transport && attempt === 0) continue;
+      return {
+        stop: null,
+        transportFailure: true,
+        error: transport
+          ? "browser_transport_timeout"
+          : "browser_process_failure",
+        processDiagnostic: {
+          code: /^[A-Z_]+$/.test(errorCode) ? errorCode : null,
+          status: Number.isInteger(child.status) ? child.status : null,
+          stdoutBytes: Buffer.byteLength(stdout),
+          stderrBytes: Buffer.byteLength(stderr),
+        },
+        records: [],
+        evidence: [],
+      };
+    }
     if (!line)
       return {
         stop: "browser_missing_sanitized_result",

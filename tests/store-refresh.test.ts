@@ -3215,7 +3215,8 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         const unrelated = scenario.startsWith("unrelated-");
         assert.equal(
           result.code,
-          held || conflict ? 2 : unrelated ? 1 : 0,
+          // A coordinate hold is a safe review item, not a failed apply.
+          coordinateHold ? 0 : held || conflict ? 2 : unrelated ? 1 : 0,
           result.output,
         );
         assert.equal(patches.length, held ? 0 : 1);

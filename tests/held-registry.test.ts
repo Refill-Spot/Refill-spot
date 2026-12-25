@@ -18,7 +18,16 @@ const unknownPreflight = {
 };
 
 type Main = (options: { inputPath: string; outputPath: string }) => void;
-type Execute = (command: string, args: string[], options: unknown) => string;
+type Execute = (
+  command: string,
+  args: string[],
+  options: unknown,
+) => {
+  error?: Error;
+  status: number | null;
+  stdout: string | null;
+  stderr: string | null;
+};
 
 // Execute the actual collector with isolated argv/exitCode and a mandatory child-process mock.
 function loadCollector(argv: string[] = [], execute?: Execute) {
@@ -38,7 +47,7 @@ function loadCollector(argv: string[] = [], execute?: Execute) {
     require: (id: string) => {
       if (id === "node:child_process") {
         return {
-          execFileSync: (command: string, args: string[], options: unknown) => {
+          spawnSync: (command: string, args: string[], options: unknown) => {
             subprocessCalls++;
             assert.ok(
               execute,
@@ -161,9 +170,35 @@ function returnResult(result: unknown): Execute {
     assert.equal(args[0], "nodejs");
     const input = (options as { input?: string } | undefined)?.input ?? "";
     assert.ok(input.includes("HELD_REGISTRY_BATCH:"));
-    return `HELD_REGISTRY_BATCH:${JSON.stringify(result)}\n`;
+    // The installed ego-browser prints console.log output to stderr.
+    return {
+      status: 0,
+      stdout: "",
+      stderr: `HELD_REGISTRY_BATCH:${JSON.stringify(result)}\n\n`,
+    };
   };
 }
+
+test("generated browser code runs as a plain script and always reports one batch", async (t) => {
+  const f = fixture(t, [1]);
+  let code = "";
+  const execute = returnResult(successfulResult());
+  loadCollector([], (command, args, options) => {
+    code = (options as { input: string }).input;
+    return execute(command, args, options);
+  }).main(f);
+  const logs: string[] = [];
+  // ego-browser evaluates parseable input as a sync script, without await.
+  await runInNewContext(code, {
+    console: { log: (text: string) => logs.push(text) },
+    createTaskSpace: async () => {
+      throw new Error("fixture-only browser failure");
+    },
+  });
+  assert.equal(logs.length, 1);
+  const result = JSON.parse(logs[0].slice("HELD_REGISTRY_BATCH:".length));
+  assert.equal(result.error, "browser_transport_or_navigation_failure");
+});
 
 test("no-browser review leaves transport and approved account probes unobserved", (t) => {
   const f = fixture(t);
@@ -297,14 +332,14 @@ test("no-browser checkpoint resumption preserves real historical diagnostics wit
 test("actual mocked process timeout keeps sanitized diagnostics and never fabricates account access", (t) => {
   const f = fixture(t, [1]);
   const stderr = "fixture-only transport output";
-  const collector = loadCollector([], () => {
-    throw Object.assign(new Error("fixture-only process failure"), {
+  const collector = loadCollector([], () => ({
+    error: Object.assign(new Error("fixture-only process failure"), {
       code: "ETIMEDOUT",
-      status: null,
-      stdout: "",
-      stderr,
-    });
-  });
+    }),
+    status: null,
+    stdout: "",
+    stderr,
+  }));
   collector.main(f);
   const report = f.report();
   assert.equal(collector.subprocessCalls(), 2);
@@ -391,14 +426,14 @@ test("an account-list URL alone does not fabricate approved account access", (t)
 
 test("a no-evidence process failure leaves probe conclusions unknown", (t) => {
   const f = fixture(t, [1]);
-  const collector = loadCollector([], () => {
-    throw Object.assign(new Error("fixture-only launch failure"), {
+  const collector = loadCollector([], () => ({
+    error: Object.assign(new Error("fixture-only launch failure"), {
       code: "ENOENT",
-      status: null,
-      stdout: "",
-      stderr: "",
-    });
-  });
+    }),
+    status: null,
+    stdout: null,
+    stderr: null,
+  }));
   collector.main(f);
   const report = f.report();
   assert.equal(collector.subprocessCalls(), 1);

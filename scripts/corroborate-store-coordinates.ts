@@ -7,7 +7,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import type { BigIntStats } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { registryCoordinates } from "../lib/registry-coordinates";
@@ -89,12 +89,24 @@ export async function validateCorroborationPaths(
 }
 
 function runEgoBrowser(code: string) {
-  return execFileSync("ego-browser", ["nodejs"], {
+  const child = spawnSync("ego-browser", ["nodejs"], {
     input: code,
     encoding: "utf8",
     timeout: 180000,
     maxBuffer: 8000000,
   });
+  if (child.error) {
+    throw child.error;
+  }
+  // ego-browser prints console.log to stderr, so read both streams.
+  const output = `${child.stdout}\n${child.stderr}`;
+  if (child.status !== 0) {
+    throw Object.assign(Error("ego-browser failed"), {
+      status: child.status,
+      stdout: output,
+    });
+  }
+  return output;
 }
 
 export async function corroborateStoreCoordinates(

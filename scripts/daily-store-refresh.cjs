@@ -32,7 +32,8 @@ Its exclusive backup, identity CAS, freshness checks and full-row verification r
 required. No apply follows incomplete, malformed, blocked or transport-failed sources.
 Known source_unavailable/missing_menu data holds need review but do not block verified
 successes. Human review remains required for held rows; there are no inferred closures,
-unmatched guesses, registration, registry enrichment, scheduling, or automatic retries.
+unmatched guesses, registration, registry enrichment, scheduling, or automatic write retries.
+The source verifier opens a page a second time only after a timeout or missing CLI result.
 Each source batch is limited to two hours; each planner/apply call to five minutes.
 Every existing lock blocks runs and is preserved. ESRCH-confirmed orphan locks return
 orphan-lock-requires-reviewed-recovery; recovery requires separate manual review.

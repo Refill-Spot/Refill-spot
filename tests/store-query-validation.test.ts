@@ -69,7 +69,8 @@ function loadRoute(
   });
   const supabase = {
     rpc: async (name: string, args?: unknown) => {
-      calls.rpc.push({ name, args: structuredClone(args) });
+      // supabase-js sends JSON, so undefined arguments never reach the database.
+      calls.rpc.push({ name, args: args && JSON.parse(JSON.stringify(args)) });
       if (options.throwStoreQuery) {
         throw new Error("Mock database failure");
       }
@@ -372,7 +373,7 @@ test("store list responses cannot share refreshed authentication cookies through
   }
 });
 
-test("GET accepts zero coordinates and applies literal query and category filters", async () => {
+test("GET accepts zero coordinates and sends the literal query and categories to the database", async () => {
   const query = "100%_*(안녕)";
   const { handler, calls } = loadRoute("app/api/stores/route.ts", {
     stores: [
@@ -380,8 +381,6 @@ test("GET accepts zero coordinates and applies literal query and category filter
         name: `카페 ${query}`,
         categories: [{ category: { name: "카페" } }],
       }),
-      store(2, { name: "다른 카페" }),
-      store(3, { name: `카페 ${query}`, categories: JSON.stringify(["한식"]) }),
     ],
     reviews: [
       { store_id: 1, rating: 4 },
@@ -404,7 +403,15 @@ test("GET accepts zero coordinates and applies literal query and category filter
   assert.deepEqual(calls.rpc, [
     {
       name: "get_stores_within_radius",
-      args: { user_lat: 0, user_lng: 0, radius_km: 50 },
+      args: {
+        user_lat: 0,
+        user_lng: 0,
+        radius_km: 50,
+        category_names: ["카페"],
+        search_query: query,
+        page_limit: 21,
+        page_offset: 0,
+      },
     },
   ]);
   assert.deepEqual(calls.reviewIds, [1]);
@@ -417,30 +424,56 @@ test("GET accepts zero coordinates and applies literal query and category filter
   assert.equal(body.data[0].reviewCount, 2);
 });
 
-test("GET without coordinates applies filters and bounded pagination before reviewing only the page", async () => {
+test("GET without coordinates filters and pages the default recommendations in the database", async () => {
   const { handler, calls } = loadRoute("app/api/stores/route.ts", {
-    stores: [store(1), store(2), store(3, { categories: ["한식"] })],
+    stores: [store(2)],
   });
   const response = await handler(
     getRequest("categories=카페&query=zero&page=2&limit=1"),
   );
   const body = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(calls.rpc[0].name, "get_default_recommended_stores");
+  assert.deepEqual(calls.rpc, [
+    {
+      name: "get_default_recommended_stores",
+      args: {
+        category_names: ["카페"],
+        search_query: "zero",
+        page_limit: 2,
+        page_offset: 1,
+      },
+    },
+  ]);
   assert.deepEqual(
     body.data.map((row: { id: number }) => row.id),
     [2],
   );
   assert.deepEqual(calls.reviewIds, [2]);
-  assert.deepEqual(body.pagination, {
-    page: 2,
-    limit: 1,
-    total: 2,
-    hasMore: false,
-    totalPages: 2,
-  });
+  assert.deepEqual(body.pagination, { page: 2, limit: 1, hasMore: false });
   assert.equal(body.data[0].reviewCount, 0);
   assert.equal(Object.hasOwn(body.data[0], "avgRating"), false);
+});
+
+test("GET reports another page from one extra row without returning or reviewing it", async () => {
+  const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+    stores: [store(51), store(52), store(53)],
+  });
+  const response = await handler(getRequest("lat=0&lng=0&page=26&limit=2"));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls.rpc[0].args, {
+    user_lat: 0,
+    user_lng: 0,
+    radius_km: 5,
+    page_limit: 3,
+    page_offset: 50,
+  });
+  assert.deepEqual(
+    body.data.map((row: { id: number }) => row.id),
+    [51, 52],
+  );
+  assert.deepEqual(calls.reviewIds, [51, 52]);
+  assert.deepEqual(body.pagination, { page: 26, limit: 2, hasMore: true });
 });
 
 test("POST filters and sorts around zero coordinates without dropping zero distance or mutating rows", async () => {

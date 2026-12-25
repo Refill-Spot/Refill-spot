@@ -598,7 +598,8 @@ test("useMapView search preserves zero coordinates but cannot revive explicitly 
   assert.equal(params.get("q"), "카페");
   assert.equal(params.get("lat"), "0");
   assert.equal(params.get("lng"), "0");
-  assert.equal(params.get("distance"), "5");
+  assert.equal(params.get("distance"), "50");
+  assert.equal(harness.filters.maxDistance, 50);
   harness.render().applyFilters({
     latitude: undefined,
     longitude: undefined,

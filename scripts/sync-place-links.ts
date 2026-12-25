@@ -23,15 +23,16 @@ function runEgoBrowser(
   code: string,
   timeoutMs = 120_000,
   maxBuffer = 4 * 1024 * 1024,
-): Promise<{ stdout: string }> {
+): Promise<string> {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn("ego-browser", ["nodejs"], {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
-    let stdout = "";
+    // ego-browser prints console.log to stderr, so collect both streams.
+    const output = { stdout: "", stderr: "" };
     let settled = false;
-    const finish = (error: Error | null, output?: string) => {
+    const finish = (error: Error | null) => {
       if (settled) {
         return;
       }
@@ -40,25 +41,27 @@ function runEgoBrowser(
       if (error) {
         rejectPromise(error);
       } else {
-        resolvePromise({ stdout: output ?? "" });
+        resolvePromise(`${output.stdout}\n${output.stderr}`);
       }
     };
     const timer = setTimeout(() => {
       child.kill();
       finish(new Error("EGO_BROWSER_TIMEOUT"));
     }, timeoutMs);
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-      if (Buffer.byteLength(stdout) > maxBuffer) {
-        child.kill();
-        finish(new Error("EGO_BROWSER_MAX_BUFFER"));
-      }
-    });
+    for (const name of ["stdout", "stderr"] as const) {
+      child[name].setEncoding("utf8");
+      child[name].on("data", (chunk: string) => {
+        output[name] += chunk;
+        if (Buffer.byteLength(output[name]) > maxBuffer) {
+          child.kill();
+          finish(new Error("EGO_BROWSER_MAX_BUFFER"));
+        }
+      });
+    }
     child.on("error", (error) => finish(error));
     child.on("close", (status) => {
       if (status === 0) {
-        finish(null, stdout);
+        finish(null);
       } else {
         finish(new Error("EGO_BROWSER_EXIT_NONZERO"));
       }
@@ -265,12 +268,12 @@ async function main() {
             // the 120-second timeout even when each page eventually loads.
             const batch = [store];
             try {
-              const { stdout } = await runEgoBrowser(
+              const output = await runEgoBrowser(
                 createNaverLookupCode(batch),
                 120_000,
                 4 * 1024 * 1024,
               );
-              const parsed = parseNaverLookupOutput(stdout);
+              const parsed = parseNaverLookupOutput(output);
               for (const item of parsed) {
                 naverCache.set(item.storeId, item);
               }

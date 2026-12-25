@@ -446,10 +446,8 @@ async function executeLookup(
     }
     return task;
   };
-  await runInNewContext(
-    `(async () => { ${createNaverLookupCode(stores)} })()`,
-    sandbox,
-  );
+  // Run as a plain script, exactly as ego-browser does with parseable input.
+  await runInNewContext(createNaverLookupCode(stores), sandbox);
   assert.equal(logs.length, 1);
   assert.doesNotMatch(logs[0], /private|PRIVATE|unrelated-user-tab/i);
   return { results: parseNaverLookupOutput(logs[0]), calls, logs, clock };
@@ -477,8 +475,8 @@ test("Naver generated code validates a five-store batch and includes only minima
       phoneNumber: "private-phone-value",
     }),
   ]);
-  assert.match(code, /^await \(async \(\) =>/);
-  assert.doesNotThrow(() => new Script(`(async () => { ${code} })()`));
+  assert.match(code, /^\(async \(\) =>/);
+  assert.doesNotThrow(() => new Script(code));
   assert.doesNotMatch(
     code,
     /attachBrowserTab|attachActiveBrowserTab|private-phone-value|삼광빌딩|__NEXT_DATA__|__INITIAL_STATE__|\.fetch\(|api\.place|className/,

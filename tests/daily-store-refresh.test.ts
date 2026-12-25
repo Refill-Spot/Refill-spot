@@ -1608,6 +1608,44 @@ test("apply conflicts, unverified writes, failures and approval drift remain fai
   }
 });
 
+test("a coordinate hold keeps other verified writes and does not block the next apply", () => {
+  const { base, root } = fixture();
+  try {
+    let applyCalls = 0;
+    const spawn: Spawn = (_executable, args) => {
+      if (args.includes("--manifest")) {
+        checkpoint(args);
+      } else if (!args.includes("--apply")) {
+        plannerReport(args);
+      } else {
+        applyCalls++;
+        const { file, data } = appliedReport(args, 1);
+        Object.assign(data.receipts[1], {
+          reason: "coordinate-cas-review-required",
+          updates: {},
+        });
+        save(file, data);
+      }
+      return { status: 0 };
+    };
+    for (const expectedCalls of [1, 2]) {
+      const result = invoke(root, spawn, applyVerified);
+      const saved = report(root, result);
+      assert.equal(result.exitCode, 0);
+      assert.equal(applyCalls, expectedCalls);
+      assert.equal(saved.phase, "applied-needs-review");
+      assert.equal(saved.productionWrites, 1);
+      assert.equal(saved.humanReviewRequired, true);
+      assert.equal(
+        existsSync(join(root, "logs/daily-refresh/.apply-quarantine.json")),
+        false,
+      );
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("missing or malformed apply reports never claim zero writes and are not retried", () => {
   for (const variant of [
     "missing",

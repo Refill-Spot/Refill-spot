@@ -11,17 +11,13 @@ import {
 import type { LocationResult } from "@/lib/location-search";
 import { Bell, Filter, Info, MapPin, Menu, MessageCircle } from "lucide-react";
 import Link from "next/link";
-import { LocationDialog } from "./location-dialog";
 import { SearchInput } from "./search-input";
 
 interface DesktopHeaderProps {
   onMenuClick: () => void;
   onFilterClick: () => void;
-  onCustomLocationSet?: (lat: number, lng: number, radius: number) => void;
   currentLocationInfo?: { address: string; distance: number } | null;
-  isLocationDialogOpen: boolean;
   onLocationDialogOpen: () => void;
-  onLocationDialogClose: () => void;
   onPlaceSelect?: (place: LocationResult) => void;
   onSearch?: (query: string) => void;
 }
@@ -29,11 +25,8 @@ interface DesktopHeaderProps {
 export function DesktopHeader({
   onMenuClick,
   onFilterClick,
-  onCustomLocationSet,
   currentLocationInfo,
-  isLocationDialogOpen,
   onLocationDialogOpen,
-  onLocationDialogClose,
   onPlaceSelect,
   onSearch,
 }: DesktopHeaderProps) {
@@ -130,11 +123,6 @@ export function DesktopHeader({
           </DropdownMenu>
         </div>
       </div>
-      <LocationDialog
-        isOpen={isLocationDialogOpen}
-        onClose={onLocationDialogClose}
-        onCustomLocationSet={onCustomLocationSet}
-      />
     </>
   );
 }

@@ -625,7 +625,7 @@ test("GPS denial keeps the ready map and manual region-search advice, never clai
 
 for (const stage of ["constructor", "center", "listener"] as const) {
   test(`initialization ${stage} failure cleans partial map/listeners, then retry creates usable map`, async () => {
-    const map = loadMap({ center: location });
+    const map = loadMap();
     map.sdk.fail(stage);
     await map.succeed();
     const failed = map.sdk.instances[0];
@@ -885,3 +885,16 @@ for (const [hidden, denied] of [
     }
   });
 }
+
+test("fitting the search results is the last camera move, so far results stay in view", async () => {
+  const map = loadMap({ selectedStore: null });
+  await map.succeed();
+  const instance = map.sdk.instances[0];
+  assert.equal(instance.center.lat, location.lat);
+  // Run timers in time order; a later one must not move the map back.
+  for (const delay of [0, 100, 200, 300, 500]) {
+    map.runTimers(delay);
+  }
+  assert.equal(instance.operations.at(-1), "bounds");
+  map.unmount();
+});

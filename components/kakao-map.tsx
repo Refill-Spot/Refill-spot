@@ -27,7 +27,6 @@ interface KakaoMapProps {
   stores: Store[];
   userLocation?: { lat: number; lng: number } | null;
   enableClustering?: boolean;
-  center?: { lat: number; lng: number } | null;
   selectedStore?: Store | null;
   onStoreSelect?: (store: Store | null) => void;
   previewTitleRef?: Ref<HTMLHeadingElement>;
@@ -65,7 +64,6 @@ export default function KakaoMap({
   stores = [],
   userLocation,
   enableClustering = true,
-  center,
   selectedStore: propSelectedStore,
   onStoreSelect,
   previewTitleRef,
@@ -497,17 +495,11 @@ export default function KakaoMap({
 
       console.log("지도 초기화 완료:", newMap);
 
-      // center prop이 있으면 초기화 직후 중심점 설정
-      if (center) {
-        console.log("🎯 초기화 직후 지도 중심 설정:", center);
-        const centerLatLng = new window.kakao.maps.LatLng(
-          center.lat,
-          center.lng,
+      // 검색 위치가 있으면 초기화 직후 중심점 설정
+      if (userLocation) {
+        newMap.setCenter(
+          new window.kakao.maps.LatLng(userLocation.lat, userLocation.lng),
         );
-        newMap.setCenter(centerLatLng);
-        if (newMap.getLevel() > 5) {
-          newMap.setLevel(5);
-        }
       }
 
       // 지도 클릭 이벤트 - 선택된 가게 초기화
@@ -565,49 +557,14 @@ export default function KakaoMap({
     isVisible,
     handleMapMove,
     selectStore,
-    center,
+    userLocation,
     failMapInitialization,
     isCurrentMap,
   ]);
 
-  // center props로 지도 중심 이동 (지도 초기화 완료 후)
+  // userLocation 변경 시 지도 중심 업데이트 및 마커 추가
   useEffect(() => {
-    if (!map || !center || !window.kakao?.maps || !isVisible) {
-      return;
-    }
-
-    console.log("center props로 지도 중심 이동:", center);
-
-    // 지도가 완전히 초기화될 때까지 잠시 대기
-    const timer = setTimeout(() => {
-      try {
-        if (!isCurrentMap(map) || selectedStoreRef.current) {
-          return;
-        }
-        const centerLatLng = new window.kakao.maps.LatLng(
-          center.lat,
-          center.lng,
-        );
-        map.setCenter(centerLatLng);
-
-        // 약간의 줌 레벨 조정
-        if (map.getLevel() > 5) {
-          map.setLevel(5);
-        }
-
-        console.log("✅ 지도 중심 이동 완료:", center);
-      } catch (error) {
-        console.error("지도 중심 이동 중 오류:", error);
-      }
-    }, 300); // 300ms 대기
-
-    return () => clearTimeout(timer);
-  }, [center, map, isVisible, isCurrentMap]);
-
-  // userLocation 변경 시 지도 중심 업데이트 및 마커 추가 (center prop이 없을 때만)
-  useEffect(() => {
-    if (!map || !userLocation || !window.kakao?.maps || !isVisible || center) {
-      // center prop이 있으면 userLocation으로 지도 중심 이동하지 않음
+    if (!map || !userLocation || !window.kakao?.maps || !isVisible) {
       return;
     }
 
@@ -654,7 +611,7 @@ export default function KakaoMap({
         userLocationMarkerRef.current = null;
       }
     };
-  }, [map, userLocation, isVisible, center]); // center 의존성 추가
+  }, [map, userLocation, isVisible]);
 
   // 패널 높이와 지도 가시성 변경에도 중심점을 유지하며 크기 재계산
   useEffect(() => {

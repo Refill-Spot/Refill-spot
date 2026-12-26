@@ -216,6 +216,15 @@ function fakeSdk() {
     }
     setBounds() {
       this.operations.push("bounds");
+      // 실제 SDK처럼 setBounds가 끝나기 전에 확대 수준 변경을 알린다.
+      listeners
+        .filter(
+          (listener) =>
+            listener.target === this &&
+            listener.name === "zoom_changed" &&
+            !listener.removed,
+        )
+        .forEach((listener) => listener.callback());
     }
     getBounds() {
       return {};
@@ -916,6 +925,23 @@ test("searching this area keeps the view the visitor chose, and the next locatio
   map.runTimers();
   map.runTimers();
   assert.equal(instance.operations.at(-1), "bounds");
+  map.unmount();
+});
+
+test("fitting the search results does not offer an area search, but a visitor's zoom does", async () => {
+  const map = loadMap({ selectedStore: null });
+  await map.succeed();
+  map.runTimers();
+  map.runTimers();
+  map.render();
+  const instance = map.sdk.instances[0];
+  assert.equal(instance.operations.at(-1), "bounds");
+  assert.doesNotMatch(text(map.tree), /이 지역에서 검색/);
+  assert.deepEqual(map.movements, []);
+
+  map.sdk.emit(instance, "zoom_changed");
+  map.render();
+  assert.ok(map.button("이 지역에서 검색"));
   map.unmount();
 });
 

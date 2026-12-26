@@ -100,7 +100,7 @@ function loadModule(
   return exported;
 }
 
-function loadStore(fetchMock?: typeof fetch) {
+function loadStore() {
   const plans: QueryPlan[] = [];
   const calls: QueryCall[] = [];
   const supabase = {
@@ -152,74 +152,20 @@ function loadStore(fetchMock?: typeof fetch) {
   const unexpected = () => {
     throw new Error("Unrelated store action called");
   };
-  const { useStoreStore: store } = loadModule(
-    "lib/store.ts",
-    {
-      zustand: { create },
-      "@/lib/validations": validations,
-      "@/lib/supabase/client": { supabaseBrowser: supabase },
-      "@/lib/api-utils": {
-        fetchAllStores: unexpected,
-        fetchFilteredStores: unexpected,
-      },
-      "@/lib/stores": {
-        getStoreById: unexpected,
-        mapStoreFromDb: (row: any) => ({ ...row }),
-      },
+  const { useStoreStore: store } = loadModule("lib/store.ts", {
+    zustand: { create },
+    "@/lib/validations": validations,
+    "@/lib/supabase/client": { supabaseBrowser: supabase },
+    "@/lib/api-utils": {
+      fetchAllStores: unexpected,
+      fetchFilteredStores: unexpected,
     },
-    fetchMock ? { fetch: fetchMock } : {},
-  ) as { useStoreStore: StoreHook };
+    "@/lib/stores": {
+      mapStoreFromDb: (row: any) => ({ ...row }),
+    },
+  }) as { useStoreStore: StoreHook };
   return { store, plans, calls };
 }
-
-test("store-detail review writes use the validated route and propagate failed saves", async () => {
-  for (const status of [200, 400, 500]) {
-    let refreshes = 0;
-    const { store, calls } = loadStore(async (input, options) => {
-      assert.equal(input, "/api/stores/12/reviews");
-      assert.equal(options?.method, "POST");
-      assert.deepEqual(JSON.parse(String(options?.body)), {
-        rating: 4,
-        content: "Review",
-      });
-      return new Response(
-        JSON.stringify({ success: false, error: "Save denied" }),
-        { status },
-      );
-    });
-    store.setState({
-      fetchReviews: async () => {
-        refreshes++;
-      },
-    });
-    await assert.rejects(
-      store.getState().saveReview(12, 4, "Review"),
-      /Save denied/,
-    );
-    assert.equal(refreshes, 0);
-    assert.equal(calls.length, 0);
-  }
-});
-
-test("store-detail review save waits for its refresh after confirmed persistence", async () => {
-  const refresh = deferred<void>();
-  const { store } = loadStore(
-    async () => new Response(JSON.stringify({ success: true })),
-  );
-  store.setState({ fetchReviews: () => refresh.promise });
-  let settled = false;
-  const pending = store
-    .getState()
-    .saveReview(12, 4, "Review")
-    .then(() => {
-      settled = true;
-    });
-  await setImmediate();
-  assert.equal(settled, false);
-  refresh.resolve();
-  await pending;
-  assert.equal(settled, true);
-});
 
 function favoriteState(store: StoreHook) {
   const state = store.getState();

@@ -319,7 +319,10 @@ test("a centered reset replaces an in-flight keyword search even when the stale 
     const harness = loadStoresHook(undefined, undefined, (filters) =>
       filters.query
         ? new Promise((resolve, reject) => {
-            finishOld = () => rejectOld ? reject(new Error("stale lookup")) : resolve([{ id: 1 }]);
+            finishOld = () =>
+              rejectOld
+                ? reject(new Error("stale lookup"))
+                : resolve([{ id: 1 }]);
           })
         : Promise.resolve([{ id: 2 }]),
     );
@@ -465,7 +468,9 @@ function loadMapHook(query = "", providerError: string | null = null) {
 
 test("restoring or resetting a keyword at a named center never searches for the location label", () => {
   const center = "lat=37.557&lng=126.924&source=manual&searchLocation=홍대";
-  const harness = loadMapHook(`${center}&q=국수&categories=한식&rating=4&distance=3`);
+  const harness = loadMapHook(
+    `${center}&q=국수&categories=한식&rating=4&distance=3`,
+  );
   assert.equal(harness.filters.query, "국수");
   harness.setQuery(center);
   assert.equal(harness.filters.query, undefined);
@@ -615,6 +620,43 @@ test("useMapView search preserves zero coordinates but cannot revive explicitly 
   assert.equal(harness.filters.latitude, undefined);
   assert.equal(harness.filters.longitude, undefined);
   assert.equal(harness.filters.maxDistance, undefined);
+  harness.cleanup();
+});
+
+test("useMapView searches once per action, still follows later URL changes, and drops conditions the URL no longer has", () => {
+  const harness = loadMapHook(
+    "q=국수&categories=한식&rating=4&lat=37&lng=127&distance=5",
+  );
+  const latestQuery = () => harness.redirects.at(-1)?.split("?")[1] ?? "";
+
+  let before = harness.updates.length;
+  harness.render().setCustomLocation(37.5, 127.1);
+  harness.setQuery(latestQuery());
+  assert.equal(harness.updates.length, before + 1);
+  assert.deepEqual(harness.filters, {
+    query: undefined,
+    categories: undefined,
+    minRating: undefined,
+    latitude: 37.5,
+    longitude: 127.1,
+    maxDistance: 5,
+  });
+  const located = latestQuery();
+
+  before = harness.updates.length;
+  harness.render().handleSearch("국수");
+  harness.setQuery(latestQuery());
+  assert.equal(harness.updates.length, before + 1);
+  assert.equal(harness.filters.query, "국수");
+  assert.equal(harness.filters.maxDistance, 50);
+  const searched = latestQuery();
+
+  // 뒤로·앞으로 가기는 직접 바꾼 주소와 같아도 다시 검색합니다.
+  harness.setQuery(located);
+  assert.equal(harness.filters.query, undefined);
+  assert.equal(harness.filters.maxDistance, 5);
+  harness.setQuery(searched);
+  assert.equal(harness.filters.query, "국수");
   harness.cleanup();
 });
 

@@ -25,8 +25,19 @@ const GANGNAM = { lat: 37.4979, lng: 127.0276 };
 const migrationDir = resolve("supabase/migrations");
 const read = (file: string) =>
   readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+// Image and review moderation objects do not exist here; those migrations have
+// their own integration suites.
+const UNRELATED = [
+  "202612260001_expire_unused_image_reservations.sql",
+  "202612260002_secure_review_moderation.sql",
+];
 const migrations = readdirSync(migrationDir)
-  .filter((file) => file.endsWith(".sql") && file >= "202612130001")
+  .filter(
+    (file) =>
+      file.endsWith(".sql") &&
+      file >= "202612130001" &&
+      !UNRELATED.includes(file),
+  )
   .sort();
 const LAST_LEGACY = "202612190002_drop_legacy_hours_columns.sql";
 

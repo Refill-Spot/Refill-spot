@@ -31,6 +31,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { reportReasonLabel } from "@/lib/review-report";
 
 interface Review {
   id: string;
@@ -53,10 +54,17 @@ interface Review {
   review_reports?: {
     id: string;
     reason: string;
+    description: string | null;
     status: string;
     created_at: string;
   }[];
 }
+
+const REPORT_STATUS_LABELS: Record<string, string> = {
+  pending: "대기",
+  reviewed: "인정",
+  dismissed: "기각",
+};
 
 function pendingReportCount(review: Review): number {
   return (
@@ -191,8 +199,12 @@ export default function AdminReviewsPage() {
         throw new Error(data.error?.message || "리뷰 삭제에 실패했습니다.");
       }
 
-      // 리뷰 목록 새로고침
-      loadReviews(pagination.page, activeTab === "reported");
+      // 리뷰 목록 새로고침 (마지막 리뷰를 지웠으면 앞 페이지로 이동)
+      const page =
+        reviews.length === 1
+          ? Math.max(1, pagination.page - 1)
+          : pagination.page;
+      loadReviews(page, activeTab === "reported");
     } catch (error) {
       console.error("리뷰 삭제 오류:", error);
       setError(
@@ -312,9 +324,9 @@ export default function AdminReviewsPage() {
                     className={`${pendingReportCount(review) > 0 ? "border-red-200 bg-red-50" : ""}`}
                   >
                     <CardHeader className="pb-4">
-                      <div className="flex justify-between items-start">
+                      <div className="flex flex-wrap justify-between items-start gap-2">
                         <div className="space-y-2">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <CardTitle className="text-lg">
                               {review.stores?.name ?? "비공개 가게"}
                             </CardTitle>
@@ -334,7 +346,7 @@ export default function AdminReviewsPage() {
                               )
                             )}
                           </div>
-                          <div className="flex items-center gap-4 text-sm text-gray-600">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
                             <div className="flex items-center gap-1">
                               <User className="h-4 w-4" />
                               {review.profiles.username}
@@ -382,7 +394,39 @@ export default function AdminReviewsPage() {
                         </div>
                       )}
 
-                      <div className="flex justify-between items-center pt-4 border-t">
+                      {review.review_reports &&
+                        review.review_reports.length > 0 && (
+                          <div className="rounded-lg border bg-white p-3">
+                            <h3 className="text-sm font-medium mb-2">
+                              신고 내용
+                            </h3>
+                            <ul className="space-y-3">
+                              {review.review_reports.map((report) => (
+                                <li key={report.id} className="text-sm">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Badge variant="outline">
+                                      {REPORT_STATUS_LABELS[report.status] ??
+                                        report.status}
+                                    </Badge>
+                                    <span className="font-medium">
+                                      {reportReasonLabel(report.reason)}
+                                    </span>
+                                    <span className="text-gray-600">
+                                      {formatDate(report.created_at)}
+                                    </span>
+                                  </div>
+                                  {report.description && (
+                                    <p className="mt-1 text-gray-700 whitespace-pre-wrap break-words">
+                                      {report.description}
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                      <div className="flex flex-wrap justify-between items-center gap-2 pt-4 border-t">
                         <div className="text-xs text-gray-500">
                           리뷰 ID: {review.id}
                         </div>
@@ -465,15 +509,25 @@ export default function AdminReviewsPage() {
               </div>
 
               {/* 페이지네이션 */}
-              {pagination.hasMore && (
-                <div className="text-center mt-6">
+              {(pagination.page > 1 || pagination.hasMore) && (
+                <div className="flex justify-center gap-2 mt-6">
                   <Button
+                    variant="outline"
+                    onClick={() =>
+                      loadReviews(pagination.page - 1, activeTab === "reported")
+                    }
+                    disabled={pagination.page === 1}
+                  >
+                    이전
+                  </Button>
+                  <Button
+                    variant="outline"
                     onClick={() =>
                       loadReviews(pagination.page + 1, activeTab === "reported")
                     }
-                    disabled={loading}
+                    disabled={!pagination.hasMore}
                   >
-                    더 보기
+                    다음
                   </Button>
                 </div>
               )}

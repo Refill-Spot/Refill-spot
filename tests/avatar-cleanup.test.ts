@@ -672,6 +672,7 @@ function loadUi(options: UiOptions = {}) {
   runInNewContext(uiCode, {
     exports: exported,
     FormData,
+    shrinkImageForUpload: async (file: File) => file,
     console: { error() {} },
     profile: {
       avatar_url: options.avatarUrl === undefined ? OLD_URL : options.avatarUrl,

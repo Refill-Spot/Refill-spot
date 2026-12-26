@@ -31,6 +31,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { DesktopHeader } from "./header/desktop-header";
+import { LocationDialog } from "./header/location-dialog";
 import { MobileHeader } from "./header/mobile-header";
 
 // 필터 타입 정의
@@ -167,11 +168,8 @@ export default function Header({
             <DesktopHeader
               onMenuClick={handleMenuClick}
               onFilterClick={handleFilterClick}
-              onCustomLocationSet={onCustomLocationSet}
               currentLocationInfo={currentLocationInfo}
-              isLocationDialogOpen={isLocationDialogOpen}
               onLocationDialogOpen={handleLocationDialogOpen}
-              onLocationDialogClose={handleLocationDialogClose}
               onPlaceSelect={locationSearch.handlePlaceSelect}
               onSearch={onSearch}
             />
@@ -182,11 +180,8 @@ export default function Header({
             <MobileHeader
               onMenuClick={handleMenuClick}
               onFilterClick={handleFilterClick}
-              onCustomLocationSet={onCustomLocationSet}
               currentLocationInfo={currentLocationInfo}
-              isLocationDialogOpen={isLocationDialogOpen}
               onLocationDialogOpen={handleLocationDialogOpen}
-              onLocationDialogClose={handleLocationDialogClose}
               onPlaceSelect={locationSearch.handlePlaceSelect}
               onSearch={onSearch}
             />
@@ -333,6 +328,13 @@ export default function Header({
           </div>
         </div>
       </div>
+
+      {/* 데스크톱·모바일 헤더가 함께 쓰는 위치 설정 창 */}
+      <LocationDialog
+        isOpen={isLocationDialogOpen}
+        onClose={handleLocationDialogClose}
+        onCustomLocationSet={onCustomLocationSet}
+      />
 
       {/* 사이드바 */}
       <Sheet>

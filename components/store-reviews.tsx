@@ -9,6 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { useReviews } from "@/hooks/use-reviews";
 import { ReviewReportDialog } from "@/components/review-report-dialog";
+import { uploadReviewImages } from "@/lib/image-upload";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
 import { isValidInternalUrl } from "@/lib/utils";
 import { FormattedReview } from "@/types/store";
@@ -64,6 +65,8 @@ interface StoreReviewsProps {
   showWriteForm?: boolean;
   onShowWriteFormChange?: (show: boolean) => void;
   onReviewChanged?: () => void;
+  /** 확인된 내 리뷰. 조회에 실패하면 undefined, 없으면 null입니다. */
+  onMyReviewChange?: (review: FormattedReview | null | undefined) => void;
 }
 
 export function StoreReviews({
@@ -72,6 +75,7 @@ export function StoreReviews({
   showWriteForm: externalShowWriteForm,
   onShowWriteFormChange,
   onReviewChanged,
+  onMyReviewChange,
 }: StoreReviewsProps) {
   const { user, profile } = useAuth();
   const { toast } = useToast();
@@ -142,6 +146,7 @@ export function StoreReviews({
   const {
     reviews: allReviews,
     loading,
+    loadFailed,
     submitting,
     myReview,
     averageRating,
@@ -156,6 +161,12 @@ export function StoreReviews({
     },
   } = useReviews({ storeId });
   const reviewBusy = savingReview || submitting || uploadingImages;
+
+  useEffect(() => {
+    if (!loading) {
+      onMyReviewChange?.(loadFailed ? undefined : myReview);
+    }
+  }, [loading, loadFailed, myReview, onMyReviewChange]);
 
   // 필터링된 리뷰 계산
   const filteredReviews = allReviews
@@ -243,44 +254,9 @@ export function StoreReviews({
 
   // 이미지 업로드 핸들러
   const uploadImages = async (files: File[]): Promise<string[]> => {
-    const pendingFiles = files.filter(
-      (file) => !uploadedImages.current.has(file),
-    );
-    if (pendingFiles.length === 0) {
-      return files.map((file) => uploadedImages.current.get(file)!);
-    }
-
     setUploadingImages(true);
     try {
-      const formData = new FormData();
-      pendingFiles.forEach((file) => {
-        formData.append("images", file);
-      });
-
-      const response = await fetch("/api/reviews/images/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "이미지 업로드에 실패했습니다.");
-      }
-
-      const data = await response.json();
-      if (
-        !Array.isArray(data?.imageUrls) ||
-        data.imageUrls.length !== pendingFiles.length ||
-        data.imageUrls.some(
-          (url: unknown) => typeof url !== "string" || !url.trim(),
-        )
-      ) {
-        throw new Error("이미지 업로드에 실패했습니다.");
-      }
-      pendingFiles.forEach((file, index) => {
-        uploadedImages.current.set(file, data.imageUrls[index]);
-      });
-      return files.map((file) => uploadedImages.current.get(file)!);
+      return await uploadReviewImages(files, uploadedImages.current);
     } finally {
       setUploadingImages(false);
     }
@@ -403,7 +379,7 @@ export function StoreReviews({
       const data = await response.json();
 
       if (!data.success) {
-        throw new Error(data.error || "리뷰 삭제에 실패했습니다.");
+        throw new Error(data.error?.message || "리뷰 삭제에 실패했습니다.");
       }
 
       toast({
@@ -630,7 +606,8 @@ export function StoreReviews({
     <div className="mt-8">
       <div className="flex items-center justify-between mb-6">
         <h3 className="text-xl font-bold">
-          {t("reviews")} ({totalReviews})
+          {t("reviews")}
+          {!loadFailed && ` (${totalReviews})`}
         </h3>
       </div>
 
@@ -1132,6 +1109,17 @@ export function StoreReviews({
           <div className="text-center py-8">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#FF5722] mx-auto"></div>
             <p className="text-gray-500 mt-2">리뷰를 불러오는 중...</p>
+          </div>
+        ) : loadFailed ? (
+          <div className="text-center py-8 bg-gray-50 rounded-lg" role="alert">
+            <p className="text-gray-600">리뷰를 불러오지 못했습니다</p>
+            <Button
+              variant="outline"
+              className="mt-4"
+              onClick={() => fetchReviews()}
+            >
+              다시 시도
+            </Button>
           </div>
         ) : filteredReviews.length > 0 ? (
           <div className="space-y-4">

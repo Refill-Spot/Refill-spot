@@ -25,6 +25,22 @@ export default function ClientSearchPage() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
 
+  // 지도는 검색 중에도 유지되므로, 새 검색 전에 이전 가게 선택을 해제합니다.
+  const searchStores = useCallback(
+    (query: string) => {
+      setSelectedStore(null);
+      handleSearch(query);
+    },
+    [handleSearch],
+  );
+  const searchLocation = useCallback(
+    (lat: number, lng: number, maxDistance?: number) => {
+      setSelectedStore(null);
+      setCustomLocation(lat, lng, maxDistance);
+    },
+    [setCustomLocation],
+  );
+
   // URL 파라미터 처리는 use-map-view.ts에서 담당하므로 여기서는 제거
 
   // 네이버 지도로 보기
@@ -54,9 +70,9 @@ export default function ClientSearchPage() {
   return (
     <main className="flex flex-col h-screen bg-[#F5F5F5]">
       <Header
-        onSearch={handleSearch}
+        onSearch={searchStores}
         onLocationRequest={getCurrentLocation}
-        onCustomLocationSet={setCustomLocation}
+        onCustomLocationSet={searchLocation}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -175,17 +191,28 @@ export default function ClientSearchPage() {
           )}
 
           {/* 지도 영역 */}
-          {loading ? (
-            <div className="w-full h-full bg-gray-200 flex items-center justify-center">
+          <KakaoMap
+            stores={stores}
+            userLocation={userLocation}
+            enableClustering={true}
+            selectedStore={selectedStore}
+            onStoreSelect={setSelectedStore}
+            onLocationChange={() => {}} // 위치 변경 시 아무 작업 안함 (자동 검색 비활성화)
+            onManualSearch={searchLocation} // 수동 검색 시 위치 업데이트 및 데이터 로드
+            isVisible={true}
+          />
+          {loading && (
+            <p
+              role="status"
+              className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded bg-white px-4 py-2 text-sm text-gray-600 shadow"
+            >
+              검색 중...
+            </p>
+          )}
+          {error && !loading && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-gray-100">
               <div className="text-center">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#FF5722] mx-auto mb-4"></div>
-                <p className="text-gray-600">지도 로딩 중...</p>
-              </div>
-            </div>
-          ) : error ? (
-            <div className="w-full h-full bg-gray-100 flex items-center justify-center">
-              <div className="text-center">
-                <p className="text-red-500 mb-4">지도를 불러올 수 없습니다</p>
+                <p className="text-red-500 mb-4">가게를 불러올 수 없습니다</p>
                 <button
                   onClick={() => window.location.reload()}
                   className="px-4 py-2 bg-[#FF5722] text-white rounded-md hover:bg-[#E64A19] transition-colors"
@@ -194,18 +221,6 @@ export default function ClientSearchPage() {
                 </button>
               </div>
             </div>
-          ) : (
-            <KakaoMap
-              stores={stores}
-              userLocation={null} // userLocation 대신 center 사용
-              center={userLocation} // 검색 위치로 지도 중심 설정
-              enableClustering={true}
-              selectedStore={selectedStore}
-              onStoreSelect={setSelectedStore}
-              onLocationChange={() => {}} // 위치 변경 시 아무 작업 안함 (자동 검색 비활성화)
-              onManualSearch={setCustomLocation} // 수동 검색 시 위치 업데이트 및 데이터 로드
-              isVisible={true}
-            />
           )}
         </div>
       </div>

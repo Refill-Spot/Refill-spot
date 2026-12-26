@@ -2,6 +2,10 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { type NextRequest } from "next/server";
+import {
+  keepSessionLifetime,
+  SESSION_ONLY_COOKIE,
+} from "@/lib/supabase/session-lifetime";
 import { Database } from "@/types/supabase";
 
 // 서버 컴포넌트에서 사용할 Supabase 클라이언트
@@ -21,8 +25,13 @@ export const createServerSupabaseClient = async () => {
         return cookieStore.getAll();
       },
       setAll(cookiesToSet) {
+        const sessionOnly = cookieStore.has(SESSION_ONLY_COOKIE);
         for (const { name, value, options } of cookiesToSet) {
-          cookieStore.set(name, value, options);
+          cookieStore.set(
+            name,
+            value,
+            keepSessionLifetime(options, sessionOnly),
+          );
         }
       },
     },
@@ -47,10 +56,15 @@ export const createRouteHandlerSupabaseClient = (request: NextRequest) => {
       },
       async setAll(cookiesToSet) {
         const responseCookies = await cookieStore;
+        const sessionOnly = request.cookies.has(SESSION_ONLY_COOKIE);
         for (const { name, value, options } of cookiesToSet) {
           request.cookies.set(name, value);
           // Next.js가 실제 라우트 응답에 합치는 쿠키 저장소에 기록한다.
-          responseCookies.set(name, value, options);
+          responseCookies.set(
+            name,
+            value,
+            keepSessionLifetime(options, sessionOnly),
+          );
         }
       },
     },

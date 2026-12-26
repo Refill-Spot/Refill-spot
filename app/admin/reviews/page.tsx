@@ -40,13 +40,12 @@ interface Review {
   updated_at: string;
   image_urls?: string[];
   store_id: string;
-  is_reported?: boolean;
   report_count?: number;
   stores: {
     id: string;
     name: string;
     address: string;
-  };
+  } | null;
   profiles: {
     id: string;
     username: string;
@@ -57,6 +56,13 @@ interface Review {
     status: string;
     created_at: string;
   }[];
+}
+
+function pendingReportCount(review: Review): number {
+  return (
+    review.review_reports?.filter((report) => report.status === "pending")
+      .length ?? 0
+  );
 }
 
 interface ReviewsResponse {
@@ -182,7 +188,7 @@ export default function AdminReviewsPage() {
       const data = await response.json();
 
       if (!data.success) {
-        throw new Error(data.error || "리뷰 삭제에 실패했습니다.");
+        throw new Error(data.error?.message || "리뷰 삭제에 실패했습니다.");
       }
 
       // 리뷰 목록 새로고침
@@ -214,7 +220,9 @@ export default function AdminReviewsPage() {
       const data = await response.json();
 
       if (!data.success) {
-        throw new Error(data.error || "리뷰 상태 업데이트에 실패했습니다.");
+        throw new Error(
+          data.error?.message || "리뷰 상태 업데이트에 실패했습니다.",
+        );
       }
 
       // 리뷰 목록 새로고침
@@ -301,23 +309,29 @@ export default function AdminReviewsPage() {
                 {reviews.map((review) => (
                   <Card
                     key={review.id}
-                    className={`${review.is_reported ? "border-red-200 bg-red-50" : ""}`}
+                    className={`${pendingReportCount(review) > 0 ? "border-red-200 bg-red-50" : ""}`}
                   >
                     <CardHeader className="pb-4">
                       <div className="flex justify-between items-start">
                         <div className="space-y-2">
                           <div className="flex items-center gap-2">
                             <CardTitle className="text-lg">
-                              {review.stores.name}
+                              {review.stores?.name ?? "비공개 가게"}
                             </CardTitle>
-                            {review.is_reported && (
+                            {pendingReportCount(review) > 0 ? (
                               <Badge
                                 variant="destructive"
                                 className="flex items-center gap-1"
                               >
                                 <AlertTriangle className="h-3 w-3" />
-                                신고됨 ({review.report_count})
+                                신고 대기 {pendingReportCount(review)}건
                               </Badge>
+                            ) : (
+                              (review.report_count ?? 0) > 0 && (
+                                <Badge variant="secondary">
+                                  신고 처리 완료 {review.report_count}건
+                                </Badge>
+                              )
                             )}
                           </div>
                           <div className="flex items-center gap-4 text-sm text-gray-600">
@@ -327,7 +341,8 @@ export default function AdminReviewsPage() {
                             </div>
                             <div className="flex items-center gap-1">
                               <MapPin className="h-4 w-4" />
-                              {review.stores.address}
+                              {review.stores?.address ??
+                                `가게 ID ${review.store_id}`}
                             </div>
                             <div className="flex items-center gap-1">
                               <Calendar className="h-4 w-4" />
@@ -372,7 +387,7 @@ export default function AdminReviewsPage() {
                           리뷰 ID: {review.id}
                         </div>
                         <div className="flex gap-2">
-                          {review.is_reported && (
+                          {pendingReportCount(review) > 0 && (
                             <>
                               <Button
                                 variant="outline"
@@ -383,7 +398,7 @@ export default function AdminReviewsPage() {
                                 className="flex items-center gap-1"
                               >
                                 <CheckCircle className="h-4 w-4" />
-                                승인 (정상화)
+                                신고 인정
                               </Button>
                               <Button
                                 variant="outline"
@@ -394,7 +409,7 @@ export default function AdminReviewsPage() {
                                 className="flex items-center gap-1"
                               >
                                 <XCircle className="h-4 w-4" />
-                                거부
+                                신고 기각
                               </Button>
                             </>
                           )}
@@ -423,7 +438,9 @@ export default function AdminReviewsPage() {
                                   <strong>작성자:</strong>{" "}
                                   {review.profiles.username}
                                   <br />
-                                  <strong>매장:</strong> {review.stores.name}
+                                  <strong>매장:</strong>{" "}
+                                  {review.stores?.name ??
+                                    `비공개 가게 (ID ${review.store_id})`}
                                   <br />
                                   <strong>내용:</strong>{" "}
                                   {review.content?.substring(0, 100)}...

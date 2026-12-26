@@ -1,3 +1,7 @@
+import {
+  keepSessionLifetime,
+  SESSION_ONLY_COOKIE,
+} from "@/lib/supabase/session-lifetime";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -11,7 +15,8 @@ export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const authRequiredPaths = ["/profile", "/favorites", "/my-reviews"];
   const adminRequiredPaths = ["/admin"];
-  const publicOnlyPaths = ["/login", "/register", "/forgot-password"];
+  // 비밀번호 재설정은 로그인한 사용자도 프로필에서 요청할 수 있다.
+  const publicOnlyPaths = ["/login", "/register"];
   const matchesPath = (path: string) =>
     pathname === path || pathname.startsWith(`${path}/`);
 
@@ -51,6 +56,7 @@ export async function middleware(request: NextRequest) {
   };
 
   try {
+    const sessionOnly = request.cookies.has(SESSION_ONLY_COOKIE);
     const supabase = createServerClient(
       process.env.SUPABASE_URL!,
       process.env.SUPABASE_ANON_KEY!,
@@ -77,7 +83,11 @@ export async function middleware(request: NextRequest) {
               response.cookies.set(cookie);
             }
             for (const { name, value, options } of cookiesToSet) {
-              response.cookies.set(name, value, options);
+              response.cookies.set(
+                name,
+                value,
+                keepSessionLifetime(options, sessionOnly),
+              );
             }
           },
         },
@@ -122,7 +132,11 @@ export async function middleware(request: NextRequest) {
         !/[\\\u0000-\u0020\u007f]/.test(returnUrl)
       ) {
         const destination = new URL(returnUrl, request.url);
-        const isAuthPage = [...publicOnlyPaths, "/auth/callback"].some(
+        const isAuthPage = [
+          ...publicOnlyPaths,
+          "/forgot-password",
+          "/auth/callback",
+        ].some(
           (path) =>
             destination.pathname === path ||
             destination.pathname.startsWith(`${path}/`),

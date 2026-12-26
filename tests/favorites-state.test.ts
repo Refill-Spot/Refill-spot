@@ -614,6 +614,7 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
     },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/business-hours": businessHours,
+    "@/hooks/use-favorites": { invalidateFavorites() {} },
   };
   for (const [id, names] of [
     ["@/components/external-ratings", ["ExternalRatings"]],
@@ -832,6 +833,7 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
   const signOutResult = deferred<{ error: unknown }>();
   let listener!: (event: string, session: unknown) => void;
   let verifiedUser: { id: string; email: string } | null = null;
+  let authError: { retryable?: boolean; status?: number } | null = null;
   let stateIndex = 0;
   let refIndex = 0;
   let firstRender = true;
@@ -842,7 +844,10 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
         listener = callback;
         return { data: { subscription: { unsubscribe: () => {} } } };
       },
-      getUser: async () => ({ data: { user: verifiedUser }, error: null }),
+      getUser: async () =>
+        authError
+          ? { data: { user: null }, error: authError }
+          : { data: { user: verifiedUser }, error: null },
       signOut: () => signOutResult.promise,
       signInWithOAuth: async (request: (typeof oauthRequests)[number]) => {
         oauthRequests.push(request);
@@ -902,7 +907,11 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
     "@/lib/store": { useStoreStore: store },
     "@/lib/supabase/client": { supabaseBrowser: supabase },
     "@/lib/utils": { getSafeReturnUrl },
-    "@supabase/supabase-js": { AuthError: class extends Error {} },
+    "@supabase/supabase-js": {
+      AuthError: class extends Error {},
+      isAuthRetryableFetchError: (error: { retryable?: boolean } | null) =>
+        error?.retryable === true,
+    },
     "next/navigation": {
       useRouter: () => ({ replace: () => {}, refresh: () => {} }),
     },
@@ -942,7 +951,18 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
     }
     await setImmediate();
   };
+  const runTimer = async (delay: number) => {
+    const entry = [...timers].find(([, timer]) => timer.delay === delay);
+    assert.ok(entry, `Missing ${delay} ms timer`);
+    timers.delete(entry[0]);
+    entry[1].callback();
+    await setImmediate();
+  };
   return {
+    runTimer,
+    pendingDelays: () => [...timers.values()].map((timer) => timer.delay),
+    failAuth: (error: typeof authError) => (authError = error),
+    loading: () => render().loading,
     render,
     authenticate,
     publications,
@@ -992,6 +1012,55 @@ test("AuthContext clears favorites before publishing changed/null user and befor
   assert.equal(auth.render().user, null);
   if (typeof auth.cleanup === "function") {
     auth.cleanup();
+  }
+});
+
+test("a temporary authentication outage keeps the verified user and is retried, a rejection signs out", async () => {
+  const { store } = loadStore();
+  const auth = loadAuth(store);
+  await auth.authenticate("A");
+  for (const outage of [
+    { retryable: true },
+    { status: 429 },
+    { status: 503 },
+  ]) {
+    auth.failAuth(outage);
+    await auth.authenticate("A");
+    assert.equal(auth.render().user.id, "A");
+    assert.equal(auth.loading(), false);
+    assert.equal(store.getState().favoritesOwnerId, "A");
+    auth.failAuth(null);
+    await auth.runTimer(1000);
+    assert.equal(auth.render().user.id, "A");
+    assert.deepEqual(auth.pendingDelays(), []);
+  }
+  auth.failAuth({ status: 401 });
+  await auth.authenticate("A");
+  assert.equal(auth.render().user, null);
+  assert.equal(store.getState().favoritesOwnerId, null);
+  assert.deepEqual(auth.pendingDelays(), []);
+});
+
+test("a first visit during an outage recovers on retry and stops waiting when retries run out", async () => {
+  const { store } = loadStore();
+  for (const recovers of [true, false]) {
+    const auth = loadAuth(store);
+    auth.failAuth({ status: 503 });
+    await auth.authenticate("A");
+    assert.equal(auth.render().user, null);
+    assert.equal(auth.loading(), true);
+    if (recovers) {
+      auth.failAuth(null);
+      await auth.runTimer(1000);
+      assert.equal(auth.render().user.id, "A");
+    } else {
+      for (const delay of [1000, 3000, 10000]) {
+        await auth.runTimer(delay);
+      }
+      assert.equal(auth.render().user, null);
+      assert.deepEqual(auth.pendingDelays(), []);
+    }
+    assert.equal(auth.loading(), false);
   }
 });
 

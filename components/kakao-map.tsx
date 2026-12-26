@@ -27,7 +27,6 @@ interface KakaoMapProps {
   stores: Store[];
   userLocation?: { lat: number; lng: number } | null;
   enableClustering?: boolean;
-  center?: { lat: number; lng: number } | null;
   selectedStore?: Store | null;
   onStoreSelect?: (store: Store | null) => void;
   previewTitleRef?: Ref<HTMLHeadingElement>;
@@ -65,7 +64,6 @@ export default function KakaoMap({
   stores = [],
   userLocation,
   enableClustering = true,
-  center,
   selectedStore: propSelectedStore,
   onStoreSelect,
   previewTitleRef,
@@ -130,8 +128,14 @@ export default function KakaoMap({
   const userLocationMarkerRef = useRef<any>(null);
   const isMapDraggingRef = useRef(false);
   const [showSearchButton, setShowSearchButton] = useState(false);
-  const isManualSearchRef = useRef(false);
-  const savedZoomLevelRef = useRef<number | null>(null);
+  // '이 지역에서 검색'으로 찾은 위치. 사용자가 맞춰 둔 화면을 새 결과가 옮기지 않게 합니다.
+  const manualSearchRef = useRef<{
+    lat: number;
+    lng: number;
+    stores: Store[];
+  } | null>(null);
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
 
   const selectStore = useCallback((store: Store | null) => {
     const currentStore = reconcileSelectedStore(store, storesRef.current);
@@ -343,43 +347,13 @@ export default function KakaoMap({
   // 수동 검색 실행
   const handleManualSearch = useCallback(() => {
     if (map && onManualSearch) {
-      // 현재 줌 레벨 저장
-      const currentLevel = map.getLevel();
-      savedZoomLevelRef.current = currentLevel;
-
-      // 줌 레벨 제한 정보 확인
-      console.log("🔍 지도 줌 레벨 정보:", {
-        현재레벨: currentLevel,
-        최소레벨: map.getMinLevel ? map.getMinLevel() : "확인불가",
-        최대레벨: map.getMaxLevel ? map.getMaxLevel() : "확인불가",
-      });
-
-      // 수동 검색 모드 활성화 (ref 사용으로 re-render 방지)
-      isManualSearchRef.current = true;
-      console.log("🔴 수동 검색 모드 활성화:", isManualSearchRef.current);
-      console.log("💾 현재 줌 레벨 저장:", currentLevel);
-
       // 지도가 완전히 안정화될 때까지 잠시 대기
       setTimeout(() => {
         if (isCurrentMap(map) && onManualSearch) {
           const center = map.getCenter();
           const lat = center.getLat();
           const lng = center.getLng();
-          console.log("🎯 수동 검색 실행 - 최종 지도 중심점:", {
-            lat: lat.toFixed(8),
-            lng: lng.toFixed(8),
-            rawLat: lat,
-            rawLng: lng,
-            currentLevel: map.getLevel(),
-            savedLevel: savedZoomLevelRef.current,
-            isManualSearch: isManualSearchRef.current,
-            timestamp: new Date().toISOString(),
-          });
-          console.log("🗺️ 최종 지도 상태:", {
-            center: center,
-            level: map.getLevel(),
-            bounds: map.getBounds(),
-          });
+          manualSearchRef.current = { lat, lng, stores: storesRef.current };
           onManualSearch(lat, lng);
           setShowSearchButton(false);
         }
@@ -497,17 +471,11 @@ export default function KakaoMap({
 
       console.log("지도 초기화 완료:", newMap);
 
-      // center prop이 있으면 초기화 직후 중심점 설정
-      if (center) {
-        console.log("🎯 초기화 직후 지도 중심 설정:", center);
-        const centerLatLng = new window.kakao.maps.LatLng(
-          center.lat,
-          center.lng,
+      // 검색 위치가 있으면 초기화 직후 중심점 설정
+      if (userLocation) {
+        newMap.setCenter(
+          new window.kakao.maps.LatLng(userLocation.lat, userLocation.lng),
         );
-        newMap.setCenter(centerLatLng);
-        if (newMap.getLevel() > 5) {
-          newMap.setLevel(5);
-        }
       }
 
       // 지도 클릭 이벤트 - 선택된 가게 초기화
@@ -565,54 +533,28 @@ export default function KakaoMap({
     isVisible,
     handleMapMove,
     selectStore,
-    center,
+    userLocation,
     failMapInitialization,
     isCurrentMap,
   ]);
 
-  // center props로 지도 중심 이동 (지도 초기화 완료 후)
+  // userLocation 변경 시 지도 중심 업데이트 및 마커 추가
   useEffect(() => {
-    if (!map || !center || !window.kakao?.maps || !isVisible) {
-      return;
-    }
-
-    console.log("center props로 지도 중심 이동:", center);
-
-    // 지도가 완전히 초기화될 때까지 잠시 대기
-    const timer = setTimeout(() => {
-      try {
-        if (!isCurrentMap(map) || selectedStoreRef.current) {
-          return;
-        }
-        const centerLatLng = new window.kakao.maps.LatLng(
-          center.lat,
-          center.lng,
-        );
-        map.setCenter(centerLatLng);
-
-        // 약간의 줌 레벨 조정
-        if (map.getLevel() > 5) {
-          map.setLevel(5);
-        }
-
-        console.log("✅ 지도 중심 이동 완료:", center);
-      } catch (error) {
-        console.error("지도 중심 이동 중 오류:", error);
-      }
-    }, 300); // 300ms 대기
-
-    return () => clearTimeout(timer);
-  }, [center, map, isVisible, isCurrentMap]);
-
-  // userLocation 변경 시 지도 중심 업데이트 및 마커 추가 (center prop이 없을 때만)
-  useEffect(() => {
-    if (!map || !userLocation || !window.kakao?.maps || !isVisible || center) {
-      // center prop이 있으면 userLocation으로 지도 중심 이동하지 않음
+    if (!map || !userLocation || !window.kakao?.maps || !isVisible) {
       return;
     }
 
     console.log("사용자 위치로 지도 중심 설정:", userLocation);
-    console.log("수동 검색 모드 체크:", isManualSearchRef.current);
+
+    // 다른 방법으로 위치를 바꾸면 새 위치에 맞춰 화면을 다시 잡음
+    const manualSearch = manualSearchRef.current;
+    if (
+      manualSearch?.lat !== userLocation.lat ||
+      manualSearch.lng !== userLocation.lng
+    ) {
+      manualSearchRef.current = null;
+    }
+    setShowSearchButton(false);
 
     // 지도 중심을 사용자 위치로 설정
     const userLatLng = new window.kakao.maps.LatLng(
@@ -621,7 +563,7 @@ export default function KakaoMap({
     );
 
     // 수동 검색 중이 아닐 때만 지도 중심 이동
-    if (!isManualSearchRef.current && !selectedStoreRef.current) {
+    if (!manualSearchRef.current && !selectedStoreRef.current) {
       map.setCenter(userLatLng);
       console.log("✅ 지도 중심을 사용자 위치로 이동");
     } else {
@@ -654,7 +596,7 @@ export default function KakaoMap({
         userLocationMarkerRef.current = null;
       }
     };
-  }, [map, userLocation, isVisible, center]); // center 의존성 추가
+  }, [map, userLocation, isVisible]);
 
   // 패널 높이와 지도 가시성 변경에도 중심점을 유지하며 크기 재계산
   useEffect(() => {
@@ -947,23 +889,20 @@ export default function KakaoMap({
         }
         updateMarkerSelection();
 
-        // 수동 검색이 아닐 때만 지도 범위 자동 조정
-        console.log("🔍 범위 조정 체크:", {
-          storeCount: stores.length,
-          isManualSearch: isManualSearchRef.current,
-        });
-
+        // 이 지역 검색이 아닐 때만 지도 범위 자동 조정
+        const manualSearch = manualSearchRef.current;
         if (
           newMarkers.length > 0 &&
-          !isManualSearchRef.current &&
+          !manualSearch &&
           !selectedStoreRef.current
         ) {
           const bounds = new window.kakao.maps.LatLngBounds();
 
           // 사용자 위치가 있으면 포함
-          if (userLocation) {
+          const location = userLocationRef.current;
+          if (location) {
             bounds.extend(
-              new window.kakao.maps.LatLng(userLocation.lat, userLocation.lng),
+              new window.kakao.maps.LatLng(location.lat, location.lng),
             );
           }
 
@@ -975,77 +914,11 @@ export default function KakaoMap({
           // 지도 범위 설정
           map.setBounds(bounds);
           console.log("🗺️ 지도 범위 조정 완료 - 자동 핏");
-        } else if (isManualSearchRef.current) {
-          console.log(
-            "🔒 수동 검색 모드 - 현재 줌 레벨 유지, 범위 조정 건너뜀",
-          );
-          console.log("🔍 현재 줌 레벨:", map.getLevel());
+        }
 
-          // 저장된 줌 레벨로 복원 (다른 모든 작업 완료 후)
-          if (savedZoomLevelRef.current !== null) {
-            const beforeLevel = map.getLevel();
-            console.log("🔄 줌 레벨 복원 시작:", {
-              저장된레벨: savedZoomLevelRef.current,
-              현재레벨: beforeLevel,
-              차이: savedZoomLevelRef.current - beforeLevel,
-            });
-
-            const savedLevel = savedZoomLevelRef.current;
-            savedZoomLevelRef.current = null;
-
-            // 모든 지도 작업이 완료된 후 줌 레벨 복원
-            setTimeout(() => {
-              if (!isCurrentMap(map)) {
-                return;
-              }
-              console.log("⏰ 지연된 줌 레벨 복원 실행");
-              const beforeRestoreLevel = map.getLevel();
-
-              // 줌 레벨 유효성 검사 (카카오 맵은 1~14 레벨)
-              const validLevel = Math.max(1, Math.min(14, savedLevel));
-              if (validLevel !== savedLevel) {
-                console.log("⚠️ 줌 레벨 범위 조정:", {
-                  원본: savedLevel,
-                  조정됨: validLevel,
-                });
-              }
-
-              map.setLevel(validLevel);
-
-              // 복원 후 재확인
-              setTimeout(() => {
-                if (!isCurrentMap(map)) {
-                  return;
-                }
-                const afterLevel = map.getLevel();
-                console.log("✅ 최종 줌 레벨 복원 완료:", {
-                  복원전레벨: beforeRestoreLevel,
-                  요청한레벨: validLevel,
-                  실제레벨: afterLevel,
-                  성공여부: afterLevel === validLevel,
-                });
-
-                // 만약 복원이 실패했다면 한 번 더 시도
-                if (afterLevel !== validLevel) {
-                  console.log("⚠️ 줌 레벨 복원 실패, 재시도");
-                  map.setLevel(validLevel);
-
-                  // 최종 확인
-                  setTimeout(() => {
-                    if (!isCurrentMap(map)) {
-                      return;
-                    }
-                    const finalLevel = map.getLevel();
-                    console.log("🔄 재시도 후 최종 레벨:", finalLevel);
-                  }, 50);
-                }
-              }, 100);
-            }, 200); // 200ms 지연으로 다른 모든 작업 완료 대기
-          }
-
-          // 수동 검색 모드 해제
-          isManualSearchRef.current = false;
-          console.log("🟢 수동 검색 모드 해제:", isManualSearchRef.current);
+        // 이전 결과가 아니라 새 결과를 표시한 뒤에만 화면 고정을 해제
+        if (manualSearch && manualSearch.stores !== stores) {
+          manualSearchRef.current = null;
         }
       } catch (error) {
         console.error("❌ 마커 생성 전체 오류:", error);
@@ -1061,7 +934,6 @@ export default function KakaoMap({
   }, [
     map,
     stores,
-    userLocation,
     enableClustering,
     isVisible,
     isMapInitialized,

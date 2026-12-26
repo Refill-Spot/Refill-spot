@@ -119,6 +119,7 @@ function loadUi(surface: Surface, authenticated = false) {
       useReviews: () => ({
         reviews: [],
         loading: false,
+        loadFailed: false,
         submitting: false,
         myReview: null,
         averageRating: 0,
@@ -134,6 +135,7 @@ function loadUi(surface: Surface, authenticated = false) {
       }),
     },
     "@/components/ui/use-toast": { useToast: () => ({ toast: unexpected }) },
+    "@/lib/image-upload": { uploadReviewImages: unexpected },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/utils": utils,
   };

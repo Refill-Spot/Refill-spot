@@ -29,20 +29,16 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { LocationDialog } from "./location-dialog";
 import { SearchInput } from "./search-input";
 
 interface MobileHeaderProps {
   onMenuClick: () => void;
   onFilterClick: () => void;
-  onCustomLocationSet?: (lat: number, lng: number, radius: number) => void;
   currentLocationInfo?: {
     address: string;
     distance: number;
   } | null;
-  isLocationDialogOpen: boolean;
   onLocationDialogOpen: () => void;
-  onLocationDialogClose: () => void;
   onPlaceSelect?: (place: LocationResult) => void;
   onSearch?: (query: string) => void;
 }
@@ -50,11 +46,8 @@ interface MobileHeaderProps {
 export function MobileHeader({
   onMenuClick,
   onFilterClick,
-  onCustomLocationSet,
   currentLocationInfo,
-  isLocationDialogOpen,
   onLocationDialogOpen,
-  onLocationDialogClose,
   onPlaceSelect,
   onSearch,
 }: MobileHeaderProps) {
@@ -189,12 +182,6 @@ export function MobileHeader({
           </div>
         </DialogContent>
       </Dialog>
-
-      <LocationDialog
-        isOpen={isLocationDialogOpen}
-        onClose={onLocationDialogClose}
-        onCustomLocationSet={onCustomLocationSet}
-      />
     </>
   );
 }

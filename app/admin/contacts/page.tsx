@@ -69,7 +69,7 @@ const typeMap = {
 export default function AdminContactsPage() {
   const router = useRouter();
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
 
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -185,7 +185,7 @@ export default function AdminContactsPage() {
   const checkAdminStatus = useCallback(async () => {
     try {
       if (!userId) {
-        router.push("/login");
+        router.push("/login?returnUrl=%2Fadmin%2Fcontacts");
         return;
       }
 
@@ -211,8 +211,11 @@ export default function AdminContactsPage() {
   }, [userId, router]);
 
   useEffect(() => {
-    checkAdminStatus();
-  }, [checkAdminStatus]);
+    // 로그인 확인이 끝나기 전에는 로그인하지 않은 것으로 판단하지 않습니다.
+    if (!authLoading) {
+      checkAdminStatus();
+    }
+  }, [authLoading, checkAdminStatus]);
 
   useEffect(() => {
     if (isAdmin && !isAdminChecking) {

@@ -619,6 +619,7 @@ type RecommendedStoreRow = Pick<
   | "image_urls"
   | "naver_place_id"
   | "kakao_place_id"
+  | "phone_number"
 > & {
   categories: Json | null;
   distance_km: number | null;

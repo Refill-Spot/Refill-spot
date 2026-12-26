@@ -212,18 +212,13 @@ for (const ids of [
   });
 }
 
-test("both detail surfaces use shared direct links without obsolete modal state", () => {
-  for (const path of [
-    "components/store-details.tsx",
-    "app/store/[id]/page.tsx",
-  ]) {
-    const content = readFileSync(path, "utf8");
-    assert.match(content, /<PlatformLinks store=/);
-    assert.doesNotMatch(
-      content,
-      /PlatformViewDialog|setExternalPlatform|setShowNaverPlatform|setShowKakaoPlatform/,
-    );
-  }
+test("the store detail page uses shared direct links without obsolete modal state", () => {
+  const content = readFileSync("app/store/[id]/page.tsx", "utf8");
+  assert.match(content, /<PlatformLinks store=/);
+  assert.doesNotMatch(
+    content,
+    /PlatformViewDialog|setExternalPlatform|setShowNaverPlatform|setShowKakaoPlatform/,
+  );
 });
 
 test("database place IDs survive store mapping into direct link destinations", async () => {

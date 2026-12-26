@@ -127,6 +127,8 @@ export default function KakaoMap({
   const [locationError, setLocationError] = useState<string | null>(null);
   const userLocationMarkerRef = useRef<any>(null);
   const isMapDraggingRef = useRef(false);
+  // 가게 범위에 맞추는 동안 생기는 확대·축소는 사용자가 지도를 움직인 것이 아닙니다.
+  const isFittingBoundsRef = useRef(false);
   const [showSearchButton, setShowSearchButton] = useState(false);
   // '이 지역에서 검색'으로 찾은 위치. 사용자가 맞춰 둔 화면을 새 결과가 옮기지 않게 합니다.
   const manualSearchRef = useRef<{
@@ -509,7 +511,11 @@ export default function KakaoMap({
 
       // 지도 줌 변경 이벤트 - 검색 버튼 표시
       const handleZoomChange = () => {
-        if (isCurrentMap(newMap) && !isMapDraggingRef.current) {
+        if (
+          isCurrentMap(newMap) &&
+          !isMapDraggingRef.current &&
+          !isFittingBoundsRef.current
+        ) {
           // 드래그 중이 아닐 때만 위치 변경 처리 (줌만 변경된 경우)
           const center = newMap.getCenter();
           const lat = center.getLat();
@@ -911,8 +917,13 @@ export default function KakaoMap({
             bounds.extend(marker.getPosition());
           });
 
-          // 지도 범위 설정
-          map.setBounds(bounds);
+          // 지도 범위 설정. zoom_changed는 setBounds가 끝나기 전에 발생합니다.
+          isFittingBoundsRef.current = true;
+          try {
+            map.setBounds(bounds);
+          } finally {
+            isFittingBoundsRef.current = false;
+          }
           console.log("🗺️ 지도 범위 조정 완료 - 자동 핏");
         }
 

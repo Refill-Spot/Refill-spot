@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
+import { uploadReviewImages } from "@/lib/image-upload";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
 import { isValidInternalUrl } from "@/lib/utils";
 import { Star, Upload, X, ImageIcon, Plus, Minus } from "lucide-react";
@@ -25,8 +26,6 @@ import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-
-const menuOptions = ["바지락칼국수", "양푼보리밥", "영양밥", "해물파전"];
 
 interface ReviewWriteDialogProps {
   open: boolean;
@@ -116,6 +115,12 @@ export function ReviewWriteDialog({
   const [customMenu, setCustomMenu] = useState<string>("");
   const [storeMenus, setStoreMenus] = useState<string[]>([]);
   const [customMenuList, setCustomMenuList] = useState<string[]>([]);
+  const [customKeyword, setCustomKeyword] = useState("");
+  // 등록된 메뉴가 없는 가게는 고를 메뉴가 없으므로 필수로 받지 않습니다.
+  const menuMissing =
+    storeMenus.length > 0 &&
+    selectedMenus.length === 0 &&
+    (!existingReview || modifiedMetadata.current.has("menus"));
 
   // 키워드 및 메뉴 옵션
   const restaurantKeywords = [
@@ -194,6 +199,7 @@ export function ReviewWriteDialog({
     setSelectedMenuImages([]);
     setMenuImagePreviewUrls([]);
     setSelectedKeywords(existingReview?.keywords || []);
+    setCustomKeyword("");
     setSelectedAtmosphere(existingReview?.atmosphere || []);
     setDetailedRatings({
       taste: existingReview?.detailedRatings?.taste ?? 3,
@@ -228,6 +234,7 @@ export function ReviewWriteDialog({
       setSelectedMenuImages([]);
       setMenuImagePreviewUrls([]);
       setSelectedKeywords([]);
+      setCustomKeyword("");
       setSelectedAtmosphere([]);
       setDetailedRatings({ taste: 3, price: 3, service: 3 });
       setSelectedMenus([]);
@@ -238,79 +245,35 @@ export function ReviewWriteDialog({
 
   // 가게 메뉴 정보 불러오기
   useEffect(() => {
+    let cancelled = false;
     const fetchStoreMenus = async () => {
-      if (storeId) {
-        try {
-          const response = await fetch(`/api/stores/${storeId}`);
-          if (response.ok) {
-            const data = await response.json();
-            console.log("=== Store API Response Debug ===");
-            console.log("API Success:", data.success);
-            console.log("Store data exists:", !!data.data);
-            console.log("refillItems:", data.data?.refillItems);
-            console.log(
-              "refillItems count:",
-              data.data?.refillItems?.length || 0,
-            );
-
-            if (data.success && data.data) {
-              // refillItems를 메뉴로 사용
-              let menus = [];
-              const refillItems = data.data.refillItems;
-
-              if (refillItems && Array.isArray(refillItems)) {
-                console.log("Processing", refillItems.length, "refill items");
-
-                // order 속성으로 정렬 후 name 속성 추출
-                const sortedItems = refillItems
-                  .filter(
-                    (item) => item && typeof item === "object" && item.name,
-                  )
-                  .sort((a, b) => {
-                    const orderA = a.order || 999; // order가 없으면 맨 뒤로
-                    const orderB = b.order || 999;
-                    return orderA - orderB;
-                  });
-
-                menus = sortedItems.map((item: any) => {
-                  console.log(
-                    "Extracted menu (order:",
-                    item.order + "):",
-                    item.name,
-                  );
-                  return item.name;
-                });
-
-                console.log("Sorted menu names:", menus);
-              } else {
-                console.log("No valid refillItems found, using default menus");
-              }
-
-              console.log("Final parsed menus:", menus);
-
-              if (menus.length > 0) {
-                setStoreMenus(menus);
-              } else {
-                // 리필 아이템이 없으면 기본 메뉴 사용
-                setStoreMenus(menuOptions);
-              }
-            } else {
-              console.log("No data or not successful");
-              setStoreMenus(menuOptions);
-            }
-          } else {
-            console.log("Response not OK:", response.status);
-            setStoreMenus(menuOptions);
-          }
-        } catch (error) {
-          console.error("메뉴 정보 로딩 실패:", error);
-          // 기본 메뉴 옵션 사용
-          setStoreMenus(menuOptions);
+      let menus: string[] = [];
+      try {
+        const response = await fetch(`/api/stores/${storeId}`);
+        const data = response.ok ? await response.json() : null;
+        const refillItems = data?.success ? data.data?.refillItems : null;
+        if (Array.isArray(refillItems)) {
+          const names = refillItems
+            .filter(
+              (item) => typeof item?.name === "string" && item.name.trim(),
+            )
+            // order가 없는 메뉴는 맨 뒤에 둡니다.
+            .sort((a, b) => (a.order || 999) - (b.order || 999))
+            .map((item): string => item.name);
+          menus = [...new Set(names)];
         }
+      } catch (error) {
+        console.error("메뉴 정보 로딩 실패:", error);
+      }
+      if (!cancelled) {
+        setStoreMenus(menus);
       }
     };
 
     fetchStoreMenus();
+    return () => {
+      cancelled = true;
+    };
   }, [storeId]);
 
   // 키워드 토글 함수
@@ -358,7 +321,11 @@ export function ReviewWriteDialog({
 
   // 커스텀 메뉴 추가
   const handleAddCustomMenu = () => {
-    if (customMenu.trim() && !customMenuList.includes(customMenu.trim())) {
+    if (
+      customMenu.trim() &&
+      !customMenuList.includes(customMenu.trim()) &&
+      !storeMenus.includes(customMenu.trim())
+    ) {
       const newMenu = customMenu.trim();
       modifiedMetadata.current.add("menus");
       setCustomMenuList((prev) => [...prev, newMenu]);
@@ -378,52 +345,34 @@ export function ReviewWriteDialog({
     } else {
       toast({
         title: "중복 메뉴",
-        description: "이미 추가된 메뉴입니다.",
+        description: "이미 목록에 있는 메뉴입니다.",
         variant: "destructive",
       });
     }
   };
 
+  // 직접 입력한 편의시설 키워드 추가
+  const handleAddCustomKeyword = () => {
+    const keyword = customKeyword.trim();
+    if (!keyword || selectedKeywords.includes(keyword)) {
+      toast({
+        title: keyword ? "중복 키워드" : "입력 오류",
+        description: keyword
+          ? "이미 선택한 키워드입니다."
+          : "키워드를 입력해주세요.",
+        variant: "destructive",
+      });
+      return;
+    }
+    toggleKeyword(keyword, "restaurant");
+    setCustomKeyword("");
+  };
+
   // 이미지 업로드
   const uploadImages = async (files: File[]): Promise<string[]> => {
-    const pendingFiles = files.filter(
-      (file) => !uploadedImages.current.has(file),
-    );
-    if (pendingFiles.length === 0) {
-      return files.map((file) => uploadedImages.current.get(file)!);
-    }
-
     setUploadingImages(true);
     try {
-      const formData = new FormData();
-      pendingFiles.forEach((file) => {
-        formData.append("images", file);
-      });
-
-      const response = await fetch("/api/reviews/images/upload", {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "이미지 업로드에 실패했습니다.");
-      }
-
-      const data = await response.json();
-      if (
-        !Array.isArray(data?.imageUrls) ||
-        data.imageUrls.length !== pendingFiles.length ||
-        data.imageUrls.some(
-          (url: unknown) => typeof url !== "string" || !url.trim(),
-        )
-      ) {
-        throw new Error("이미지 업로드에 실패했습니다.");
-      }
-      pendingFiles.forEach((file, index) => {
-        uploadedImages.current.set(file, data.imageUrls[index]);
-      });
-      return files.map((file) => uploadedImages.current.get(file)!);
+      return await uploadReviewImages(files, uploadedImages.current);
     } finally {
       setUploadingImages(false);
     }
@@ -446,10 +395,7 @@ export function ReviewWriteDialog({
       return;
     }
 
-    if (
-      (!existingReview || modifiedMetadata.current.has("menus")) &&
-      selectedMenus.length === 0
-    ) {
+    if (menuMissing) {
       toast({
         title: "메뉴를 선택해주세요",
         description: "드신 음식을 하나 이상 선택해주세요.",
@@ -549,6 +495,7 @@ export function ReviewWriteDialog({
       setSelectedMenuImages([]);
       setMenuImagePreviewUrls([]);
       setSelectedKeywords([]);
+      setCustomKeyword("");
       setSelectedAtmosphere([]);
       setDetailedRatings({ taste: 3, price: 3, service: 3 });
       setSelectedMenus([]);
@@ -983,33 +930,32 @@ export function ReviewWriteDialog({
 
             <div className="space-y-3">
               {/* 가게 메뉴 */}
-              {(storeMenus.length > 0 ? storeMenus : menuOptions).map(
-                (menu) => (
-                  <div
-                    key={menu}
-                    className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-gray-50"
-                  >
-                    <Checkbox
-                      id={menu}
-                      checked={selectedMenus.includes(menu)}
-                      disabled={reviewBusy}
-                      onCheckedChange={() => toggleMenu(menu)}
-                    />
-                    <Label htmlFor={menu} className="flex-1 cursor-pointer">
-                      {menu}
-                    </Label>
-                  </div>
-                ),
+              {storeMenus.length === 0 && (
+                <p className="text-sm text-gray-500">
+                  이 가게는 등록된 메뉴가 없습니다. 드신 음식이 있으면 아래에
+                  직접 입력해주세요.
+                </p>
               )}
+              {storeMenus.map((menu) => (
+                <div
+                  key={menu}
+                  className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-gray-50"
+                >
+                  <Checkbox
+                    id={menu}
+                    checked={selectedMenus.includes(menu)}
+                    disabled={reviewBusy}
+                    onCheckedChange={() => toggleMenu(menu)}
+                  />
+                  <Label htmlFor={menu} className="flex-1 cursor-pointer">
+                    {menu}
+                  </Label>
+                </div>
+              ))}
 
               {/* 커스텀 추가된 메뉴들 */}
               {customMenuList
-                .filter(
-                  (menu) =>
-                    !(
-                      storeMenus.length > 0 ? storeMenus : menuOptions
-                    ).includes(menu),
-                )
+                .filter((menu) => !storeMenus.includes(menu))
                 .map((menu) => (
                   <div
                     key={`custom-${menu}`}
@@ -1072,7 +1018,9 @@ export function ReviewWriteDialog({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      handleAddCustomMenu();
+                      if (!e.nativeEvent?.isComposing) {
+                        handleAddCustomMenu();
+                      }
                     }
                   }}
                   className="flex-1"
@@ -1129,7 +1077,12 @@ export function ReviewWriteDialog({
               있었나요? (복수 선택 가능)
             </h3>
             <div className="flex flex-wrap gap-2">
-              {restaurantKeywords.map((keyword) => (
+              {[
+                ...restaurantKeywords,
+                ...selectedKeywords.filter(
+                  (keyword) => !restaurantKeywords.includes(keyword),
+                ),
+              ].map((keyword) => (
                 <button
                   key={keyword}
                   type="button"
@@ -1148,11 +1101,26 @@ export function ReviewWriteDialog({
             <div className="mt-4">
               <Input
                 placeholder="위 항목에 없는 키워드 직접 입력"
+                aria-label="편의시설 키워드 직접 입력"
+                value={customKeyword}
+                disabled={reviewBusy}
+                onChange={(e) => setCustomKeyword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    // 한글 조합을 끝내는 Enter에는 추가하지 않습니다.
+                    if (!e.nativeEvent?.isComposing) {
+                      handleAddCustomKeyword();
+                    }
+                  }
+                }}
                 className="w-full"
               />
               <Button
                 type="button"
                 className="mt-2 bg-black text-white hover:bg-gray-800"
+                onClick={handleAddCustomKeyword}
+                disabled={reviewBusy}
               >
                 추가
               </Button>
@@ -1355,8 +1323,7 @@ export function ReviewWriteDialog({
               disabled={
                 submitting ||
                 uploadingImages ||
-                ((!existingReview || modifiedMetadata.current.has("menus")) &&
-                  selectedMenus.length === 0) ||
+                menuMissing ||
                 review.rating === 0
               }
             >

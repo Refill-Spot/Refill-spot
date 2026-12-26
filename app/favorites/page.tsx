@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { invalidateFavorites } from "@/hooks/use-favorites";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
 import { summarizeBusinessHours, weekdayOf } from "@/lib/business-hours";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
@@ -107,6 +108,7 @@ export default function FavoritesPage() {
 
     try {
       await toggleFavorite(storeId, user.id);
+      invalidateFavorites();
       if (!isCurrentOwner()) {
         return;
       }

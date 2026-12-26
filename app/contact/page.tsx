@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
-import { contactSubmissionSchema, getContactToday } from "@/lib/validations";
+import { contactSubmissionSchema } from "@/lib/validations";
 import { ArrowLeft, Mail, Store } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -313,7 +313,6 @@ export default function ContactPage() {
                         id="observedDate"
                         name="observedDate"
                         type="date"
-                        max={getContactToday()}
                         value={formData.observedDate}
                         onChange={handleInputChange}
                       />

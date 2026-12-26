@@ -13,7 +13,9 @@ import { Label } from "@/components/ui/label";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { useLocationSearch } from "@/hooks/use-location-search";
 import { Loader2, MapPin, Navigation } from "lucide-react";
-import { useEffect, useState } from "react";
+import type { PopularLocation } from "@/lib/geocoding";
+import type { LocationResult } from "@/lib/location-search";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PopularLocations } from "./popular-locations";
 import { SearchInput } from "./search-input";
 
@@ -29,6 +31,7 @@ export function LocationDialog({
   onCustomLocationSet,
 }: LocationDialogProps) {
   const [isUsingCurrentLocation, setIsUsingCurrentLocation] = useState(false);
+  const currentLocationRequest = useRef(0);
 
   const { getLocationQuick } = useGeolocation();
 
@@ -45,18 +48,37 @@ export function LocationDialog({
     onDialogClose: onClose,
   });
 
+  // 다른 위치를 고르거나 창을 닫은 뒤 늦게 온 현재 위치는 쓰지 않는다.
+  const cancelCurrentLocation = useCallback(() => {
+    currentLocationRequest.current++;
+    setIsUsingCurrentLocation(false);
+  }, []);
+
   useEffect(() => {
     if (!isOpen) {
+      cancelCurrentLocation();
       setSelectedPlace(null);
     }
-  }, [isOpen, setSelectedPlace]);
+  }, [isOpen, cancelCurrentLocation, setSelectedPlace]);
+
+  const handleSearchSelect = (place: LocationResult) => {
+    cancelCurrentLocation();
+    handlePlaceSelect(place);
+  };
+
+  const handlePopularSelect = (location: PopularLocation) => {
+    cancelCurrentLocation();
+    return handlePopularLocationSelect(location);
+  };
 
   const handleCurrentLocationClick = async () => {
+    const request = ++currentLocationRequest.current;
+    const isCurrent = () => currentLocationRequest.current === request;
     setSelectedPlace(null);
     setIsUsingCurrentLocation(true);
     try {
       const position = await getLocationQuick();
-      if (position) {
+      if (position && isCurrent()) {
         handlePlaceSelect({
           id: "current-location",
           name: "현재 위치",
@@ -68,7 +90,9 @@ export function LocationDialog({
     } catch (error) {
       console.error("현재 위치 가져오기 실패:", error);
     } finally {
-      setIsUsingCurrentLocation(false);
+      if (isCurrent()) {
+        setIsUsingCurrentLocation(false);
+      }
     }
   };
 
@@ -124,7 +148,7 @@ export function LocationDialog({
           <div className="space-y-3">
             <Label htmlFor="location-search">지역 검색</Label>
             <SearchInput
-              onPlaceSelect={handlePlaceSelect}
+              onPlaceSelect={handleSearchSelect}
               placeholder="지역, 주소를 입력하세요"
             />
           </div>
@@ -161,7 +185,7 @@ export function LocationDialog({
           </div>
 
           {/* 인기 지역 */}
-          <PopularLocations onLocationSelect={handlePopularLocationSelect} />
+          <PopularLocations onLocationSelect={handlePopularSelect} />
 
           {/* 선택된 장소 표시 */}
           {selectedPlace && (

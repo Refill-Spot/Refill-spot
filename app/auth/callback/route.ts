@@ -1,5 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
+import {
+  keepSessionLifetime,
+  SESSION_ONLY_COOKIE,
+} from "@/lib/supabase/session-lifetime";
 import { getSafeReturnUrl } from "@/lib/utils";
 
 export async function GET(request: NextRequest) {
@@ -55,6 +59,7 @@ export async function GET(request: NextRequest) {
       const response = NextResponse.redirect(new URL(redirectUrl, request.url));
 
       // 쿠키를 올바르게 설정할 수 있는 Supabase 클라이언트 생성
+      const sessionOnly = request.cookies.has(SESSION_ONLY_COOKIE);
       const supabase = createServerClient(
         process.env.SUPABASE_URL!,
         process.env.SUPABASE_ANON_KEY!,
@@ -66,7 +71,11 @@ export async function GET(request: NextRequest) {
             setAll(cookiesToSet, headers) {
               for (const { name, value, options } of cookiesToSet) {
                 request.cookies.set(name, value);
-                response.cookies.set(name, value, options);
+                response.cookies.set(
+                  name,
+                  value,
+                  keepSessionLifetime(options, sessionOnly),
+                );
               }
               for (const [name, value] of Object.entries(headers)) {
                 response.headers.set(name, value);

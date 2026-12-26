@@ -1,6 +1,5 @@
 "use client";
 
-import Sidebar from "@/components/sidebar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,13 +8,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-} from "@/components/ui/sheet";
 import { useAuth } from "@/contexts/AuthContext";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { useLocationSearch } from "@/hooks/use-location-search";
@@ -34,22 +26,12 @@ import { DesktopHeader } from "./header/desktop-header";
 import { LocationDialog } from "./header/location-dialog";
 import { MobileHeader } from "./header/mobile-header";
 
-// 필터 타입 정의
-interface FilterOptions {
-  categories?: string[];
-  maxDistance?: number;
-  minRating?: number;
-  latitude?: number;
-  longitude?: number;
-}
-
 interface HeaderProps {
   onSearch?: (query: string) => void;
   onLocationRequest?: () => void;
   onCustomLocationSet?: (lat: number, lng: number, radius: number) => void;
   userLocation?: { lat: number; lng: number } | null;
   onFilterToggle?: () => void;
-  onApplyFilters?: (filters: FilterOptions) => void;
 }
 
 export default function Header({
@@ -58,7 +40,6 @@ export default function Header({
   onCustomLocationSet,
   userLocation,
   onFilterToggle,
-  onApplyFilters,
 }: HeaderProps) {
   const router = useRouter();
   const { user, profile, loading, signOut } = useAuth();
@@ -110,34 +91,6 @@ export default function Header({
       }
     } catch (error) {
       console.error("현재 위치 가져오기 실패:", error);
-    }
-  };
-
-  const handleApplyFiltersInternal = (filters: FilterOptions) => {
-    if (onApplyFilters) {
-      onApplyFilters(filters);
-    } else {
-      const params = new URLSearchParams();
-
-      if (filters.categories && filters.categories.length > 0) {
-        params.set("categories", filters.categories.join(","));
-      }
-
-      if (filters.maxDistance) {
-        params.set("distance", filters.maxDistance.toString());
-      }
-
-      if (filters.minRating) {
-        params.set("rating", filters.minRating.toString());
-      }
-
-      if (filters.latitude && filters.longitude) {
-        params.set("lat", filters.latitude.toString());
-        params.set("lng", filters.longitude.toString());
-      }
-
-      const queryString = params.toString();
-      router.push(queryString ? `/?${queryString}` : "/");
     }
   };
 
@@ -335,19 +288,6 @@ export default function Header({
         onClose={handleLocationDialogClose}
         onCustomLocationSet={onCustomLocationSet}
       />
-
-      {/* 사이드바 */}
-      <Sheet>
-        <SheetTrigger asChild>
-          <div className="hidden" />
-        </SheetTrigger>
-        <SheetContent side="left" className="w-80">
-          <SheetHeader>
-            <SheetTitle>메뉴</SheetTitle>
-          </SheetHeader>
-          <Sidebar onApplyFilters={handleApplyFiltersInternal} />
-        </SheetContent>
-      </Sheet>
     </header>
   );
 }

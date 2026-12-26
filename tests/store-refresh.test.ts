@@ -212,7 +212,11 @@ test("legacy name accepts only an exact neighborhood suffix proved by either add
     const before = structuredClone({ current, source });
     const result = decision(current, source);
     assert.equal(result.status, "update");
-    assert.equal(result.updates.address, sourceAddress);
+    // An address that already has the building number keeps its own details.
+    assert.equal(
+      result.updates.address,
+      address.includes("신내로 10 ") ? undefined : sourceAddress,
+    );
     assert.ok(
       result.reasons.includes(
         "legacy-neighborhood-suffix-district-unique-phone-road-match",
@@ -1532,6 +1536,89 @@ test("confirmed child-only offerings remain eligible when no parsed nonchild men
       [["초등학생 무한리필", 14900]],
     );
   }
+});
+
+test("student-only offerings cannot replace an adult price, but 중학생 이상 is an adult price", () => {
+  const refill_items = [
+    { ...oldMenu[0], name: "성인 무한리필", price: "11,900원", price_numeric: 11900 },
+  ];
+  for (const [name, status] of [
+    ["중,고등학생 무한리필", "hold"],
+    ["청소년 무한리필", "hold"],
+    ["중학생 이상 무한리필", "update"],
+  ]) {
+    const result = decision(
+      row({ refill_items }),
+      observation({
+        eligibility: confirmedEligibility([offering(name, "12,900원")]),
+      }),
+    );
+    assert.equal(result.fields.refill_items.status, status, name);
+  }
+});
+
+test("a stored refill or child price still listed on the source page is never dropped", () => {
+  const item = (name: string, amount: number) => ({
+    ...oldMenu[0],
+    name,
+    price: `${amount.toLocaleString("en-US")}원`,
+    price_numeric: amount,
+  });
+  const extracted = item("돼지한판 무한리필", 18900);
+  const menuDecision = (
+    stored: ReturnType<typeof item>,
+    listed: ReturnType<typeof item>[],
+  ) =>
+    decision(
+      row({ refill_items: [extracted, stored] }),
+      observation({
+        menuItems: listed,
+        eligibility: confirmedEligibility([
+          offering(extracted.name, extracted.price),
+        ]),
+      }),
+    );
+  for (const [stored, listed] of [
+    [item("돼지한판 무한리필 유아", 9900), item("유아(4세~9세) 돼지", 9900)],
+    [item("무한리필 삼겹+목살", 16900), item("무한리필 삼겹+목살", 16900)],
+    [item("미취학 아동 이용요금", 5900), item("미취학 아동 이용요금", 5900)],
+  ]) {
+    const held = menuDecision(stored, [extracted, listed]);
+    assert.deepEqual(held.fields.refill_items, {
+      status: "hold",
+      reason: "refill-offering-still-listed-existing-preserved",
+    });
+    assert.equal(Object.hasOwn(held.updates, "refill_items"), false);
+    // Once the page itself stops listing the price, the removal is genuine.
+    assert.equal(
+      menuDecision(stored, [extracted]).updates.refill_items?.length,
+      1,
+    );
+  }
+  const side = item("눈꽃치즈", 4500);
+  assert.equal(
+    menuDecision(side, [extracted, side]).updates.refill_items?.length,
+    1,
+  );
+});
+
+test("the same building keeps stored address details while a real move still updates", () => {
+  const stored = "서울특별시 강남구 테헤란로 10, 7층 701호 (역삼동, 맛집빌딩)";
+  const same = decision(
+    row({ address: stored }),
+    observation({ address: "서울 강남구 테헤란로 10" }),
+  );
+  assert.deepEqual(same.fields.address, {
+    status: "hold",
+    reason: "same-building-address-detail-preserved",
+  });
+  assert.equal(Object.hasOwn(same.updates, "address"), false);
+  const moved = "서울 강남구 테헤란로 12 (역삼동)";
+  assert.equal(
+    decision(row({ address: stored }), observation({ address: moved })).updates
+      .address,
+    moved,
+  );
 });
 
 test("ordinary priced menus cannot imply unlimited-refill eligibility", () => {

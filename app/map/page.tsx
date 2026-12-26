@@ -989,7 +989,6 @@ function HomeContent() {
           onCustomLocationSet={setCustomLocation}
           userLocation={userLocation}
           onFilterToggle={handleFilterToggle}
-          onApplyFilters={handleApplyFilters}
         />
 
         <div

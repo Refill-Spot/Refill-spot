@@ -12,6 +12,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { REPORT_REASONS } from "@/lib/review-report";
 import { useState } from "react";
 
 interface ReviewReportDialogProps {
@@ -20,15 +21,6 @@ interface ReviewReportDialogProps {
   onSubmit: (reason: string, description?: string) => Promise<boolean>;
   submitting?: boolean;
 }
-
-const REPORT_REASONS = [
-  { value: "spam", label: "스팸 또는 광고" },
-  { value: "inappropriate", label: "부적절한 내용" },
-  { value: "harassment", label: "괴롭힘 또는 욕설" },
-  { value: "fake", label: "가짜 리뷰" },
-  { value: "offensive", label: "혐오 발언" },
-  { value: "other", label: "기타" },
-];
 
 export function ReviewReportDialog({
   open,
@@ -41,8 +33,8 @@ export function ReviewReportDialog({
 
   const handleSubmit = async () => {
     if (!reason) {
-return;
-}
+      return;
+    }
 
     const success = await onSubmit(reason, description.trim() || undefined);
     if (success) {
@@ -84,7 +76,10 @@ return;
               {REPORT_REASONS.map((item) => (
                 <div key={item.value} className="flex items-center space-x-2">
                   <RadioGroupItem value={item.value} id={item.value} />
-                  <Label htmlFor={item.value} className="text-sm cursor-pointer">
+                  <Label
+                    htmlFor={item.value}
+                    className="text-sm cursor-pointer"
+                  >
                     {item.label}
                   </Label>
                 </div>

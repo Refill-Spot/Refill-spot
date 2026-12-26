@@ -811,9 +811,9 @@ test("map page sends zero coordinates through the actual API URL and filter appl
 test("map page falls back only for omitted coordinates, never explicit clearing or invalid coordinate pairs", async () => {
   const omitted = loadMapPage("lat=0&lng=0");
   await setImmediate();
-  omitted
-    .header()
-    .props.onApplyFilters({ categories: ["카페"], maxDistance: 2 });
+  elements(omitted.render())
+    .find((item) => item.type === "SearchFilters")!
+    .props.onApplyFilters({ categories: ["카페"], maxDistance: 2 }, "filters");
   await setImmediate();
   const params = new URLSearchParams(omitted.calls.at(-1)?.split("?")[1]);
   assert.equal(params.get("lat"), "0");
@@ -826,11 +826,12 @@ test("map page falls back only for omitted coordinates, never explicit clearing 
     await setImmediate();
     const originalCalls = harness.calls.length;
     const originalSaves = harness.saved.length;
-    harness.header().props.onApplyFilters({
-      ...filters,
-      categories: ["카페"],
-      maxDistance: undefined,
-    });
+    elements(harness.render())
+      .find((item) => item.type === "SearchFilters")!
+      .props.onApplyFilters(
+        { ...filters, categories: ["카페"], maxDistance: undefined },
+        "filters",
+      );
     await setImmediate();
     assert.equal(harness.calls.length, originalCalls);
     assert.equal(harness.saved.length, originalSaves);

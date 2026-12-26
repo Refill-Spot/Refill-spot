@@ -470,8 +470,28 @@ function storedMenus(value: unknown): unknown {
 
 function isChildOnlyMenu(item: MenuItem): boolean {
   return (
-    /초등|미취학|어린이|아동|유아/.test(item.name) &&
-    !/성인|대인/.test(item.name)
+    !/성인|대인/.test(item.name) &&
+    (/초등|미취학|어린이|아동|유아/.test(item.name) ||
+      // "중학생 이상" is the adult price, not a student discount.
+      (/중학생|고등학생|중\s*[,·/]?\s*고등|청소년/.test(item.name) &&
+        !/이상/.test(item.name)))
+  );
+}
+
+// The eligibility extract can miss offerings the page still lists. A stored refill
+// or child price is only obsolete when the page itself no longer shows that price.
+function dropsListedOffering(
+  existing: MenuItem[] | null,
+  next: MenuItem[],
+  listed: StoreLiveObservation["menuItems"],
+): boolean {
+  return Boolean(
+    existing?.some(
+      (item) =>
+        (/무한|무제한|리필|뷔페/.test(item.name) || isChildOnlyMenu(item)) &&
+        !next.some((entry) => entry.price_numeric === item.price_numeric) &&
+        listed?.some((entry) => entry.price_numeric === item.price_numeric),
+    ),
   );
 }
 
@@ -950,7 +970,20 @@ export function buildStoreRefreshPlan(
     const hold = (field: StoreRefreshField, reason: string) => {
       decision.fields[field] = { status: "hold", reason };
     };
-    set("address", sourceAddress.address, "verified-full-source-address");
+    if (
+      currentAddress.roadNumber &&
+      currentAddress.road === sourceAddress.road &&
+      currentAddress.roadNumber === sourceAddress.roadNumber &&
+      parsedCurrentAddress === currentAddress &&
+      !legacyDistrictOffice &&
+      currentAddress.address !== sourceAddress.address
+    ) {
+      // Same building: keep the stored floor, unit and neighborhood details.
+      // Malformed district labels still need the source address.
+      hold("address", "same-building-address-detail-preserved");
+    } else {
+      set("address", sourceAddress.address, "verified-full-source-address");
+    }
     if (!sourcePhone) {
       hold("phone_number", "source-phone-missing-or-malformed");
     } else if (virtualException) {
@@ -980,6 +1013,13 @@ export function buildStoreRefreshPlan(
         hold(
           "refill_items",
           "refill-partial-child-only-offerings-existing-preserved",
+        );
+      } else if (
+        dropsListedOffering(existing, refill.items, source.menuItems)
+      ) {
+        hold(
+          "refill_items",
+          "refill-offering-still-listed-existing-preserved",
         );
       } else {
         set("refill_items", refill.items, refill.reason);

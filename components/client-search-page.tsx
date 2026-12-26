@@ -73,6 +73,7 @@ export default function ClientSearchPage() {
         onSearch={searchStores}
         onLocationRequest={getCurrentLocation}
         onCustomLocationSet={searchLocation}
+        onFilterToggle={() => setIsFilterOpen((open) => !open)}
       />
 
       <div className="flex flex-1 overflow-hidden">
@@ -125,7 +126,7 @@ export default function ClientSearchPage() {
           </div>
         </aside>
 
-        {/* 필터 패널 (모바일용) */}
+        {/* 필터 패널 */}
         {isFilterOpen && (
           <div className="fixed inset-0 z-50 bg-black bg-opacity-50">
             <div className="lg:w-96 w-80 h-full bg-white overflow-y-auto">
@@ -133,6 +134,7 @@ export default function ClientSearchPage() {
                 <h2 className="text-lg font-semibold text-gray-900">필터</h2>
                 <button
                   onClick={() => setIsFilterOpen(false)}
+                  aria-label="필터 닫기"
                   className="text-gray-500 hover:text-gray-700"
                 >
                   <svg

@@ -24,7 +24,9 @@ const isAdmin = read("202612130001_store_data_management.sql").match(
   /create function public\.is_admin\(\)[\s\S]*?\n\$\$;/,
 )?.[0];
 assert.ok(isAdmin);
-const migration = read("202612260002_secure_review_moderation.sql");
+const migration =
+  read("202612260002_secure_review_moderation.sql") +
+  read("202612260003_require_pending_review_reports.sql");
 
 function psql(input: string, db = database) {
   const args = ["exec", "-i", container!, "psql", "-X", "-U", "postgres"];
@@ -45,6 +47,9 @@ const as = (role: "anon" | "authenticated" | "service_role", user = "") =>
   `set request.jwt.claim.sub = '${user}'; set role ${role};`;
 const remove = (id: number, admin: string) =>
   `select public.delete_review_as_admin(${id}, '${admin}');`;
+const report = (user: string, columns = "", values = "") =>
+  `insert into public.review_reports (user_id, review_id, reason${columns})
+    values ('${user}', 1, 'spam'${values});`;
 const dismiss = (reviewer: string) =>
   `with done as (update public.review_reports set status = 'dismissed', reviewed_by = '${reviewer}'
     where review_id = 1 and status = 'pending' returning 1) select count(*) from done;`;
@@ -69,8 +74,8 @@ create table public.profiles (id uuid primary key, is_admin boolean default fals
 create table public.reviews (id integer primary key, user_id uuid, content text not null);
 create table public.review_reports (
   id serial primary key, user_id uuid, review_id integer references public.reviews(id) on delete cascade,
-  reason text not null, status text check (status in ('pending', 'reviewed', 'dismissed')),
-  reviewed_by uuid, unique (user_id, review_id));
+  reason text not null, status text default 'pending' check (status in ('pending', 'reviewed', 'dismissed')),
+  reviewed_at timestamptz, reviewed_by uuid, unique (user_id, review_id));
 alter table public.reviews enable row level security;
 alter table public.review_reports enable row level security;
 create policy "Enable read access for all users" on public.reviews for select using (true);
@@ -110,6 +115,10 @@ before(() => {
     "left=1",
   );
   assert.equal(sql(as("authenticated", ADMIN) + dismiss(ADMIN)), "0");
+  sql(
+    `begin; ${as("authenticated", AUTHOR)}
+      ${report(AUTHOR, ", status, reviewed_by", `, 'reviewed', '${ADMIN}'`)} rollback;`,
+  );
   sql(migration);
 });
 after(() => {
@@ -151,5 +160,33 @@ test("administrators see and process reports, other users only see their own", (
   assert.equal(
     sql("select status || ':' || reviewed_by from public.review_reports;"),
     `dismissed:${ADMIN}`,
+  );
+});
+
+test("new reports always wait for moderation", () => {
+  const forged: [string, string][] = [
+    [", status", ", 'reviewed'"],
+    [", status", ", 'dismissed'"],
+    [", status", ", null"],
+    [", reviewed_by", `, '${ADMIN}'`],
+    [", reviewed_at", ", now()"],
+  ];
+  for (const [columns, values] of forged) {
+    denied(
+      as("authenticated", AUTHOR) + report(AUTHOR, columns, values),
+      /row-level security/,
+    );
+  }
+  denied(
+    as("authenticated", AUTHOR) + report(OTHER_ADMIN),
+    /row-level security/,
+  );
+  denied(as("anon") + report(AUTHOR), /row-level security/);
+  sql(as("authenticated", AUTHOR) + report(AUTHOR, ", status", ", 'pending'"));
+  assert.equal(
+    sql(
+      `select status from public.review_reports where user_id = '${AUTHOR}';`,
+    ),
+    "pending",
   );
 });

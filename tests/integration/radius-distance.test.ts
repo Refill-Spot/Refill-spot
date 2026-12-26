@@ -30,6 +30,7 @@ const read = (file: string) =>
 const UNRELATED = [
   "202612260001_expire_unused_image_reservations.sql",
   "202612260002_secure_review_moderation.sql",
+  "202612260003_require_pending_review_reports.sql",
 ];
 const migrations = readdirSync(migrationDir)
   .filter(

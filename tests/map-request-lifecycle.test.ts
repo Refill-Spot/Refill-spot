@@ -650,14 +650,17 @@ test("more belongs to the directly applied query, not stale URL filters", async 
   const page = loadMapPage();
   page.requests[0].succeed(rows(2), true);
   await page.flush();
-  page.element("Header").props.onApplyFilters({
-    latitude: 37.56,
-    longitude: 126.93,
-    categories: ["해산물"],
-    maxDistance: 7,
-    minRating: 4,
-    query: "조개",
-  });
+  page.element("SearchFilters").props.onApplyFilters(
+    {
+      latitude: 37.56,
+      longitude: 126.93,
+      categories: ["해산물"],
+      maxDistance: 7,
+      minRating: 4,
+      query: "조개",
+    },
+    "filters",
+  );
   assert.deepEqual(page.saved, [
     { lat: 37.557, lng: 126.924, source: "manual" },
   ]);

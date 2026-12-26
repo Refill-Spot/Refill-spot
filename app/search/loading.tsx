@@ -1,5 +1,4 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import ViewToggle from "@/components/view-toggle";
 
 export default function Loading() {
   return (

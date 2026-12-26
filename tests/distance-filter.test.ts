@@ -740,3 +740,36 @@ test("places stay selectable after the store option and alone where stores canno
     field.cleanup();
   }
 });
+
+test("the /search header filter button opens and closes the filter panel", () => {
+  const harness = hookHarness();
+  const jsx = (type: unknown, props: Element["props"]) => ({ type, props });
+  const { default: ClientSearchPage } = loadModule(
+    "components/client-search-page.tsx",
+    {
+      react: harness.hooks,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "@/components/header": { default: "Header" },
+      "@/components/kakao-map": { default: "KakaoMap" },
+      "@/components/search-filters": { default: "SearchFilters" },
+      "@/components/store-list": { default: "StoreList" },
+      "@/hooks/use-map-view": {
+        useMapView: () => ({ stores: [], loading: false, error: null }),
+      },
+    },
+  );
+  const find = (match: (item: Element) => boolean) =>
+    elements(harness.render(() => ClientSearchPage())).find(match);
+  const panel = () => find((item) => item.type === "SearchFilters");
+  const toggle = () =>
+    find((item) => item.type === "Header")!.props.onFilterToggle();
+
+  assert.equal(panel(), undefined);
+  toggle();
+  assert.ok(panel());
+  find((item) => item.props["aria-label"] === "필터 닫기")!.props.onClick();
+  assert.equal(panel(), undefined);
+  toggle();
+  panel()!.props.onApplyFilters();
+  assert.equal(panel(), undefined);
+});

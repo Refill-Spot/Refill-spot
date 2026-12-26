@@ -1151,5 +1151,14 @@ if (require.main === module) {
   const result = run();
   if (result.help) console.log(result.help);
   else console.log(JSON.stringify(result));
+  // Read-only follow-up for stores without a DiningCode source. It has its own
+  // report and never changes the outcome of the refresh above.
+  if (result.report) {
+    spawnSync(
+      process.execPath,
+      [path.join(__dirname, "check-official-prices.cjs")],
+      { stdio: "ignore", timeout: 25 * 60 * 1000, windowsHide: true },
+    );
+  }
   process.exitCode = result.exitCode;
 }

@@ -49,6 +49,12 @@ const reservationLimit = readFileSync(
   ),
   "utf8",
 );
+const reservationExpiry = readFileSync(
+  resolve(
+    "supabase/migrations/202612260001_expire_unused_image_reservations.sql",
+  ),
+  "utf8",
+);
 const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
 let rowId = 10;
 
@@ -586,6 +592,7 @@ test(
       );
       await sql(uploadOperation);
       await sql(reservationLimit);
+      await sql(reservationExpiry);
       assert.equal(await sql(insertFunctionIdentity), originalInsertFunction);
       assert.equal(
         await sql(reservationFunctionIdentity),
@@ -866,6 +873,64 @@ test(
               "select * from public.reserve_managed_image('review-images', 'jpg');",
             /reservation limit reached/,
           );
+        },
+      );
+
+      await t.test(
+        "reservations expire after 24 hours without losing stored uploads",
+        async () => {
+          const owner = "cccccccc-cccc-4ccc-bccc-cccccccccccc";
+          const caller = identity("authenticated", owner);
+          const reserveOne =
+            "select * from public.reserve_managed_image('review-images', 'jpg');";
+          const store = (asset: ManagedImageReservation, mimetype: string) =>
+            `${caller} set storage.operation = 'object.upload';
+              insert into storage.objects (bucket_id, name, owner, owner_id, metadata)
+              values (${quote(asset.bucket_id)}, ${quote(asset.object_path)}, ${quote(owner)}::uuid,
+                ${quote(owner)}, '{"mimetype":"${mimetype}","size":128}'::jsonb);`;
+          const age = (interval: string) =>
+            sql(`begin;
+              alter table public.managed_image_assets disable trigger managed_image_asset_provenance;
+              update public.managed_image_assets set created_at = clock_timestamp() - interval '${interval}'
+                where owner_id = ${quote(owner)}::uuid;
+              alter table public.managed_image_assets enable always trigger managed_image_asset_provenance;
+              commit;`);
+          const states = () =>
+            sql(`select string_agg(state || ':' || n, ',' order by state) from (
+              select state, count(*) n from public.managed_image_assets
+              where owner_id = ${quote(owner)}::uuid group by state) s;`);
+
+          await sql(`${caller} do $test$ begin for i in 1..20 loop
+            perform public.reserve_managed_image('review-images', 'jpg');
+          end loop; end $test$;`);
+          const [completed, unverifiable, unused] =
+            await jsonRows<ManagedImageReservation>(`select asset_id, bucket_id,
+              object_path, canonical_url, state from public.managed_image_assets
+              where owner_id = ${quote(owner)}::uuid order by asset_id limit 3`);
+          await sql(store(completed, "image/jpeg"));
+          await sql(store(unverifiable, "text/plain"));
+
+          await age("23 hours 59 minutes");
+          await rejected(caller + reserveOne, /reservation limit reached/);
+          assert.equal(await states(), "uploading:20");
+
+          await age("24 hours");
+          // An expired reservation cannot receive a file after leaving the count.
+          await rejected(store(unused, "image/jpeg"), /row-level security/);
+          await sql(caller + reserveOne);
+          // The completed upload joins ordinary cleanup; nothing was deleted.
+          assert.equal(await states(), "ready:1,uploading:20");
+          assert.equal(
+            await sql(`select state || ':' || (cleanup_after > clock_timestamp()) || ':' ||
+              (select count(*) from storage.objects where owner_id = ${quote(owner)})
+              from public.managed_image_assets where asset_id = ${quote(completed.asset_id)}::uuid;`),
+            "ready:true:2",
+          );
+          // The unverifiable stored file still holds a slot: 1 + 19 fresh = 20.
+          await sql(`${caller} do $test$ begin for i in 1..18 loop
+            perform public.reserve_managed_image('profile-images', 'png');
+          end loop; end $test$;`);
+          await rejected(caller + reserveOne, /reservation limit reached/);
         },
       );
 

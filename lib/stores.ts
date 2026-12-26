@@ -1,4 +1,3 @@
-import { supabaseBrowser } from "@/lib/supabase/client";
 import { Store, StoreFromDb } from "@/types/store";
 
 import { parseBusinessHours } from "@/lib/business-hours";
@@ -106,31 +105,4 @@ export function mapStoreFromDb(
   };
 
   return mappedStore;
-}
-
-// 가게 상세 정보 조회
-// 비공개 가게는 RLS가 조회 결과에서 제외합니다.
-export async function getStoreById(id: number): Promise<Store | null> {
-  const { data, error } = await supabaseBrowser
-    .from("stores")
-    .select(
-      `
-      *,
-      categories:store_categories(
-        category:categories(name)
-      )
-    `,
-    )
-    .eq("id", id)
-    .maybeSingle();
-
-  if (error || !data) {
-    if (error) {
-      console.error("가게 상세 정보 조회 오류:", error);
-    }
-    return null;
-  }
-
-  // 공통 매핑 함수 사용 (리뷰 통계는 여기서는 제공하지 않음)
-  return mapStoreFromDb(data);
 }

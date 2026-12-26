@@ -41,6 +41,7 @@ public/workbox-*.js
 logs/
 
 # md
+AGENTS.md
 CLAUDE.md
 GEMINI.md
 .gjc/

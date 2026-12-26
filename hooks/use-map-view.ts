@@ -5,7 +5,7 @@ import { useTranslation } from "@/hooks/use-translation";
 import { extractFiltersFromURL } from "@/lib/api-utils";
 import { coordinateSchema } from "@/lib/validations";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StoreFilters, useFetchStores } from "./use-stores";
 
 export function useMapView() {
@@ -20,6 +20,18 @@ export function useMapView() {
   const { toast } = useToast();
   const { t } = useTranslation();
   const [initialLoadDone, setInitialLoadDone] = useState(false);
+  // 이미 검색에 반영한 뒤 직접 바꾼 주소. 주소가 바뀔 때 같은 검색을 되풀이하지 않게 합니다.
+  const appliedUrlRef = useRef<string | null>(null);
+
+  const replaceUrl = useCallback(
+    (params: URLSearchParams) => {
+      const next = params.toString();
+      const current = new URLSearchParams(window.location.search).toString();
+      appliedUrlRef.current = next === current ? null : next;
+      router.replace(`${window.location.pathname}?${next}`);
+    },
+    [router],
+  );
 
   // URL 파라미터에서 필터 설정 가져오기 (초기 로드 시에만 실행)
   useEffect(() => {
@@ -68,6 +80,10 @@ export function useMapView() {
   useEffect(() => {
     // 초기 로드가 완료되지 않았으면 실행하지 않음
     if (!initialLoadDone) return;
+
+    const alreadyApplied = appliedUrlRef.current === searchParams.toString();
+    appliedUrlRef.current = null;
+    if (alreadyApplied) return;
 
     try {
       const filters = extractFiltersFromURL(searchParams);
@@ -125,8 +141,11 @@ export function useMapView() {
 
         setUserLocation({ lat: latitude, lng: longitude });
 
-        // 필터에 위치 정보 추가
+        // 주소에 남지 않는 조건은 함께 비워 주소와 검색 조건을 맞춤
         setFilters({
+          query: undefined,
+          categories: undefined,
+          minRating: undefined,
           latitude,
           longitude,
           maxDistance,
@@ -137,7 +156,7 @@ export function useMapView() {
         params.set("lat", latitude.toString());
         params.set("lng", longitude.toString());
         params.set("distance", maxDistance.toString());
-        router.replace(`${window.location.pathname}?${params.toString()}`);
+        replaceUrl(params);
 
         toast({
           title: t("location_updated"),
@@ -152,7 +171,7 @@ export function useMapView() {
         });
       }
     },
-    [router, setFilters, toast, t],
+    [replaceUrl, setFilters, toast, t],
   );
 
   // 현재 위치 가져오기
@@ -254,6 +273,8 @@ export function useMapView() {
         // 검색 시 다른 필터는 초기화
         const searchFilters: StoreFilters = {
           query: query.trim(),
+          categories: undefined,
+          minRating: undefined,
           // 위치는 유지하고, 등록된 가게를 놓치지 않도록 API 최대 반경에서 찾습니다.
           latitude: userLocation?.lat,
           longitude: userLocation?.lng,
@@ -272,7 +293,7 @@ export function useMapView() {
           params.set("distance", "50");
         }
 
-        router.replace(`${window.location.pathname}?${params.toString()}`);
+        replaceUrl(params);
       } catch (err) {
         console.error("검색 처리 중 오류:", err);
         toast({
@@ -286,7 +307,7 @@ export function useMapView() {
         refetch();
       }
     },
-    [router, setFilters, toast, t, userLocation, resetFilters, refetch],
+    [replaceUrl, setFilters, toast, t, userLocation, resetFilters, refetch],
   );
 
   // 필터 적용

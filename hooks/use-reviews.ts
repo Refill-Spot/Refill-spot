@@ -31,7 +31,8 @@ function imageCleanupNotice(
 
 export const useReviews = ({ storeId }: UseReviewsProps) => {
   const [reviews, setReviews] = useState<FormattedReview[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const { user } = useAuth();
   const { toast } = useToast();
@@ -47,11 +48,14 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
       if (response.ok) {
         const data = await response.json();
         setReviews(data.reviews || []);
+        setLoadFailed(false);
       } else {
         logger.error("리뷰 조회 실패:", response.statusText);
+        setLoadFailed(true);
       }
     } catch (error) {
       logger.error("리뷰 조회 오류:", error);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -362,6 +366,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
   return {
     reviews,
     loading,
+    loadFailed,
     submitting,
     myReview: findMyReview(),
     averageRating: averageRating(),

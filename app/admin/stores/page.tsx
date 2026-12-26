@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -251,6 +257,11 @@ export default function AdminStoresPage() {
   const [changesLoading, setChangesLoading] = useState(false);
   const [changesError, setChangesError] = useState<string | null>(null);
 
+  // 조건을 바꾼 뒤 늦게 도착한 이전 응답을 버리기 위한 요청 번호
+  const publicationRequest = useRef(0);
+  const issuesRequest = useRef(0);
+  const changesRequest = useRef(0);
+
   useEffect(() => {
     const checkAdmin = async () => {
       try {
@@ -269,7 +280,8 @@ export default function AdminStoresPage() {
     checkAdmin();
   }, [router]);
 
-  const loadPublication = useCallback(async (searchValue: string = "") => {
+  const loadPublication = useCallback(async (searchValue: string) => {
+    const version = ++publicationRequest.current;
     setPublicationLoading(true);
     setPublicationError(null);
     try {
@@ -292,26 +304,35 @@ export default function AdminStoresPage() {
           result.error?.message || "공개 상태 정보를 불러오지 못했습니다.",
         );
       }
+      if (version !== publicationRequest.current) {
+        return;
+      }
       setHiddenStores(result.data.hiddenStores ?? []);
       setPublishedMatches(result.data.publishedMatches ?? []);
     } catch (error) {
+      if (version !== publicationRequest.current) {
+        return;
+      }
       setPublicationError(
         error instanceof Error
           ? error.message
           : "공개 상태 정보를 불러오지 못했습니다.",
       );
     } finally {
-      setPublicationLoading(false);
+      if (version === publicationRequest.current) {
+        setPublicationLoading(false);
+      }
     }
   }, []);
 
   const loadIssues = useCallback(
     async (
-      page: number = 1,
-      status: "all" | StoreDataIssueStatus = issueStatusFilter,
-      field: "all" | StoreDataIssueField = issueFieldFilter,
-      storeIdRaw: string = issueStoreIdFilter,
+      page: number,
+      status: "all" | StoreDataIssueStatus,
+      field: "all" | StoreDataIssueField,
+      storeIdRaw: string,
     ) => {
+      const version = ++issuesRequest.current;
       setIssuesLoading(true);
       setIssuesError(null);
       try {
@@ -337,31 +358,40 @@ export default function AdminStoresPage() {
             result.error?.message || "확인 필요 항목을 불러오지 못했습니다.",
           );
         }
-        setIssues(result.data.issues ?? []);
-        setIssuesPagination(result.data.pagination);
         if (status === "open" && field === "all" && !trimmedStoreId) {
           setOpenIssuesCount(result.data.pagination.total);
         }
+        if (version !== issuesRequest.current) {
+          return;
+        }
+        setIssues(result.data.issues ?? []);
+        setIssuesPagination(result.data.pagination);
       } catch (error) {
+        if (version !== issuesRequest.current) {
+          return;
+        }
         setIssuesError(
           error instanceof Error
             ? error.message
             : "확인 필요 항목을 불러오지 못했습니다.",
         );
       } finally {
-        setIssuesLoading(false);
+        if (version === issuesRequest.current) {
+          setIssuesLoading(false);
+        }
       }
     },
-    [issueFieldFilter, issueStatusFilter, issueStoreIdFilter],
+    [],
   );
 
   const loadChanges = useCallback(
     async (
-      page: number = 1,
-      storeIdRaw: string = changeStoreIdFilter,
-      fieldRaw: string = changeFieldFilter,
-      batchRaw: string = changeBatchFilter,
+      page: number,
+      storeIdRaw: string,
+      fieldRaw: string,
+      batchRaw: string,
     ) => {
+      const version = ++changesRequest.current;
       setChangesLoading(true);
       setChangesError(null);
       try {
@@ -388,19 +418,27 @@ export default function AdminStoresPage() {
             result.error?.message || "매장 변경 이력을 불러오지 못했습니다.",
           );
         }
+        if (version !== changesRequest.current) {
+          return;
+        }
         setChanges(result.data.changes ?? []);
         setChangesPagination(result.data.pagination);
       } catch (error) {
+        if (version !== changesRequest.current) {
+          return;
+        }
         setChangesError(
           error instanceof Error
             ? error.message
             : "매장 변경 이력을 불러오지 못했습니다.",
         );
       } finally {
-        setChangesLoading(false);
+        if (version === changesRequest.current) {
+          setChangesLoading(false);
+        }
       }
     },
-    [changeBatchFilter, changeFieldFilter, changeStoreIdFilter],
+    [],
   );
 
   useEffect(() => {
@@ -499,13 +537,20 @@ export default function AdminStoresPage() {
       setPublicationSources("");
       await Promise.all([
         loadPublication(publicationSearch),
-        loadChanges(1, changeStoreIdFilter, changeFieldFilter, changeBatchFilter),
+        loadChanges(
+          1,
+          changeStoreIdFilter,
+          changeFieldFilter,
+          changeBatchFilter,
+        ),
       ]);
     } catch (error) {
       toast({
         title: "공개 상태 변경 실패",
         description:
-          error instanceof Error ? error.message : "잠시 후 다시 시도해 주세요.",
+          error instanceof Error
+            ? error.message
+            : "잠시 후 다시 시도해 주세요.",
         variant: "destructive",
       });
     } finally {
@@ -593,7 +638,9 @@ export default function AdminStoresPage() {
       toast({
         title: "상태 변경 실패",
         description:
-          error instanceof Error ? error.message : "잠시 후 다시 시도해 주세요.",
+          error instanceof Error
+            ? error.message
+            : "잠시 후 다시 시도해 주세요.",
         variant: "destructive",
       });
     } finally {
@@ -942,7 +989,10 @@ export default function AdminStoresPage() {
                     onClick={() => loadPublication(publicationSearch)}
                     disabled={publicationLoading}
                   >
-                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    <RefreshCw
+                      className="mr-1.5 h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
                     새로고침
                   </Button>
                 </div>
@@ -1015,7 +1065,10 @@ export default function AdminStoresPage() {
                             });
                           }}
                         >
-                          <Eye className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                          <Eye
+                            className="mr-1.5 h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
                           재공개
                         </Button>
                       </div>
@@ -1084,7 +1137,9 @@ export default function AdminStoresPage() {
 
                 <Input
                   value={issueStoreIdFilter}
-                  onChange={(event) => setIssueStoreIdFilter(event.target.value)}
+                  onChange={(event) =>
+                    setIssueStoreIdFilter(event.target.value)
+                  }
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       loadIssues(
@@ -1141,8 +1196,8 @@ export default function AdminStoresPage() {
                   className="mt-3"
                   onClick={() => setCreateIssueOpen(true)}
                 >
-                  <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  새 확인 항목 등록
+                  <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />새
+                  확인 항목 등록
                 </Button>
               </div>
             ) : (

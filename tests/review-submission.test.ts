@@ -77,6 +77,8 @@ function loadUi(
   editing = false,
   existingUrls = [EXISTING_URL],
   metadata: Record<string, unknown> = {},
+  storeMenus = ["삼겹살", "목살"],
+  reviewPlans: Outcome[] = [],
 ) {
   const states: any[] = [];
   const refs: Array<{ current: any }> = [];
@@ -88,6 +90,7 @@ function loadUi(
   const pendingEffects: Array<() => void> = [];
   const uploadPlans: Outcome[] = [];
   const savePlans: Outcome[] = [];
+  const reportedReviews: any[] = [];
   const uploads: File[][] = [];
   const saves: Array<{ url: string; method: string; body: any }> = [];
   const toasts: Array<Record<string, any>> = [];
@@ -139,6 +142,7 @@ function loadUi(
           onReviewChanged: () => {
             changed++;
           },
+          onMyReviewChange: (value: unknown) => reportedReviews.push(value),
         };
   const sameDependencies = (a: unknown[], b?: unknown[]) =>
     !!b &&
@@ -212,10 +216,16 @@ function loadUi(
   const fetch = async (url: string, options: Record<string, any> = {}) => {
     if (url === `/api/stores/${STORE_ID}` && !options.method) {
       storeReads++;
-      return reply(200, { success: true, data: { refillItems: [] } });
+      return reply(200, {
+        success: true,
+        data: { refillItems: storeMenus.map((name) => ({ name })) },
+      });
     }
     if (url === `/api/stores/${STORE_ID}/reviews` && !options.method) {
-      return reply(200, { reviews: persistedReview ? [persistedReview] : [] });
+      return planned(
+        reviewPlans,
+        reply(200, { reviews: persistedReview ? [persistedReview] : [] }),
+      );
     }
     if (url === "/api/reviews/images/upload") {
       assert.equal(options.method, "POST");
@@ -338,6 +348,7 @@ function loadUi(
   if (surface === "inline") {
     dependencies["@/hooks/use-reviews"] = load("hooks/use-reviews.ts");
   }
+  dependencies["@/lib/image-upload"] = load("lib/image-upload.ts");
   const Component =
     surface === "dialog"
       ? load("components/review-write-dialog.tsx").ReviewWriteDialog
@@ -440,6 +451,7 @@ function loadUi(
     saves,
     uploadPlans,
     savePlans,
+    reportedReviews,
     toasts,
     closed,
     listenerCalls,
@@ -704,7 +716,69 @@ for (const surface of ["dialog", "inline"] as const) {
   }
 }
 
-test("dialog menu fallback is stable across draft edits without repeated effects or resets", async () => {
+test("the visitor's own review is reported only after the list has loaded", async () => {
+  for (const editing of [true, false]) {
+    const ui = loadUi("inline", editing);
+    assert.equal(ui.reportedReviews.length, 0);
+    await ui.flush();
+    assert.equal(ui.reportedReviews.at(-1)?.id ?? null, editing ? 9 : null);
+  }
+});
+
+test("a failed review load is not shown as an empty list and can be retried", async () => {
+  const ui = loadUi("inline", true, [EXISTING_URL], {}, undefined, [
+    reply(500, { error: "private" }),
+  ]);
+  await ui.flush();
+  assert.match(text(ui.tree()), /리뷰를 불러오지 못했습니다/);
+  assert.doesNotMatch(
+    text(ui.tree()),
+    /아직 (작성된 )?리뷰가 없습니다|private/,
+  );
+  assert.ok(ui.reportedReviews.every((review) => review === undefined));
+  await elements(ui.tree())
+    .find(
+      (element) =>
+        element.type === "Button" &&
+        text(element.props.children).includes("다시 시도"),
+    )!
+    .props.onClick();
+  await ui.flush();
+  assert.doesNotMatch(text(ui.tree()), /리뷰를 불러오지 못했습니다/);
+  assert.equal(ui.reportedReviews.at(-1).id, 9);
+});
+
+test("a typed facility keyword is saved and Enter does not submit the review", async () => {
+  const ui = loadUi("dialog");
+  await ui.flush();
+  ui.fill(false);
+  const input = () =>
+    elements(ui.form()).find(
+      (element) => element.props["aria-label"] === "편의시설 키워드 직접 입력",
+    )!;
+  input().props.onChange({ target: { value: " 셀프바 " } });
+  ui.render();
+  let prevented = 0;
+  const enter = (isComposing: boolean) => {
+    input().props.onKeyDown({
+      key: "Enter",
+      nativeEvent: { isComposing },
+      preventDefault: () => prevented++,
+    });
+    ui.render();
+  };
+  enter(true);
+  assert.equal(input().props.value, " 셀프바 ");
+  enter(false);
+  assert.equal(prevented, 2);
+  assert.equal(ui.saves.length, 0);
+  assert.equal(input().props.value, "");
+  await ui.submit();
+  await ui.flush();
+  assert.deepEqual(ui.saves[0].body.keywords, ["무료주차", "셀프바"]);
+});
+
+test("dialog store menus are stable across draft edits without repeated effects or resets", async () => {
   const ui = loadUi("dialog");
   await ui.flush();
   ui.fill();
@@ -716,8 +790,76 @@ test("dialog menu fallback is stable across draft edits without repeated effects
   assert.equal(ui.storeReads(), 1);
   assert.deepEqual(ui.draft(), before);
   assert.equal(before.content, DRAFT);
-  assert.deepEqual(before.menus, ["바지락칼국수"]);
+  assert.deepEqual(before.menus, ["삼겹살"]);
 });
+
+test("a store without menus never offers unrelated ones and can be reviewed without choosing", async () => {
+  const ui = loadUi("dialog", false, [], {}, []);
+  await ui.flush();
+  assert.equal(
+    elements(ui.form()).filter((element) => element.type === "Checkbox").length,
+    0,
+  );
+  assert.match(text(ui.form()), /등록된 메뉴가 없습니다/);
+  elements(ui.form())
+    .filter(
+      (element) =>
+        element.type === "button" &&
+        elements(element.props.children).some((child) => child.type === "Star"),
+    )[3]
+    .props.onClick();
+  ui.render();
+  ui.content().props.onChange({ target: { value: DRAFT } });
+  ui.render();
+  assert.equal(
+    elements(ui.form()).find((element) => element.props.type === "submit")!
+      .props.disabled,
+    false,
+  );
+  await ui.submit();
+  await ui.flush();
+  assert.equal(ui.changed(), 1);
+  assert.deepEqual(ui.saves[0].body.menus, []);
+});
+
+for (const surface of ["dialog", "inline"] as const) {
+  test(`${surface}: photos are split below the request limit and a retry skips uploaded ones`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill(false);
+    const files = [3, 3, 0.5].map(
+      (size, index) =>
+        ({
+          name: `${index}.jpg`,
+          type: "image/jpeg",
+          size: size * 1024 * 1024,
+        }) as File,
+    );
+    elements(ui.form())
+      .find(
+        (element) => element.type === "Input" && element.props.type === "file",
+      )!
+      .props.onChange({ target: { files } });
+    ui.render();
+    const tooLarge: Reply = {
+      ...reply(413, undefined),
+      json: async () => {
+        throw new SyntaxError("Unexpected token 'R'");
+      },
+    };
+    ui.uploadPlans.push(reply(200, { imageUrls: ["first"] }), tooLarge);
+    await ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.uploads, [[files[0]], [files[1], files[2]]]);
+    assert.equal(ui.saves.length, 0);
+    assert.match(ui.toasts[0].description, /용량/);
+    ui.uploadPlans.push(reply(200, { imageUrls: ["second", "third"] }));
+    await ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.uploads.slice(2), [[files[1], files[2]]]);
+    assert.deepEqual(ui.saves[0].body.imageUrls, ["first", "second", "third"]);
+  });
+}
 
 test("inline image keyboard navigation uses fresh indices without rebinding listeners", async () => {
   const urls = [
@@ -897,11 +1039,11 @@ test("dialog edit hydrates available metadata and preserves partial detailed rat
     keywords: ["무료주차"],
     atmosphere: ["혼밥"],
     detailedRatings: { taste: 4, price: 2 },
-    menus: ["영양밥", "Special menu"],
+    menus: ["목살", "Special menu"],
   };
   const ui = loadUi("dialog", true, [EXISTING_URL], metadata);
   await ui.flush();
-  assert.deepEqual(ui.draft().menus, ["영양밥", "custom-Special menu"]);
+  assert.deepEqual(ui.draft().menus, ["목살", "custom-Special menu"]);
   assert.ok(
     ui
       .draft()

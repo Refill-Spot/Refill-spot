@@ -262,8 +262,25 @@ test("hidden stores stay invisible to clients", async () => {
   assert.ok((await search(20, "service_role")).some((row) => row.id === 90));
 });
 
-test("result columns, security mode, search_path and grants are unchanged and arguments are only appended", async () => {
-  type Contract = { name: string; args: string };
+test("both functions return the phone number for the map's call button", async () => {
+  await sql(
+    "update public.stores set phone_number = '02-123-4567' where id = 21;",
+  );
+  for (const name of [
+    "get_stores_within_radius",
+    "get_default_recommended_stores",
+  ]) {
+    assert.equal(
+      await sql(`set role anon;
+        select r.id || ':' || coalesce(r.phone_number, 'none')
+        from public.${name}(${GANGNAM.lat}, ${GANGNAM.lng}, 2) r order by r.id;`),
+      "21:02-123-4567\n22:none",
+    );
+  }
+});
+
+test("security mode, search_path and grants are unchanged; arguments and result columns are only appended", async () => {
+  type Contract = { name: string; args: string; result: string };
   const before: Contract[] = JSON.parse(legacyContract);
   const after: Contract[] = JSON.parse(await contract());
   // A second overload would make PostgREST reject the deployed three-argument call.
@@ -272,9 +289,14 @@ test("result columns, security mode, search_path and grants are unchanged and ar
     ["get_default_recommended_stores", "get_stores_within_radius"],
   );
   after.forEach((fn, index) => {
-    const { args, ...rest } = fn;
-    const { args: legacyArgs, ...legacyRest } = before[index];
+    const { args, result, ...rest } = fn;
+    const {
+      args: legacyArgs,
+      result: legacyResult,
+      ...legacyRest
+    } = before[index];
     assert.deepEqual(rest, legacyRest);
+    assert.equal(result, legacyResult.replace(/\)$/, ", phone_number text)"));
     assert.ok(args.startsWith(legacyArgs), `${fn.name}(${args})`);
   });
 });

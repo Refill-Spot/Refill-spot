@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { setRememberLogin } from "@/lib/supabase/client";
 import { getSafeReturnUrl } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -44,7 +45,7 @@ function AuthPageContent() {
   const [loginForm, setLoginForm] = useState({
     email: "",
     password: "",
-    remember: false,
+    remember: true,
   });
 
   // 회원가입 폼 상태
@@ -104,6 +105,7 @@ function AuthPageContent() {
     e.preventDefault();
     setError(null);
 
+    setRememberLogin(loginForm.remember);
     const { error } = await signIn(loginForm.email, loginForm.password);
 
     if (error) {
@@ -162,6 +164,7 @@ function AuthPageContent() {
   // 소셜 로그인 핸들러
   const handleGoogleSignIn = async () => {
     try {
+      setRememberLogin(loginForm.remember);
       await signInWithGoogle();
     } catch (error) {
       setError("구글 로그인 중 오류가 발생했습니다.");
@@ -170,6 +173,7 @@ function AuthPageContent() {
 
   const handleKakaoSignIn = async () => {
     try {
+      setRememberLogin(loginForm.remember);
       await signInWithKakao();
     } catch (error) {
       setError("카카오 로그인 중 오류가 발생했습니다.");

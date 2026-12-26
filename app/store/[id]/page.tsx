@@ -41,7 +41,7 @@ import {
 } from "@/lib/business-hours";
 import { getUserLocation, isLocationValid } from "@/lib/location-storage";
 import type { LocationResult } from "@/lib/location-search";
-import { Store } from "@/types/store";
+import { FormattedReview, Store } from "@/types/store";
 import { MenuItem } from "@/types/menu";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFavorites } from "@/hooks/use-favorites";
@@ -77,6 +77,8 @@ export default function StorePage() {
   const [showAllHours, setShowAllHours] = useState(false);
   const [showReviewDialog, setShowReviewDialog] = useState(false);
   const [refreshReviews, setRefreshReviews] = useState(0);
+  // undefined는 내 리뷰가 있는지 아직 모르는 상태입니다.
+  const [myReview, setMyReview] = useState<FormattedReview | null>();
   const [showAllMenus, setShowAllMenus] = useState(false);
   const [showLoginAlert, setShowLoginAlert] = useState(false);
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
@@ -84,7 +86,21 @@ export default function StorePage() {
   const photoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleReviewChanged = () => {
+    setMyReview(undefined);
     setRefreshReviews((previous) => previous + 1);
+  };
+
+  const handleWriteReview = () => {
+    // 가게마다 리뷰를 하나만 저장하므로, 기존 리뷰를 모르고 쓰면 덮어쓰게 됩니다.
+    if (user && myReview === undefined) {
+      toast({
+        title: "내 리뷰를 아직 확인하지 못했습니다",
+        description: "아래 리뷰 목록을 불러온 뒤 다시 눌러주세요.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setShowReviewDialog(true);
   };
 
   useEffect(() => {
@@ -642,10 +658,10 @@ export default function StorePage() {
                     <Button
                       size="sm"
                       className="h-10 gap-1.5"
-                      onClick={() => setShowReviewDialog(true)}
+                      onClick={handleWriteReview}
                     >
                       <Star className="h-4 w-4" aria-hidden="true" />
-                      리뷰 작성
+                      {myReview ? "리뷰 수정" : "리뷰 작성"}
                     </Button>
                   </div>
                 </div>
@@ -1028,6 +1044,7 @@ export default function StorePage() {
                 storeName={store.name}
                 key={refreshReviews}
                 onReviewChanged={handleReviewChanged}
+                onMyReviewChange={setMyReview}
               />
             </div>
           </div>
@@ -1265,6 +1282,7 @@ export default function StorePage() {
           onOpenChange={setShowReviewDialog}
           storeId={store.id}
           storeName={store.name}
+          existingReview={myReview}
           onReviewSubmitted={handleReviewChanged}
         />
       )}

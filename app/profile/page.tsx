@@ -49,13 +49,14 @@ export default function ProfilePage() {
       return;
     }
 
-    if (profile) {
+    // 편집 중에 프로필을 다시 읽어도 입력하던 내용을 덮어쓰지 않는다.
+    if (profile && !isEditing) {
       setProfileData({
         username: profile.username || "",
         bio: profile.bio || "",
       });
     }
-  }, [user, profile, loading, router]);
+  }, [user, profile, loading, isEditing, router]);
 
   // 입력값 변경 핸들러
   const handleChange = (
@@ -245,12 +246,6 @@ export default function ProfilePage() {
                         variant="outline"
                         onClick={() => {
                           setIsEditing(false);
-                          if (profile) {
-                            setProfileData({
-                              username: profile.username || "",
-                              bio: profile.bio || "",
-                            });
-                          }
                         }}
                         className="mr-2"
                       >

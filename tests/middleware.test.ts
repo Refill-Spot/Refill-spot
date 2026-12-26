@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { NextRequest } from "next/server";
+import {
+  keepSessionLifetime,
+  SESSION_ONLY_COOKIE,
+} from "../lib/supabase/session-lifetime";
 import { middleware } from "../middleware";
 
 test("public exploration renders without an authentication backend", async () => {
@@ -262,6 +266,31 @@ test("authenticated login preserves safe return paths and rejects external or lo
     );
     assert.equal(response.headers.get("location"), "http://localhost/");
   }
+
+  // 프로필의 비밀번호 변경은 로그인한 상태로 이 화면을 연다.
+  const reset = await middleware(authenticatedRequest("/forgot-password"));
+  assert.equal(reset.headers.get("x-middleware-next"), "1");
+});
+
+test("refreshed session cookies end with the browser only when remember login is off", async (t) => {
+  installAuthBackend(t, (url) =>
+    Response.json(
+      url.pathname === "/auth/v1/token"
+        ? { ...storedSession(), user: VERIFIED_USER }
+        : VERIFIED_USER,
+    ),
+  );
+  for (const remember of [true, false]) {
+    const request = authenticatedRequest("/profile", true);
+    if (!remember) {
+      request.cookies.set(SESSION_ONLY_COOKIE, "1");
+    }
+    const cookie = (await middleware(request)).cookies.get(AUTH_COOKIE);
+    assert.ok(cookie?.value);
+    assert.equal(cookie.maxAge !== undefined, remember);
+    assert.equal(cookie.expires !== undefined, remember);
+  }
+  assert.equal(keepSessionLifetime({ maxAge: 0 }, true).maxAge, 0);
 });
 
 test("all session cookie chunks are read before verifying identity", async (t) => {

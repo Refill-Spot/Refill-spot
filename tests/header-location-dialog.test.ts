@@ -55,6 +55,82 @@ function loadModule(path: string, overrides: Record<string, unknown>) {
   return exported;
 }
 
+test("a late current position never replaces a place chosen afterwards or acts on a closed dialog", async () => {
+  for (const action of ["none", "search", "popular", "close"]) {
+    const slots: any[] = [];
+    let index = 0;
+    const react = {
+      useState(initial: unknown) {
+        const slot = index++;
+        slots[slot] ??= { value: initial };
+        return [
+          slots[slot].value,
+          (value: unknown) => (slots[slot].value = value),
+        ];
+      },
+      useRef(current: unknown) {
+        return (slots[index++] ??= { current });
+      },
+      useCallback: (callback: unknown) => callback,
+      useEffect(callback: () => void, dependencies: unknown[]) {
+        const slot = index++;
+        if (slots[slot]?.open !== dependencies[0]) {
+          slots[slot] = { open: dependencies[0] };
+          callback();
+        }
+      },
+    };
+    let locate!: (position: { lat: number; lng: number }) => void;
+    const chosen: string[] = [];
+    const { LocationDialog } = loadModule(
+      "components/header/location-dialog.tsx",
+      {
+        react,
+        "@/hooks/use-geolocation": {
+          useGeolocation: () => ({
+            getLocationQuick: () => new Promise((done) => (locate = done)),
+          }),
+        },
+        "@/hooks/use-location-search": {
+          useLocationSearch: () => ({
+            handlePlaceSelect: (place: { id: string }) => chosen.push(place.id),
+            handlePopularLocationSelect: () => chosen.push("popular"),
+            setSelectedPlace() {},
+          }),
+        },
+      },
+    );
+    const render = (isOpen = true) => {
+      index = 0;
+      return elements(LocationDialog({ isOpen, onClose() {} }));
+    };
+    const click = render()
+      .find(
+        (element) =>
+          element.type === "Button" &&
+          String(element.props.children).includes("현재 위치 사용"),
+      )!
+      .props.onClick();
+    if (action === "search") {
+      render()
+        .find((element) => element.type === "SearchInput")!
+        .props.onPlaceSelect({ id: "search" });
+    } else if (action === "popular") {
+      render()
+        .find((element) => element.type === "PopularLocations")!
+        .props.onLocationSelect({});
+    } else if (action === "close") {
+      render(false);
+    }
+    locate({ lat: 37.5, lng: 127 });
+    await click;
+    assert.deepEqual(
+      chosen,
+      { none: ["current-location"], close: [] }[action] ?? [action],
+    );
+  }
+});
+
 test("desktop and mobile headers open the same single location dialog", () => {
   const states: unknown[] = [];
   let index = 0;

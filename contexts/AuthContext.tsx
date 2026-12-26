@@ -5,7 +5,11 @@ import { authLogger } from "@/lib/logger";
 import { useStoreStore } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { getSafeReturnUrl } from "@/lib/utils";
-import { AuthError, User } from "@supabase/supabase-js";
+import {
+  AuthError,
+  isAuthRetryableFetchError,
+  User,
+} from "@supabase/supabase-js";
 
 interface Profile {
   id?: string;
@@ -47,6 +51,18 @@ type AuthContextType = {
     bio?: string;
   }) => Promise<{ error: Error | null }>;
 };
+
+// 인증 서버에 잠시 연결하지 못했을 때 다시 확인하기까지 기다리는 시간
+const AUTH_RETRY_DELAYS = [1000, 3000, 10000];
+
+// 세션이 거부된 것이 아니라 인증 서버가 잠시 응답하지 못한 오류인지 확인한다.
+function isTemporaryAuthError(error: AuthError | null) {
+  return (
+    isAuthRetryableFetchError(error) ||
+    error?.status === 429 ||
+    (error?.status ?? 0) >= 500
+  );
+}
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -193,14 +209,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(null);
           setProfile(null);
         }
-        setLoading(true);
+        // 이미 확인한 사용자를 다시 검증하는 동안에는 화면을 비우지 않는다.
+        if (userIdRef.current === null) setLoading(true);
 
-        const refreshUser = async () => {
+        const clearUser = () => {
+          useStoreStore.getState().setFavoritesOwner(null);
+          userIdRef.current = null;
+          setUser(null);
+          setProfile(null);
+        };
+        const schedule = (callback: () => void, delay: number) => {
+          const timer = setTimeout(() => {
+            pendingTimers.delete(timer);
+            callback();
+          }, delay);
+          pendingTimers.add(timer);
+        };
+
+        const refreshUser = async (attempt = 0) => {
           const isCurrent = () =>
             mountedRef.current &&
             authVersionRef.current === version &&
             !signingOutRef.current;
           if (!isCurrent()) return;
+          let retrying = false;
 
           try {
             const {
@@ -208,11 +240,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               error,
             } = await supabase.auth.getUser();
             if (!isCurrent()) return;
+            if (isTemporaryAuthError(error)) {
+              // 거부된 세션이 아니므로 확인된 사용자는 그대로 두고 다시 확인한다.
+              if (attempt < AUTH_RETRY_DELAYS.length) {
+                retrying = true;
+                schedule(
+                  () => void refreshUser(attempt + 1),
+                  AUTH_RETRY_DELAYS[attempt],
+                );
+              }
+              return;
+            }
             if (error || !user) {
-              useStoreStore.getState().setFavoritesOwner(null);
-              userIdRef.current = null;
-              setUser(null);
-              setProfile(null);
+              clearUser();
               return;
             }
 
@@ -235,23 +275,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
           } catch (error) {
             authLogger.error("Authentication verification failed", error);
-            if (isCurrent()) {
-              useStoreStore.getState().setFavoritesOwner(null);
-              userIdRef.current = null;
-              setUser(null);
-              setProfile(null);
-            }
+            if (isCurrent()) clearUser();
           } finally {
-            if (isCurrent()) setLoading(false);
+            if (isCurrent() && !retrying) setLoading(false);
           }
         };
 
         // Supabase 인증 락을 잡은 콜백 안에서 다른 인증 API를 기다리지 않는다.
-        const timer = setTimeout(() => {
-          pendingTimers.delete(timer);
-          void refreshUser();
-        }, 0);
-        pendingTimers.add(timer);
+        schedule(() => void refreshUser(), 0);
       },
     );
 

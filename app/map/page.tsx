@@ -514,7 +514,9 @@ function HomeContent() {
   useEffect(() => {
     let cancelled = false;
     const restoreCenter = (location: MapCenter) => {
-      setCenter((previous) => (sameCenter(previous, location) ? previous : location));
+      setCenter((previous) =>
+        sameCenter(previous, location) ? previous : location,
+      );
     };
     const loadInitialData = async () => {
       // URL 파라미터에서 위치 정보 및 필터 정보 확인
@@ -957,11 +959,6 @@ function HomeContent() {
     return (
       <div className="w-full h-full">
         <KakaoMap
-          key={
-            userLocation
-              ? `map-${userLocation.lat.toFixed(6)}-${userLocation.lng.toFixed(6)}`
-              : "map-default"
-          }
           stores={error ? [] : allStores}
           userLocation={userLocation}
           enableClustering={true}

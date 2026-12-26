@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { shrinkImageForUpload } from "@/lib/image-upload";
 import { Camera, Trash2, Upload, User } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
@@ -54,11 +55,13 @@ export function ProfileImageUpload({
 
       setIsUploading(true);
       let failureMessage =
-        "프로필 사진 변경 상태를 확인하지 못했습니다. 새로고침하여 확인해 주세요. 저장소 파일은 삭제하지 않았습니다.";
+        "사진 용량을 줄이지 못했습니다. 4MB보다 작은 사진을 선택해주세요.";
 
       try {
         const formData = new FormData();
-        formData.append("file", file);
+        formData.append("file", await shrinkImageForUpload(file));
+        failureMessage =
+          "프로필 사진 변경 상태를 확인하지 못했습니다. 새로고침하여 확인해 주세요. 저장소 파일은 삭제하지 않았습니다.";
 
         const response = await fetch("/api/profile/avatar", {
           method: "POST",

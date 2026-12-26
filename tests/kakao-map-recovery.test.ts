@@ -886,6 +886,39 @@ for (const [hidden, denied] of [
   });
 }
 
+test("searching this area keeps the view the visitor chose, and the next location change moves the map again", async () => {
+  const map = loadMap({ selectedStore: null });
+  await map.succeed();
+  map.runTimers();
+  map.runTimers();
+  const instance = map.sdk.instances[0];
+  const chosen = { lat: 37.6, lng: 127.05 };
+  instance.setCenter(new map.sdk.maps.LatLng(chosen.lat, chosen.lng));
+  instance.setLevel(6);
+  map.sdk.emit(instance, "dragend");
+  map.render();
+  map.button("이 지역에서 검색").props.onClick();
+  map.runTimers();
+  assert.deepEqual(map.searches, [chosen]);
+
+  instance.operations.length = 0;
+  // 위치가 먼저 바뀌고 새 결과는 나중에 도착한다.
+  map.render({ userLocation: chosen });
+  map.runTimers();
+  map.render({ stores: Object.freeze([{ ...selectedStore, id: 20 }]) });
+  map.runTimers();
+  map.runTimers();
+  assert.deepEqual(instance.operations, []);
+  assert.equal(instance.center.lat, chosen.lat);
+  assert.equal(instance.level, 6);
+
+  map.render({ userLocation: location, stores });
+  map.runTimers();
+  map.runTimers();
+  assert.equal(instance.operations.at(-1), "bounds");
+  map.unmount();
+});
+
 test("fitting the search results is the last camera move, so far results stay in view", async () => {
   const map = loadMap({ selectedStore: null });
   await map.succeed();

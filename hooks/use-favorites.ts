@@ -1,278 +1,178 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
-import { useToast } from '@/components/ui/use-toast';
+import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
+import { useCallback, useEffect } from "react";
+import { create } from "zustand";
 
-interface FavoriteStore {
-  id: number;
-  store_id: number;
-  created_at: string;
-  stores: {
-    id: number;
-    name: string;
-    address: string;
-    naver_rating: number;
-    kakao_rating: number;
-    image_urls: string[];
-    position_lat: number;
-    position_lng: number;
-  };
+interface FavoriteIdsState {
+  ownerId: string | null;
+  storeIds: ReadonlySet<number>;
 }
-
-// 전역 상태로 캐시 관리
-let globalFavoritesCache: {
-  data: FavoriteStore[];
-  storeIds: Set<number>;
-  lastFetch: number;
-  isLoading: boolean;
-} = {
-  data: [],
-  storeIds: new Set(),
-  lastFetch: 0,
-  isLoading: false,
-};
 
 const CACHE_DURATION = 30000; // 30초 캐시
 
+// 데스크톱·모바일 목록처럼 동시에 떠 있는 화면이 같은 즐겨찾기 상태를 쓴다.
+const useFavoriteIds = create<FavoriteIdsState>(() => ({
+  ownerId: null,
+  storeIds: new Set(),
+}));
+
+let loadedAt = 0;
+let currentLoad: { ownerId: string; promise: Promise<void> } | null = null;
+// 조회 중에 사용자가 바꾼 가게는 늦게 온 조회 결과로 되돌리지 않는다.
+const changedDuringLoad = new Set<number>();
+const pendingStores = new Set<number>();
+
+/** 다른 화면에서 즐겨찾기를 바꾼 뒤 다음 조회가 서버 값을 다시 읽게 한다. */
+export function invalidateFavorites() {
+  loadedAt = 0;
+}
+
+function setSaved(ownerId: string, storeId: number, saved: boolean) {
+  const state = useFavoriteIds.getState();
+  if (state.ownerId !== ownerId) {
+    return;
+  }
+  changedDuringLoad.add(storeId);
+  const storeIds = new Set(state.storeIds);
+  if (saved) {
+    storeIds.add(storeId);
+  } else {
+    storeIds.delete(storeId);
+  }
+  useFavoriteIds.setState({ storeIds });
+}
+
+function loadFavorites(ownerId: string): Promise<void> {
+  if (currentLoad?.ownerId === ownerId) {
+    return currentLoad.promise;
+  }
+  if (useFavoriteIds.getState().ownerId !== ownerId) {
+    loadedAt = 0;
+    useFavoriteIds.setState({ ownerId, storeIds: new Set() });
+  }
+  if (Date.now() - loadedAt < CACHE_DURATION) {
+    return Promise.resolve();
+  }
+
+  changedDuringLoad.clear();
+  const load = { ownerId, promise: Promise.resolve() };
+  currentLoad = load;
+  load.promise = (async () => {
+    const response = await fetch("/api/favorites");
+    if (!response.ok) {
+      throw new Error("즐겨찾기 목록을 불러올 수 없습니다.");
+    }
+    const { data } = (await response.json()) as {
+      data?: Array<{ store_id: number }>;
+    };
+    if (currentLoad !== load) {
+      return;
+    }
+    const local = useFavoriteIds.getState().storeIds;
+    const storeIds = new Set((data ?? []).map(({ store_id }) => store_id));
+    for (const storeId of [...changedDuringLoad, ...pendingStores]) {
+      if (local.has(storeId)) {
+        storeIds.add(storeId);
+      } else {
+        storeIds.delete(storeId);
+      }
+    }
+    loadedAt = Date.now();
+    useFavoriteIds.setState({ storeIds });
+  })().finally(() => {
+    if (currentLoad === load) {
+      currentLoad = null;
+    }
+  });
+  return load.promise;
+}
+
 export function useFavorites() {
   const { user } = useAuth();
+  const userId = user?.id;
   const { toast } = useToast();
-  const [favorites, setFavorites] = useState<FavoriteStore[]>(globalFavoritesCache.data);
-  const [favoriteStoreIds, setFavoriteStoreIds] = useState<Set<number>>(globalFavoritesCache.storeIds);
-  const [loading, setLoading] = useState(false);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const { ownerId, storeIds } = useFavoriteIds();
 
-  // 즐겨찾기 목록 조회
-  const fetchFavorites = useCallback(async (forceRefresh = false) => {
-    if (!user) return;
-
-    const now = Date.now();
-    const isCacheValid = (now - globalFavoritesCache.lastFetch) < CACHE_DURATION;
-    
-    // 캐시가 유효하고 강제 새로고침이 아니면 캐시 사용
-    if (!forceRefresh && isCacheValid && globalFavoritesCache.data.length > 0) {
-      setFavorites(globalFavoritesCache.data);
-      setFavoriteStoreIds(globalFavoritesCache.storeIds);
-      return;
-    }
-
-    // 이미 로딩 중이면 중복 호출 방지
-    if (globalFavoritesCache.isLoading) {
-      return;
-    }
-
-    // 이전 요청 취소
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
-
-    abortControllerRef.current = new AbortController();
-    globalFavoritesCache.isLoading = true;
-    setLoading(true);
-
-    try {
-      const response = await fetch('/api/favorites', {
-        signal: abortControllerRef.current.signal,
+  useEffect(() => {
+    if (userId) {
+      loadFavorites(userId).catch((error) => {
+        console.error("즐겨찾기 조회 오류:", error);
       });
-      
-      if (response.ok) {
-        const result = await response.json();
-        const data = result.data || [];
-        const storeIds = new Set<number>(data.map((fav: FavoriteStore) => fav.store_id));
-        
-        // 전역 캐시 업데이트
-        globalFavoritesCache = {
-          data,
-          storeIds,
-          lastFetch: Date.now(),
-          isLoading: false,
-        };
-        
-        // 로컬 상태 업데이트
-        setFavorites(data);
-        setFavoriteStoreIds(storeIds);
-      } else {
-        throw new Error('즐겨찾기 목록을 불러올 수 없습니다.');
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        // 요청이 취소된 경우는 무시
-        return;
-      }
-      console.error('즐겨찾기 조회 오류:', error);
-    } finally {
-      globalFavoritesCache.isLoading = false;
-      setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
-  // 전역 캐시 업데이트 함수
-  const updateGlobalCache = useCallback((updater: (cache: typeof globalFavoritesCache) => void) => {
-    updater(globalFavoritesCache);
-    setFavorites(globalFavoritesCache.data);
-    setFavoriteStoreIds(globalFavoritesCache.storeIds);
-  }, []);
+  const isFavorite = useCallback(
+    (storeId: number) =>
+      userId !== undefined && ownerId === userId && storeIds.has(storeId),
+    [userId, ownerId, storeIds],
+  );
 
-  // 즐겨찾기 추가
-  const addToFavorites = useCallback(async (storeId: number, showToastOnError = true) => {
-    if (!user) {
-      if (showToastOnError) {
-        toast({
-          title: '로그인 필요',
-          description: '즐겨찾기를 추가하려면 로그인이 필요합니다.',
-          variant: 'destructive',
-        });
-      }
-      return false;
-    }
-
-    // Optimistic UI update
-    updateGlobalCache((cache) => {
-      cache.storeIds.add(storeId);
-    });
-
-    try {
-      const response = await fetch('/api/favorites', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ store_id: storeId }),
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        
-        toast({
-          title: '즐겨찾기 추가',
-          description: '즐겨찾기에 추가되었습니다.',
-        });
-        
-        // 전역 캐시에 새 항목 추가
-        if (result.data) {
-          updateGlobalCache((cache) => {
-            cache.data.push(result.data);
-            cache.lastFetch = Date.now(); // 캐시 시간 갱신
+  const toggleFavorite = useCallback(
+    async (storeId: number, showLoginToast = true) => {
+      if (!userId) {
+        if (showLoginToast) {
+          toast({
+            title: "로그인 필요",
+            description: "즐겨찾기를 추가하려면 로그인이 필요합니다.",
+            variant: "destructive",
           });
         }
-        
-        return true;
-      } else {
-        const error = await response.json();
-        throw new Error(error.error || '즐겨찾기 추가에 실패했습니다.');
+        return false;
       }
-    } catch (error) {
-      console.error('즐겨찾기 추가 오류:', error);
-      
-      // Rollback optimistic update
-      updateGlobalCache((cache) => {
-        cache.storeIds.delete(storeId);
-      });
+      if (pendingStores.has(storeId)) {
+        return false;
+      }
 
-      toast({
-        title: '오류',
-        description: error instanceof Error ? error.message : '즐겨찾기 추가에 실패했습니다.',
-        variant: 'destructive',
-      });
-      return false;
-    }
-  }, [user, toast, updateGlobalCache]);
+      const saving = !isFavorite(storeId);
+      const action = saving ? "추가" : "제거";
+      pendingStores.add(storeId);
+      setSaved(userId, storeId, saving);
+      try {
+        const response = saving
+          ? await fetch("/api/favorites", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ store_id: storeId }),
+            })
+          : await fetch(`/api/favorites?store_id=${storeId}`, {
+              method: "DELETE",
+            });
 
-  // 즐겨찾기 제거
-  const removeFromFavorites = useCallback(async (storeId: number) => {
-    if (!user) return false;
+        // 409는 이미 저장된 가게이므로 원하는 상태와 같다.
+        if (!response.ok && !(saving && response.status === 409)) {
+          const result = await response.json().catch(() => null);
+          throw new Error(
+            typeof result?.error === "string"
+              ? result.error
+              : `즐겨찾기 ${action}에 실패했습니다.`,
+          );
+        }
 
-    // Optimistic UI update
-    updateGlobalCache((cache) => {
-      cache.storeIds.delete(storeId);
-      cache.data = cache.data.filter(fav => fav.store_id !== storeId);
-    });
-
-    try {
-      const response = await fetch(`/api/favorites?store_id=${storeId}`, {
-        method: 'DELETE',
-      });
-
-      if (response.ok) {
         toast({
-          title: '즐겨찾기 제거',
-          description: '즐겨찾기에서 제거되었습니다.',
+          title: `즐겨찾기 ${action}`,
+          description: saving
+            ? "즐겨찾기에 추가되었습니다."
+            : "즐겨찾기에서 제거되었습니다.",
         });
-        
-        // 캐시 시간 갱신
-        updateGlobalCache((cache) => {
-          cache.lastFetch = Date.now();
-        });
-        
         return true;
-      } else {
-        const error = await response.json();
-        throw new Error(error.error || '즐겨찾기 제거에 실패했습니다.');
+      } catch (error) {
+        console.error(`즐겨찾기 ${action} 오류:`, error);
+        setSaved(userId, storeId, !saving);
+        toast({
+          title: "오류",
+          description:
+            error instanceof Error
+              ? error.message
+              : `즐겨찾기 ${action}에 실패했습니다.`,
+          variant: "destructive",
+        });
+        return false;
+      } finally {
+        pendingStores.delete(storeId);
       }
-    } catch (error) {
-      console.error('즐겨찾기 제거 오류:', error);
-      
-      // Rollback optimistic update
-      fetchFavorites(true); // 실패 시 서버에서 다시 로드
-      
-      toast({
-        title: '오류',
-        description: error instanceof Error ? error.message : '즐겨찾기 제거에 실패했습니다.',
-        variant: 'destructive',
-      });
-      return false;
-    }
-  }, [user, toast, updateGlobalCache, fetchFavorites]);
+    },
+    [userId, isFavorite, toast],
+  );
 
-  // 즐겨찾기 토글
-  const toggleFavorite = useCallback(async (storeId: number, showToastOnError = true) => {
-    const isFavorite = favoriteStoreIds.has(storeId);
-    
-    if (isFavorite) {
-      return await removeFromFavorites(storeId);
-    } else {
-      return await addToFavorites(storeId, showToastOnError);
-    }
-  }, [favoriteStoreIds, addToFavorites, removeFromFavorites]);
-
-  // 특정 가게가 즐겨찾기인지 확인
-  const isFavorite = useCallback((storeId: number) => {
-    return favoriteStoreIds.has(storeId);
-  }, [favoriteStoreIds]);
-
-  // 컴포넌트 마운트 시 즐겨찾기 목록 조회
-  useEffect(() => {
-    if (user) {
-      fetchFavorites();
-    } else {
-      // 로그아웃 시 전역 캐시 초기화
-      globalFavoritesCache = {
-        data: [],
-        storeIds: new Set(),
-        lastFetch: 0,
-        isLoading: false,
-      };
-      setFavorites([]);
-      setFavoriteStoreIds(new Set());
-    }
-  }, [user, fetchFavorites]);
-
-  // 컴포넌트 언마운트 시 abort controller 정리
-  useEffect(() => {
-    return () => {
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
-    };
-  }, []);
-
-  return {
-    favorites,
-    favoriteStoreIds,
-    loading,
-    addToFavorites,
-    removeFromFavorites,
-    toggleFavorite,
-    isFavorite,
-    refetchFavorites: () => fetchFavorites(true),
-  };
+  return { isFavorite, toggleFavorite };
 }

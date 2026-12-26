@@ -13,6 +13,7 @@ import {
   type StoreLiveObservation,
   type StoreLiveVerification,
   type StoreRefreshRow,
+  type StoreRefreshUpdates,
   type StoreSourceMapping,
 } from "../lib/store-refresh";
 
@@ -2034,6 +2035,71 @@ test("full-row verification preserves ratings/photos/name/unknown fields and nar
     ).valid,
     false,
     "menu-only/no identity changes must not invalidate links",
+  );
+});
+
+test("full-row verification names every column that is lost, added, or not written as requested", () => {
+  const before = row();
+  const updates = {
+    address: "서울 강남구 테헤란로 10",
+    phone_number: "02-9876-5432",
+  };
+  const after: StoreRefreshRow = {
+    ...structuredClone(before),
+    ...updates,
+    updated_at: now,
+    naver_place_id: null,
+    kakao_place_id: null,
+  };
+  const mismatches = (patched: StoreRefreshRow) =>
+    verifyStoreRefreshResult(before, updates, patched, now).mismatches;
+  assert.deepEqual(mismatches(after), []);
+  for (const field of Object.keys(before)) {
+    const missing = { ...after };
+    delete missing[field];
+    assert.deepEqual(mismatches(missing), [field]);
+  }
+  assert.deepEqual(mismatches({ ...after, unexpected_column: true }), [
+    "unexpected_column",
+  ]);
+  for (const field of Object.keys(updates)) {
+    assert.deepEqual(mismatches({ ...after, [field]: before[field] }), [field]);
+  }
+  for (const updated_at of [before.updated_at, "invalid"]) {
+    assert.deepEqual(mismatches({ ...after, updated_at }), ["updated_at"]);
+  }
+});
+
+test("place links may be cleared only when the address or phone really changes", () => {
+  const before = row();
+  const verify = (current: StoreRefreshRow, updates: StoreRefreshUpdates) =>
+    verifyStoreRefreshResult(
+      current,
+      updates,
+      {
+        ...structuredClone(current),
+        ...updates,
+        updated_at: now,
+        naver_place_id: null,
+        kakao_place_id: null,
+      },
+      now,
+    );
+  assert.deepEqual(verify(before, { phone_number: "02-9876-5432" }), {
+    valid: true,
+    mismatches: [],
+    invalidatedPlaceIds: ["naver_place_id", "kakao_place_id"],
+  });
+  assert.deepEqual(verify(before, { address: before.address }).mismatches, [
+    "naver_place_id",
+    "kakao_place_id",
+  ]);
+  assert.deepEqual(
+    verify(
+      { ...before, naver_place_id: null, kakao_place_id: null },
+      { address: "서울 강남구 테헤란로 10" },
+    ),
+    { valid: true, mismatches: [], invalidatedPlaceIds: [] },
   );
 });
 

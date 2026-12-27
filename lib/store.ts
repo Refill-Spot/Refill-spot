@@ -1,9 +1,8 @@
 "use client";
 
 import { fetchAllStores, fetchFilteredStores } from "@/lib/api-utils";
-import { mapStoreFromDb } from "@/lib/stores";
 import { supabaseBrowser } from "@/lib/supabase/client";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { Store } from "@/types/store";
 import { create } from "zustand";
 
@@ -103,7 +102,7 @@ export const useStoreStore = create<StoreState>((set, get) => ({
       set({ loading: true, error: null });
 
       if (
-        coordinateSchema.safeParse(filters).success ||
+        parseCoordinates(filters).success ||
         filters.categories?.length ||
         filters.minRating ||
         filters.query
@@ -236,8 +235,7 @@ export const useStoreStore = create<StoreState>((set, get) => ({
 
       const storeIds = favoriteData.map((item) => item.store_id);
       if (storeIds.length > 0) {
-        // 가게 정보 가져오기
-        const { data: storesData, error: storesError } = await supabaseBrowser
+        const storesQuery = supabaseBrowser
           .from("stores")
           .select(
             `
@@ -249,6 +247,9 @@ export const useStoreStore = create<StoreState>((set, get) => ({
           )
           .in("id", storeIds)
           .abortSignal(controller.signal);
+        // 매장 변환에 쓰는 검증 코드는 즐겨찾기가 있을 때만 조회와 함께 불러온다.
+        const [{ data: storesData, error: storesError }, { mapStoreFromDb }] =
+          await Promise.all([storesQuery, import("@/lib/stores")]);
 
         if (!isCurrent()) {
           return;

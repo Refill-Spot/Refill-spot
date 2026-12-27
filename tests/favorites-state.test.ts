@@ -9,7 +9,7 @@ import { create } from "zustand";
 import type { useStoreStore } from "../lib/store";
 import * as businessHours from "../lib/business-hours";
 import { getSafeReturnUrl } from "../lib/utils";
-import * as validations from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type StoreHook = typeof useStoreStore;
 type QueryResult = { data: any; error: unknown };
@@ -100,7 +100,7 @@ function loadModule(
   return exported;
 }
 
-function loadStore() {
+function loadStore(onLoadMapper?: () => void) {
   const plans: QueryPlan[] = [];
   const calls: QueryCall[] = [];
   const supabase = {
@@ -154,14 +154,15 @@ function loadStore() {
   };
   const { useStoreStore: store } = loadModule("lib/store.ts", {
     zustand: { create },
-    "@/lib/validations": validations,
+    "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/supabase/client": { supabaseBrowser: supabase },
     "@/lib/api-utils": {
       fetchAllStores: unexpected,
       fetchFilteredStores: unexpected,
     },
-    "@/lib/stores": {
-      mapStoreFromDb: (row: any) => ({ ...row }),
+    get "@/lib/stores"() {
+      onLoadMapper?.();
+      return { mapStoreFromDb: (row: any) => ({ ...row }) };
     },
   }) as { useStoreStore: StoreHook };
   return { store, plans, calls };
@@ -190,6 +191,34 @@ function savedStore(id: number, name = `Store ${id}`) {
     rating: {},
   };
 }
+
+test("empty favorites skip the mapper and a failed import can be retried", async () => {
+  let imports = 0;
+  const { store, plans } = loadStore(() => {
+    if (++imports === 1) {
+      throw new Error("Mapper unavailable");
+    }
+  });
+  store.getState().setFavoritesOwner("A");
+  plans.push({ table: "favorites", result: success([]) });
+  await store.getState().fetchFavorites("A");
+  assert.equal(imports, 0);
+
+  for (let i = 0; i < 2; i++) {
+    plans.push(
+      { table: "favorites", result: success([{ store_id: 1 }]) },
+      { table: "stores", result: success([savedStore(1)]) },
+    );
+  }
+  await store.getState().fetchFavorites("A");
+  assert.equal(favoriteState(store).loading, false);
+  assert.equal(favoriteState(store).error, "Mapper unavailable");
+  assert.deepEqual(favoriteState(store).ids, []);
+
+  await store.getState().fetchFavorites("A");
+  assert.equal(favoriteState(store).error, null);
+  assert.deepEqual(favoriteState(store).ids, [1]);
+});
 
 for (const staleOutcome of ["success", "error", "rejection"] as const) {
   for (const finishCurrentFirst of [false, true]) {

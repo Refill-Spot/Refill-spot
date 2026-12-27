@@ -3,7 +3,7 @@
 import { useToast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { fetchAllStores, fetchFilteredStores } from "@/lib/api-utils";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { Store } from "@/types/store";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -51,7 +51,7 @@ export function useFetchStores(
 
         // 필터 조건 유무 확인
         const hasFilters =
-          coordinateSchema.safeParse(activeFilters).success ||
+          parseCoordinates(activeFilters).success ||
           (activeFilters.categories && activeFilters.categories.length > 0) ||
           activeFilters.minRating ||
           activeFilters.query;

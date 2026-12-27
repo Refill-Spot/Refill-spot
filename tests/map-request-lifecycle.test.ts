@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { reconcileSelectedStore } from "../lib/map-selection";
-import { coordinateSchema } from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Row = { id: number; name: string; address: string };
@@ -218,7 +218,7 @@ function loadMapPage(
     },
     "@/lib/logger": { apiLogger: logger, geolocationLogger: logger },
     "@/lib/map-selection": { reconcileSelectedStore },
-    "@/lib/validations": { coordinateSchema },
+    "@/lib/coordinate-input": { parseCoordinates },
     "lucide-react": {
       List: "List",
       Loader2: "Loader2",

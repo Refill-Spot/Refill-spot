@@ -8,7 +8,7 @@ import ts from "typescript";
 import { create } from "zustand";
 import type { StoreFilters } from "../hooks/use-stores";
 import { extractFiltersFromURL } from "../lib/api-utils";
-import { coordinateSchema } from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Coordinates = { latitude: number; longitude: number };
@@ -205,7 +205,7 @@ function loadStore(providerError?: Error) {
         return sentinel;
       },
     },
-    "@/lib/validations": { coordinateSchema },
+    "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/stores": { getStoreById: forbidden, mapStoreFromDb: forbidden },
     "@/lib/supabase/client": { supabaseBrowser: { from: forbidden } },
   });
@@ -226,7 +226,7 @@ function loadStoresHook(
     react: harness.hooks,
     "@/components/ui/use-toast": { useToast: () => ({ toast }) },
     "@/hooks/use-translation": { useTranslation: () => ({ t }) },
-    "@/lib/validations": { coordinateSchema },
+    "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/api-utils": {
       fetchAllStores: async () => {
         calls.push({ kind: "all" });
@@ -417,7 +417,7 @@ function loadMapHook(query = "", providerError: string | null = null) {
       "@/components/ui/use-toast": { useToast: () => ({ toast }) },
       "@/hooks/use-translation": { useTranslation: () => ({ t }) },
       "@/lib/api-utils": { extractFiltersFromURL },
-      "@/lib/validations": { coordinateSchema },
+      "@/lib/coordinate-input": { parseCoordinates },
       "./use-stores": {
         useFetchStores: () => ({
           stores: [],
@@ -723,7 +723,7 @@ function loadMapPage(query = "lat=37&lng=127", providerFailure = false) {
       "@/lib/map-selection": {
         reconcileSelectedStore: (selection: unknown) => selection,
       },
-      "@/lib/validations": { coordinateSchema },
+      "@/lib/coordinate-input": { parseCoordinates },
       "lucide-react": {
         List: "List",
         Loader2: "Loader2",

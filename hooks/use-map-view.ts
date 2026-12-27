@@ -3,7 +3,7 @@
 import { useToast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { extractFiltersFromURL } from "@/lib/api-utils";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StoreFilters, useFetchStores } from "./use-stores";
@@ -40,7 +40,7 @@ export function useMapView() {
 
     try {
       const filters = extractFiltersFromURL(searchParams);
-      const coordinates = coordinateSchema.safeParse(filters);
+      const coordinates = parseCoordinates(filters);
 
       if (Object.keys(filters).length > 0) {
         setFilters({
@@ -87,7 +87,7 @@ export function useMapView() {
 
     try {
       const filters = extractFiltersFromURL(searchParams);
-      const coordinates = coordinateSchema.safeParse(filters);
+      const coordinates = parseCoordinates(filters);
 
       // 필터 적용
       setFilters(
@@ -130,7 +130,7 @@ export function useMapView() {
   const setCustomLocation = useCallback(
     (latitude: number, longitude: number, maxDistance: number = 5) => {
       try {
-        if (!coordinateSchema.safeParse({ latitude, longitude }).success) {
+        if (!parseCoordinates({ latitude, longitude }).success) {
           toast({
             title: t("location_error"),
             description: t("invalid_location_coordinates"),
@@ -323,7 +323,7 @@ export function useMapView() {
 
         // 필터에 위치 정보 추가 (이미 있는 경우 유지)
         const hasLocation = "latitude" in filters || "longitude" in filters;
-        const coordinates = coordinateSchema.safeParse(
+        const coordinates = parseCoordinates(
           hasLocation
             ? filters
             : { latitude: userLocation?.lat, longitude: userLocation?.lng },

@@ -34,7 +34,7 @@ import {
 } from "@/lib/location-storage";
 import { apiLogger, geolocationLogger } from "@/lib/logger";
 import { reconcileSelectedStore } from "@/lib/map-selection";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { Store } from "@/types/store";
 import { List, Loader2, Map, SlidersHorizontal, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -301,7 +301,7 @@ function HomeContent() {
         query,
       });
 
-      const coordinates = coordinateSchema.safeParse({
+      const coordinates = parseCoordinates({
         latitude: lat,
         longitude: lng,
       });
@@ -811,7 +811,7 @@ function HomeContent() {
 
       // 위치 정보 결정 (필터에서 제공된 위치 또는 현재 사용자 위치)
       const hasLocation = "latitude" in filters || "longitude" in filters;
-      const coordinates = coordinateSchema.safeParse(
+      const coordinates = parseCoordinates(
         hasLocation || intent === "gps"
           ? filters
           : { latitude: userLocation?.lat, longitude: userLocation?.lng },

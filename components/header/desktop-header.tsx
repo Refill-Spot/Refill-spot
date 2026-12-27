@@ -32,18 +32,18 @@ export function DesktopHeader({
 }: DesktopHeaderProps) {
   return (
     <>
-      <div className="flex w-full min-w-0 items-center gap-6 xl:gap-10">
+      <div className="flex w-full min-w-0 items-center gap-6">
         <Link
           href="/"
           aria-label="Refill Spot 홈"
-          className="flex h-12 shrink-0 items-center gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
+          className="flex h-12 shrink-0 items-center gap-3 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4"
         >
           <BrandMark size={38} className="shrink-0" />
-          <span className="flex flex-col gap-0.5">
-            <span className="text-[19px] font-semibold leading-6 tracking-tight text-foreground">
+          <span className="flex flex-col gap-1">
+            <span className="text-xl font-semibold leading-6 tracking-tight text-foreground">
               Refill Spot
             </span>
-            <span className="text-[11px] leading-4 text-muted-foreground">
+            <span className="text-xs leading-4 text-muted-foreground">
               무한리필 식당 안내
             </span>
           </span>

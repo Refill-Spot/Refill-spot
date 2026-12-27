@@ -202,7 +202,7 @@ export const SearchInput = forwardRef<HTMLDivElement, SearchInputProps>(
                     aria-selected={activeResult === 0}
                     tabIndex={-1}
                     className={cn(
-                      "min-h-11 w-full border-b border-border px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "min-h-11 w-full border-b border-border px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       activeResult === 0 && "bg-accent",
                     )}
                     onMouseDown={(e) => e.preventDefault()}
@@ -233,7 +233,7 @@ export const SearchInput = forwardRef<HTMLDivElement, SearchInputProps>(
                     aria-selected={activeResult === index + storeOptionCount}
                     tabIndex={-1}
                     className={cn(
-                      "min-h-11 w-full px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "min-h-11 w-full px-3 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       activeResult === index + storeOptionCount && "bg-accent",
                     )}
                     onMouseDown={(e) => e.preventDefault()}

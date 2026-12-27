@@ -106,32 +106,33 @@ export default function ContactPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F5F5]">
+    <div className="min-h-screen bg-muted/60">
       {/* 헤더 */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-10">
-        <div className="max-w-4xl mx-auto px-4 py-4">
+      <div className="bg-card border-b border-border sticky top-0 z-10">
+        <div className="max-w-3xl mx-auto px-4 py-3">
           <div className="flex items-center gap-4">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => router.back()}
+              aria-label="이전 페이지로 돌아가기"
               className="p-2"
             >
               <ArrowLeft className="w-5 h-5" />
             </Button>
-            <h1 className="text-lg font-semibold text-gray-900">문의하기</h1>
+            <h1 className="text-xl font-semibold text-foreground">문의하기</h1>
           </div>
         </div>
       </div>
 
       {/* 메인 콘텐츠 */}
-      <div className="max-w-2xl mx-auto px-4 py-6">
+      <div className="max-w-3xl mx-auto px-4 py-6">
         <div className="space-y-6">
           {/* 안내 메시지 */}
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Store className="w-5 h-5 text-[#FF5722]" />
+              <CardTitle className="flex items-center gap-2 text-base sm:text-xl">
+                <Store className="w-5 h-5 text-primary" />
                 서울 가게 신규 제보·정보 수정
               </CardTitle>
               <CardDescription>
@@ -162,7 +163,7 @@ export default function ContactPage() {
                     name="type"
                     value={formData.type}
                     onChange={handleInputChange}
-                    className="w-full border border-gray-300 rounded-md px-3 py-2 bg-white"
+                    className="w-full border border-input rounded-md px-3 py-2 bg-background"
                     required
                   >
                     <option value="store_registration">
@@ -215,7 +216,7 @@ export default function ContactPage() {
                     maxLength={50}
                   />
                 </div>
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-muted-foreground">
                   이름·이메일·연락처는 문의 응대용이며 공개하지 않습니다.
                 </p>
 
@@ -229,7 +230,7 @@ export default function ContactPage() {
                         name="reportKind"
                         value={formData.reportKind}
                         onChange={handleInputChange}
-                        className="w-full border border-gray-300 rounded-md px-3 py-2 bg-white"
+                        className="w-full border border-input rounded-md px-3 py-2 bg-background"
                         required
                       >
                         <option value="new_store">신규 가게 제보</option>
@@ -264,7 +265,7 @@ export default function ContactPage() {
                       />
                       <p
                         id="storeAddressHelp"
-                        className="text-sm text-gray-500"
+                        className="text-sm text-muted-foreground"
                       >
                         서울 또는 서울특별시, 자치구와 도로명·건물번호 또는
                         동·번지를 포함한 실제 가게 주소를 입력해 주세요.
@@ -277,7 +278,7 @@ export default function ContactPage() {
                         name="refillScope"
                         value={formData.refillScope}
                         onChange={handleInputChange}
-                        className="w-full border border-gray-300 rounded-md px-3 py-2 bg-white"
+                        className="w-full border border-input rounded-md px-3 py-2 bg-background"
                         required
                       >
                         <option value="" disabled>
@@ -300,7 +301,7 @@ export default function ContactPage() {
                         onChange={handleInputChange}
                         maxLength={2048}
                       />
-                      <p className="text-sm text-gray-500">
+                      <p className="text-sm text-muted-foreground">
                         로그인 정보가 포함되지 않은 공개 http(s) 링크만 입력해
                         주세요.
                       </p>
@@ -316,7 +317,7 @@ export default function ContactPage() {
                         value={formData.observedDate}
                         onChange={handleInputChange}
                       />
-                      <p className="text-sm text-gray-500">
+                      <p className="text-sm text-muted-foreground">
                         직접 확인한 경우에만 입력해 주세요. 입력한 날짜와 링크는
                         제보자의 설명이며, 운영팀의 검증 완료를 뜻하지 않습니다.
                       </p>
@@ -346,7 +347,7 @@ export default function ContactPage() {
                     required
                   />
                   {formData.type === "store_registration" && (
-                    <p className="text-sm text-gray-500">
+                    <p className="text-sm text-muted-foreground">
                       설명과 제보 종류·범위·링크·날짜를 합쳐 5,000자까지
                       접수됩니다.
                     </p>
@@ -356,7 +357,7 @@ export default function ContactPage() {
                 {/* 제출 버튼 */}
                 <Button
                   type="submit"
-                  className="w-full bg-[#FF5722] hover:bg-[#E64A19]"
+                  className="w-full bg-primary hover:bg-primary/90"
                   disabled={loading}
                 >
                   {loading
@@ -379,7 +380,7 @@ export default function ContactPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center gap-3">
-                <Mail className="w-4 h-4 text-[#FF5722]" />
+                <Mail className="w-4 h-4 text-primary" />
                 <span className="text-sm">refillspot.official@gmail.com</span>
               </div>
             </CardContent>

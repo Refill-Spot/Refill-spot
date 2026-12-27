@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 export default function OfflinePage() {
   const router = useRouter();
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-screen bg-muted/60 flex items-center justify-center p-4">
       <Card className="w-full max-w-md mx-auto">
         <CardHeader className="text-center">
           <div className="mx-auto mb-4 w-12 h-12 bg-muted rounded-full flex items-center justify-center">

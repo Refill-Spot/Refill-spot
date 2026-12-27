@@ -65,14 +65,16 @@ function StoreList({
               <article
                 key={store.id}
                 data-selected={selectedStore?.id === store.id}
-                className={`relative flex gap-3 border-b border-l-2 border-border px-4 py-4 transition-colors hover:bg-muted/40 ${
+                className={`relative grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_min-content] gap-x-3 border-b border-l-2 border-border px-4 py-3 transition-colors hover:bg-muted/40 ${
                   selectedStore?.id === store.id
                     ? "border-l-primary bg-muted/60"
                     : "border-l-transparent"
                 }`}
               >
                 {imageUrl && !failedImages.has(imageUrl) && (
-                  <figure className="relative order-2 mt-10 h-[64px] w-[64px] flex-shrink-0 overflow-hidden rounded-sm bg-muted">
+                  <figure
+                    className={`relative col-start-2 row-start-1 h-16 w-16 self-start overflow-hidden rounded-lg bg-muted ${user ? "mt-9" : "mt-1"}`}
+                  >
                     <Image
                       src={imageUrl}
                       alt={`${store.name} 대표 사진`}
@@ -90,10 +92,8 @@ function StoreList({
                   </figure>
                 )}
 
-                <div className="min-w-0 flex-1">
-                  <h3
-                    className={`break-words text-sm font-semibold leading-5 text-foreground ${user ? "pr-9" : ""}`}
-                  >
+                <div className="col-start-1 row-span-2 row-start-1 min-w-0 self-center">
+                  <h3 className="break-words text-base font-semibold leading-6 text-foreground">
                     <button
                       type="button"
                       data-store-select-id={store.id}
@@ -107,8 +107,8 @@ function StoreList({
                   </h3>
 
                   {menu ? (
-                    <div className="mt-2 flex flex-col gap-1">
-                      <span className="break-words text-xs text-foreground">
+                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <span className="break-words text-sm text-foreground">
                         {menu.name}
                         {menu.type && (
                           <span className="ml-1 text-muted-foreground">
@@ -116,7 +116,7 @@ function StoreList({
                           </span>
                         )}
                       </span>
-                      <span className="break-words text-base font-semibold tabular-nums text-foreground">
+                      <span className="break-words text-base font-semibold tabular-nums text-primary">
                         {menu.price.trim()}
                       </span>
                     </div>
@@ -128,7 +128,7 @@ function StoreList({
                     </p>
                   )}
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="inline-flex items-center gap-1 text-foreground">
                       <Star
                         className={`h-3 w-3 ${rating !== null ? "fill-current" : "text-muted-foreground"}`}
@@ -150,10 +150,8 @@ function StoreList({
                     )}
                   </div>
 
-                  <address className="mt-1.5 text-xs not-italic text-muted-foreground">
-                    <span className="line-clamp-1 break-words">
-                      {store.address}
-                    </span>
+                  <address className="mt-1 text-sm not-italic text-muted-foreground">
+                    <span className="break-words">{store.address}</span>
                   </address>
                   {!menu && store.categories.length > 0 && (
                     <p
@@ -165,28 +163,28 @@ function StoreList({
                         ` +${store.categories.length - 2}`}
                     </p>
                   )}
-                  <a
-                    href={`/store/${store.id}`}
-                    target={isPWA ? undefined : "_blank"}
-                    rel={isPWA ? undefined : "noopener noreferrer"}
-                    className="relative z-20 mt-2 inline-flex min-h-9 items-center text-xs font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-                    aria-label={`${store.name} 전체 상세${isPWA ? "" : " (새 탭)"}`}
-                    onClick={(event) => {
-                      if (
-                        isPWA &&
-                        !event.metaKey &&
-                        !event.ctrlKey &&
-                        !event.shiftKey &&
-                        !event.altKey
-                      ) {
-                        event.preventDefault();
-                        navigateConditionally(`/store/${store.id}`);
-                      }
-                    }}
-                  >
-                    전체 상세{isPWA ? "" : " ↗"}
-                  </a>
                 </div>
+                <a
+                  href={`/store/${store.id}`}
+                  target={isPWA ? undefined : "_blank"}
+                  rel={isPWA ? undefined : "noopener noreferrer"}
+                  className="relative z-20 col-start-2 row-start-2 mt-1 inline-flex min-h-8 min-w-16 items-center justify-center rounded-md text-xs font-semibold text-primary hover:bg-muted hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                  aria-label={`${store.name} 전체 상세${isPWA ? "" : " (새 탭)"}`}
+                  onClick={(event) => {
+                    if (
+                      isPWA &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey
+                    ) {
+                      event.preventDefault();
+                      navigateConditionally(`/store/${store.id}`);
+                    }
+                  }}
+                >
+                  전체 상세{isPWA ? "" : " ↗"}
+                </a>
 
                 {user && (
                   <Button
@@ -208,7 +206,7 @@ function StoreList({
           })
         ) : (
           <div
-            className="px-4 py-8 text-center"
+            className="px-4 py-6 text-center"
             role="status"
             aria-live="polite"
           >

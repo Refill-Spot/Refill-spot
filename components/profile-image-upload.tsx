@@ -186,9 +186,9 @@ export function ProfileImageUpload({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
       >
-        <Avatar className="w-32 h-32 border-4 border-gray-200">
+        <Avatar className="w-32 h-32 border-4 border-border">
           <AvatarImage src={profile?.avatar_url} alt={profile?.username} />
-          <AvatarFallback className="text-2xl bg-gray-100">
+          <AvatarFallback className="text-2xl bg-muted">
             <User className="w-16 h-16 text-gray-400" />
           </AvatarFallback>
         </Avatar>
@@ -254,7 +254,7 @@ export function ProfileImageUpload({
       />
 
       {/* 업로드 가이드 */}
-      <div className="text-center text-sm text-gray-500 max-w-xs">
+      <div className="text-center text-sm text-muted-foreground max-w-xs">
         <p>JPEG, PNG, WebP 파일만 가능</p>
         <p>최대 파일 크기: 5MB</p>
         <p>드래그 앤 드롭도 지원합니다</p>

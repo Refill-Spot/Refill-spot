@@ -11,7 +11,7 @@ interface PopularLocationsProps {
 export function PopularLocations({ onLocationSelect }: PopularLocationsProps) {
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-medium text-gray-900">인기 지역</h3>
+      <h3 className="text-sm font-medium text-foreground">인기 지역</h3>
       <div className="grid grid-cols-2 gap-2">
         {POPULAR_LOCATIONS.map((location, index) => (
           <Button
@@ -25,10 +25,10 @@ export function PopularLocations({ onLocationSelect }: PopularLocationsProps) {
             <div className="flex items-center space-x-2 w-full">
               <MapPin className="h-4 w-4 text-gray-400 flex-shrink-0" />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium text-gray-900 truncate">
+                <div className="text-sm font-medium text-foreground truncate">
                   {location.name}
                 </div>
-                <div className="text-xs text-gray-500 truncate">
+                <div className="text-xs text-muted-foreground truncate">
                   {location.address}
                 </div>
               </div>

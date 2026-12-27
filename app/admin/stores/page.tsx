@@ -161,7 +161,7 @@ function ListSkeleton({ rows = 4 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, index) => (
         <div
           key={index}
-          className="flex items-center justify-between gap-4 px-5 py-4"
+          className="flex items-center justify-between gap-4 px-4 py-4"
         >
           <div className="flex-1 space-y-2">
             <Skeleton className="h-4 w-48" />
@@ -651,7 +651,7 @@ export default function AdminStoresPage() {
   if (adminCheck.loading) {
     return (
       <div className="min-h-screen bg-muted/30">
-        <div className="mx-auto max-w-6xl px-4 py-10 space-y-6">
+        <div className="mx-auto max-w-6xl px-4 py-6 space-y-6">
           <Skeleton className="h-8 w-56" />
           <div className="grid gap-3 sm:grid-cols-3">
             <Skeleton className="h-20 rounded-xl" />
@@ -669,14 +669,14 @@ export default function AdminStoresPage() {
   }
 
   return (
-    <div className="min-h-screen bg-muted/30 pb-16">
+    <div className="min-h-screen bg-muted/30 pb-6">
       {/* 상단 내비게이션 헤더 */}
       <header className="border-b border-border bg-background">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
           <div className="min-w-0">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               지도로 돌아가기
@@ -688,7 +688,7 @@ export default function AdminStoresPage() {
           </div>
           <nav
             aria-label="관리자 메뉴"
-            className="flex flex-wrap items-center gap-1.5"
+            className="flex flex-wrap items-center gap-2"
           >
             <Button asChild variant="ghost" size="sm">
               <Link href="/admin/announcements">공지사항</Link>
@@ -728,14 +728,14 @@ export default function AdminStoresPage() {
             role="tab"
             aria-selected={activeTab === "publication"}
             onClick={() => setActiveTab("publication")}
-            className={`group flex items-center justify-between rounded-xl border bg-background px-5 py-4 text-left transition-colors ${
+            className={`group flex items-center justify-between rounded-xl border bg-background px-4 py-3 sm:py-4 text-left transition-colors ${
               activeTab === "publication"
                 ? "border-primary ring-1 ring-primary/20"
                 : "border-border hover:border-foreground/25"
             }`}
           >
             <div>
-              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                 <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                 비공개 매장 관리
               </span>
@@ -758,14 +758,14 @@ export default function AdminStoresPage() {
             role="tab"
             aria-selected={activeTab === "issues"}
             onClick={() => setActiveTab("issues")}
-            className={`group flex items-center justify-between rounded-xl border bg-background px-5 py-4 text-left transition-colors ${
+            className={`group flex items-center justify-between rounded-xl border bg-background px-4 py-3 sm:py-4 text-left transition-colors ${
               activeTab === "issues"
                 ? "border-primary ring-1 ring-primary/20"
                 : "border-border hover:border-foreground/25"
             }`}
           >
             <div>
-              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                 <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
                 확인 필요 항목
               </span>
@@ -786,14 +786,14 @@ export default function AdminStoresPage() {
             role="tab"
             aria-selected={activeTab === "changes"}
             onClick={() => setActiveTab("changes")}
-            className={`group flex items-center justify-between rounded-xl border bg-background px-5 py-4 text-left transition-colors ${
+            className={`group flex items-center justify-between rounded-xl border bg-background px-4 py-3 sm:py-4 text-left transition-colors ${
               activeTab === "changes"
                 ? "border-primary ring-1 ring-primary/20"
                 : "border-border hover:border-foreground/25"
             }`}
           >
             <div>
-              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                 <History className="h-3.5 w-3.5" aria-hidden="true" />
                 매장 변경 이력
               </span>
@@ -815,7 +815,7 @@ export default function AdminStoresPage() {
           <div className="space-y-6">
             {/* 공개 매장 검색 패널 */}
             <section className="rounded-xl border border-border bg-background">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4">
                 <div>
                   <h2 className="text-base font-semibold">
                     공개 매장 찾아 비공개 전환
@@ -870,7 +870,7 @@ export default function AdminStoresPage() {
                   {publicationLoading ? (
                     <ListSkeleton rows={3} />
                   ) : publishedMatches.length === 0 ? (
-                    <p className="px-5 py-8 text-center text-sm text-muted-foreground">
+                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                       검색 조건과 일치하는 공개 매장이 없습니다.
                     </p>
                   ) : (
@@ -878,7 +878,7 @@ export default function AdminStoresPage() {
                       {publishedMatches.map((store) => (
                         <div
                           key={store.id}
-                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40"
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/40"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
@@ -888,16 +888,16 @@ export default function AdminStoresPage() {
                               <span className="font-semibold">
                                 {store.name}
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700">
                                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                                 공개
                               </span>
                             </div>
-                            <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                            <p className="mt-1 truncate text-sm text-muted-foreground">
                               {store.address}
                             </p>
                           </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
                             <Button
                               size="sm"
                               variant="ghost"
@@ -928,7 +928,7 @@ export default function AdminStoresPage() {
                               }}
                             >
                               <EyeOff
-                                className="mr-1.5 h-3.5 w-3.5"
+                                className="mr-1 h-3.5 w-3.5"
                                 aria-hidden="true"
                               />
                               비공개 전환
@@ -951,7 +951,7 @@ export default function AdminStoresPage() {
 
             {/* 비공개 매장 목록 (실시간 필터 지원) */}
             <section className="rounded-xl border border-border bg-background">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4">
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-semibold">비공개 매장 목록</h2>
                   <Badge variant="secondary" className="tabular-nums">
@@ -990,7 +990,7 @@ export default function AdminStoresPage() {
                     disabled={publicationLoading}
                   >
                     <RefreshCw
-                      className="mr-1.5 h-3.5 w-3.5"
+                      className="mr-1 h-3.5 w-3.5"
                       aria-hidden="true"
                     />
                     새로고침
@@ -1001,7 +1001,7 @@ export default function AdminStoresPage() {
               {publicationLoading ? (
                 <ListSkeleton rows={5} />
               ) : filteredHiddenStores.length === 0 ? (
-                <p className="px-5 py-10 text-center text-sm text-muted-foreground">
+                <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                   {hiddenFilter
                     ? "필터 조건과 일치하는 비공개 매장이 없습니다."
                     : "현재 비공개 처리된 매장이 없습니다."}
@@ -1011,15 +1011,15 @@ export default function AdminStoresPage() {
                   {filteredHiddenStores.map((store) => (
                     <div
                       key={store.id}
-                      className="flex flex-wrap items-start justify-between gap-4 px-5 py-4 transition-colors hover:bg-muted/40"
+                      className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 transition-colors hover:bg-muted/40"
                     >
-                      <div className="min-w-0 flex-1 space-y-1">
+                      <div className="w-full min-w-0 space-y-1 sm:w-auto sm:flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
                             #{store.id}
                           </span>
                           <span className="font-semibold">{store.name}</span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-1 text-xs font-medium text-red-700">
                             <span className="h-1.5 w-1.5 rounded-full bg-red-600" />
                             비공개
                           </span>
@@ -1036,7 +1036,7 @@ export default function AdminStoresPage() {
                           {store.publication_reason}
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1066,7 +1066,7 @@ export default function AdminStoresPage() {
                           }}
                         >
                           <Eye
-                            className="mr-1.5 h-3.5 w-3.5"
+                            className="mr-1 h-3.5 w-3.5"
                             aria-hidden="true"
                           />
                           재공개
@@ -1084,8 +1084,8 @@ export default function AdminStoresPage() {
         {activeTab === "issues" && (
           <section className="rounded-xl border border-border bg-background">
             {/* 원클릭 상태 필터 + 보조 필터 바 */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-4">
+              <div className="flex flex-wrap items-center gap-2">
                 {ISSUE_STATUS_TABS.map((item) => (
                   <button
                     key={item.value}
@@ -1099,7 +1099,7 @@ export default function AdminStoresPage() {
                         issueStoreIdFilter,
                       );
                     }}
-                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`rounded-full px-3 py-2 text-xs font-medium transition-colors ${
                       issueStatusFilter === item.value
                         ? "bg-primary text-primary-foreground"
                         : "bg-muted text-muted-foreground hover:text-foreground"
@@ -1175,7 +1175,7 @@ export default function AdminStoresPage() {
             </div>
 
             {issuesError && (
-              <div className="px-5 pt-4">
+              <div className="px-4 pt-4">
                 <Alert variant="destructive">
                   <AlertTriangle className="h-4 w-4" aria-hidden="true" />
                   <AlertDescription>{issuesError}</AlertDescription>
@@ -1186,7 +1186,7 @@ export default function AdminStoresPage() {
             {issuesLoading ? (
               <ListSkeleton rows={4} />
             ) : issues.length === 0 ? (
-              <div className="px-5 py-12 text-center">
+              <div className="px-4 py-6 text-center">
                 <p className="text-sm text-muted-foreground">
                   조건에 맞는 확인 필요 항목이 없습니다.
                 </p>
@@ -1196,7 +1196,7 @@ export default function AdminStoresPage() {
                   className="mt-3"
                   onClick={() => setCreateIssueOpen(true)}
                 >
-                  <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />새
+                  <Plus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />새
                   확인 항목 등록
                 </Button>
               </div>
@@ -1205,15 +1205,15 @@ export default function AdminStoresPage() {
                 {issues.map((issue) => (
                   <div
                     key={issue.id}
-                    className="flex flex-wrap items-start justify-between gap-4 px-5 py-4 transition-colors hover:bg-muted/40"
+                    className="flex flex-wrap items-start justify-between gap-3 px-4 py-4 transition-colors hover:bg-muted/40"
                   >
-                    <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="w-full min-w-0 space-y-1 sm:w-auto sm:flex-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs text-muted-foreground tabular-nums">
                           #{issue.id}
                         </span>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium ${
                             issue.status === "open"
                               ? "bg-amber-50 text-amber-800"
                               : issue.status === "resolved"
@@ -1265,7 +1265,7 @@ export default function AdminStoresPage() {
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1333,11 +1333,11 @@ export default function AdminStoresPage() {
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 총 {issuesPagination.total}건 · 페이지 {issuesPagination.page}
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex gap-2">
                 <Button
                   size="sm"
                   variant="outline"
@@ -1376,9 +1376,9 @@ export default function AdminStoresPage() {
         {/* 탭 3: 변경 이력 */}
         {activeTab === "changes" && (
           <section className="rounded-xl border border-border bg-background">
-            <div className="space-y-3 border-b border-border px-5 py-4">
+            <div className="space-y-3 border-b border-border px-4 py-4">
               {/* 원클릭 주요 필드 칩 */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {CHANGE_QUICK_FIELDS.map((chip) => (
                   <button
                     key={chip.value || "all"}
@@ -1455,7 +1455,7 @@ export default function AdminStoresPage() {
             </div>
 
             {changesError && (
-              <div className="px-5 pt-4">
+              <div className="px-4 pt-4">
                 <Alert variant="destructive">
                   <AlertTriangle className="h-4 w-4" aria-hidden="true" />
                   <AlertDescription>{changesError}</AlertDescription>
@@ -1466,7 +1466,7 @@ export default function AdminStoresPage() {
             {changesLoading ? (
               <ListSkeleton rows={5} />
             ) : changes.length === 0 ? (
-              <p className="px-5 py-12 text-center text-sm text-muted-foreground">
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                 조건에 맞는 변경 이력이 없습니다.
               </p>
             ) : (
@@ -1480,7 +1480,7 @@ export default function AdminStoresPage() {
                   return (
                     <div
                       key={change.id}
-                      className="space-y-2 px-5 py-4 transition-colors hover:bg-muted/30"
+                      className="space-y-2 px-4 py-4 transition-colors hover:bg-muted/30"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1543,7 +1543,7 @@ export default function AdminStoresPage() {
                           </button>
                           {isExpanded && (
                             <div className="mt-2 grid gap-2 md:grid-cols-2">
-                              <div className="rounded-md border border-border bg-muted/40 p-2.5">
+                              <div className="rounded-md border border-border bg-muted/40 p-3">
                                 <p className="mb-1 text-xs font-medium text-muted-foreground">
                                   이전 값
                                 </p>
@@ -1551,7 +1551,7 @@ export default function AdminStoresPage() {
                                   {formatJsonPreview(change.old_value)}
                                 </pre>
                               </div>
-                              <div className="rounded-md border border-border bg-muted/40 p-2.5">
+                              <div className="rounded-md border border-border bg-muted/40 p-3">
                                 <p className="mb-1 text-xs font-medium text-muted-foreground">
                                   이후 값
                                 </p>
@@ -1580,11 +1580,11 @@ export default function AdminStoresPage() {
               </div>
             )}
 
-            <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
               <span className="tabular-nums">
                 총 {changesPagination.total}건 · 페이지 {changesPagination.page}
               </span>
-              <div className="flex gap-1.5">
+              <div className="flex gap-2">
                 <Button
                   size="sm"
                   variant="outline"

@@ -12,11 +12,11 @@ import { useRouter } from "next/navigation";
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen bg-[#F5F5F5] py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-muted/60 py-6 px-4">
+      <div className="reading-page">
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl text-center">
+            <CardTitle className="text-balance text-center text-2xl">
               개인정보처리방침
             </CardTitle>
             <CardDescription className="text-center">
@@ -25,7 +25,7 @@ export default function PrivacyPage() {
           </CardHeader>
           <CardContent className="space-y-6">
             <section>
-              <div className="text-gray-700 leading-relaxed">
+              <div className="text-foreground leading-relaxed">
                 <p>
                   Refill-spot(이하 '회사'라 한다)는 개인정보 보호법 제30조에 따라 정보 주체의 개인정보를 보호하고 이와 관련한 고충을 신속하고 원활하게 처리할 수 있도록 하기 위하여 다음과 같이 개인정보 처리지침을 수립, 공개합니다.
                 </p>
@@ -33,10 +33,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제1조 (개인정보의 처리목적)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제1조 (개인정보의 처리목적)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   회사는 다음의 목적을 위하여 개인정보를 처리합니다. 처리하고 있는 개인정보는 다음의 목적 이외의 용도로는 이용되지 않으며, 이용 목적이 변경되는 경우에는 개인정보보호법 제18조에 따라 별도의 동의를 받는 등 필요한 조치를 이행할 예정입니다.
                 </p>
@@ -62,10 +60,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제2조 (개인정보의 처리 및 보유기간)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제2조 (개인정보의 처리 및 보유기간)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   ① 회사는 법령에 따른 개인정보 보유, 이용 기간 또는 정보주체로부터 개인정보를 수집 시에 동의 받은 개인정보 보유, 이용 기간 내에서 개인정보를 처리, 보유합니다.
                 </p>
@@ -73,7 +69,7 @@ export default function PrivacyPage() {
                 <div>
                   <h3 className="font-semibold mb-2">1. 홈페이지 회원 가입 및 관리 : 회원 탈퇴 시까지</h3>
                   <p className="pl-4">다만, 다음의 사유에 해당하는 경우에는 해당 사유 종료 시까지</p>
-                  <ul className="list-disc pl-8 space-y-1">
+                  <ul className="list-disc pl-6 space-y-1">
                     <li>관계 법령 위반에 따른 수사, 조사 등이 진행 중인 경우에는 해당 수사, 조사 종료 시까지</li>
                     <li>홈페이지 이용에 따른 채권 및 채무관계 잔존 시에는 해당 채권, 채무 관계 정산 시까지</li>
                   </ul>
@@ -81,7 +77,7 @@ export default function PrivacyPage() {
                 <div>
                   <h3 className="font-semibold mb-2">2. 서비스 제공 : 서비스 제공 완료 시까지</h3>
                   <p className="pl-4">다만, 다음의 사유에 해당하는 경우에는 해당 기간 종료시까지</p>
-                  <ul className="list-disc pl-8 space-y-1">
+                  <ul className="list-disc pl-6 space-y-1">
                     <li>소비자 불만 또는 분쟁 처리에 관한 기록 : 3년</li>
                     <li>로그 기록자료, 접속지 추적자료 : 3개월</li>
                   </ul>
@@ -90,10 +86,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제3조 (개인정보의 제3자 제공)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제3조 (개인정보의 제3자 제공)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   ① 회사는 정보주체의 개인정보를 제1조(개인정보의 처리목적)에서 명시한 범위 내에서만 처리하며, 정보주체의 동의, 법률의 특별한 규정 등 개인정보 보호법 제17조 및 제18조에 해당하는 경우에만 개인정보를 제3자에게 제공하고 그 외에는 정보주체의 개인정보를 제3자에게 제공하지 않습니다.
                 </p>
@@ -104,14 +98,12 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제4조 (개인정보처리의 위탁)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제4조 (개인정보처리의 위탁)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   ① 회사는 원활한 개인정보 업무처리를 위하여 다음과 같이 개인정보 처리업무를 위탁하고 있습니다.
                 </p>
-                <div className="bg-gray-50 p-4 rounded-lg">
+                <div className="bg-muted/50 p-4 rounded-lg">
                   <h3 className="font-semibold mb-2">개인정보 처리 위탁 현황</h3>
                   <ul className="space-y-2">
                     <li>- 위탁받는 자 (수탁자) : Supabase Inc.</li>
@@ -129,10 +121,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제5조 (정보주체 및 법정대리인의 권리와 그 행사 방법)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제5조 (정보주체 및 법정대리인의 권리와 그 행사 방법)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>① 정보주체는 회사에 대해 언제든지 다음 각 호의 개인정보 보호 관련 권리를 행사할 수 있습니다.</p>
                 <ul className="list-disc pl-6 space-y-1">
                   <li>개인정보 열람 요구</li>
@@ -156,10 +146,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제6조 (처리하는 개인정보 항목)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제6조 (처리하는 개인정보 항목)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>회사는 다음의 개인정보 항목을 처리하고 있습니다.</p>
                 <div>
                   <h3 className="font-semibold mb-2">1. 홈페이지 회원 가입 및 관리</h3>
@@ -177,10 +165,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제7조 (개인정보의 파기)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제7조 (개인정보의 파기)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   ① 회사는 개인정보 보유 기간의 경과, 처리목적 달성 등 개인정보가 불필요하게 되었을 때에는 지체없이 해당 개인정보를 파기합니다.
                 </p>
@@ -204,10 +190,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제8조 (개인정보의 안전성 확보조치)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제8조 (개인정보의 안전성 확보조치)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>회사는 개인정보의 안전성 확보를 위해 다음과 같은 조치를 하고 있습니다.</p>
                 <ul className="list-disc pl-6 space-y-1">
                   <li>관리적 조치 : 내부관리계획 수립 및 시행, 정기적 직원 교육 등</li>
@@ -218,10 +202,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제9조 (개인정보 자동 수집 장치의 설치∙운영 및 거부에 관한 사항)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제9조 (개인정보 자동 수집 장치의 설치∙운영 및 거부에 관한 사항)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   ① 회사는 이용자에게 개별적인 맞춤 서비스를 제공하기 위해 이용정보를 저장하고 수시로 불러오는 '쿠키(cookie)'를 사용합니다.
                 </p>
@@ -231,7 +213,7 @@ export default function PrivacyPage() {
                 <p>
                   ③ 정보주체는 웹 브라우저 옵션 설정을 통해 쿠키 허용, 차단 등의 설정을 할 수 있습니다. 다만, 쿠키 저장을 거부할 경우 맞춤형 서비스 이용에 어려움이 발생할 수 있습니다.
                 </p>
-                <div className="bg-gray-50 p-4 rounded-lg">
+                <div className="bg-muted/50 p-4 rounded-lg">
                   <h3 className="font-semibold mb-2">웹 브라우저에서 쿠키 허용/차단</h3>
                   <ul className="space-y-1">
                     <li>크롬(Chrome) : 웹 브라우저 설정 &gt; 개인정보 보호 및 보안 &gt; 인터넷 사용기록 삭제</li>
@@ -251,14 +233,12 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제10조 (개인정보 보호책임자)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제10조 (개인정보 보호책임자)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   ① 회사는 개인정보 처리에 관한 업무를 총괄해서 책임지고, 개인정보 처리와 관련한 정보주체의 불만 처리 및 피해구제 등을 위하여 아래와 같이 개인정보 보호책임자를 지정하고 있습니다.
                 </p>
-                <div className="bg-gray-50 p-4 rounded-lg">
+                <div className="bg-muted/50 p-4 rounded-lg">
                   <h3 className="font-semibold mb-2">개인정보 보호책임자</h3>
                   <ul className="space-y-1">
                     <li>성명 : 이동휘</li>
@@ -278,14 +258,12 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제11조 (개인정보 열람청구)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제11조 (개인정보 열람청구)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>
                   정보주체는 개인정보 보호법 제35조에 따른 개인정보의 열람 청구를 아래의 부서에 할 수 있습니다. 회사는 정보주체의 개인정보 열람 청구가 신속하게 처리되도록 노력하겠습니다.
                 </p>
-                <div className="bg-gray-50 p-4 rounded-lg">
+                <div className="bg-muted/50 p-4 rounded-lg">
                   <h3 className="font-semibold mb-2">개인정보 열람청구 접수․처리 부서</h3>
                   <ul className="space-y-1">
                     <li>부서명 : 운영팀</li>
@@ -296,10 +274,8 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제12조 (권익침해 구제 방법)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-3">
+              <h2>제12조 (권익침해 구제 방법)</h2>
+              <div className="text-foreground leading-relaxed space-y-3">
                 <p>정보주체는 아래의 기관에 대해 개인정보 침해에 대한 피해구제, 상담 등을 문의하실 수 있습니다.</p>
                 <ul className="list-disc pl-6 space-y-1 [overflow-wrap:anywhere]">
                   <li>개인정보 분쟁조정위원회 : (국번없이) 1833-6972 (www.kopico.go.kr)</li>
@@ -311,27 +287,25 @@ export default function PrivacyPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제13조 (개인정보 처리방침 시행 및 변경)
-              </h2>
-              <div className="text-gray-700 leading-relaxed">
+              <h2>제13조 (개인정보 처리방침 시행 및 변경)</h2>
+              <div className="text-foreground leading-relaxed">
                 <p>
                   이 개인정보 처리방침은 2025년 7월 11일부터 적용됩니다.
                 </p>
               </div>
             </section>
 
-            <div className="mt-8 p-6 bg-gray-50 rounded-lg">
-              <h3 className="text-lg font-semibold mb-4 text-[#FF5722]">문의처</h3>
-              <div className="text-sm text-gray-600 space-y-1">
+            <div className="mt-6 p-6 bg-muted/50 rounded-lg">
+              <h3 className="text-xl font-semibold mb-4 text-primary">문의처</h3>
+              <div className="text-sm text-muted-foreground space-y-1">
                 <p>회사명: Refill-spot</p>
                 <p>대표자: 이동휘</p>
                 <p>이메일: refillspot.official@gmail.com</p>
               </div>
             </div>
 
-            <div className="mt-8 p-4 bg-blue-50 rounded-lg">
-              <h3 className="text-lg font-semibold mb-2 text-blue-800">시행일</h3>
+            <div className="mt-6 p-4 bg-blue-50 rounded-lg">
+              <h3 className="text-xl font-semibold mb-2 text-blue-800">시행일</h3>
               <p className="text-sm text-blue-700">
                 이 개인정보처리방침은 2025년 7월 11일부터 시행합니다.
               </p>

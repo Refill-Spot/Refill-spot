@@ -114,13 +114,13 @@ export default function ProfilePage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#FF5722]" />
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary" />
       </div>
     );
   }
 
   return (
-    <div className="container max-w-4xl mx-auto py-8 px-4">
+    <div className="container max-w-4xl mx-auto py-6 px-4">
       <div className="flex items-center mb-6">
         <Button
           variant="ghost"
@@ -134,36 +134,36 @@ export default function ProfilePage() {
         <h1 className="text-2xl font-bold">내 프로필</h1>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-6">
         {/* 사이드바 */}
         <div className="md:col-span-1">
           <Card>
-            <CardContent className="p-6 flex flex-col items-center">
-              <div className="mb-4">
-                <Avatar className="w-24 h-24 border-2 border-gray-200">
+            <CardContent className="grid grid-cols-2 items-center gap-x-2 gap-y-3 p-4 md:flex md:flex-col">
+              <div className="col-span-2 justify-self-center">
+                <Avatar className="h-16 w-16 md:h-24 md:w-24 border-2 border-border">
                   <AvatarImage
                     src={profile?.avatar_url}
                     alt={profile?.username}
                   />
-                  <AvatarFallback className="bg-gray-100">
+                  <AvatarFallback className="bg-muted">
                     <User className="w-12 h-12 text-gray-400" />
                   </AvatarFallback>
                 </Avatar>
               </div>
-              <div className="text-center">
+              <div className="col-span-2 min-w-0 max-w-full text-center">
                 <h2 className="text-xl font-semibold">{profile?.username}</h2>
-                <p className="text-sm text-gray-500 mt-1 mb-4">{user?.email}</p>
+                <p className="text-sm text-muted-foreground mt-1">{user?.email}</p>
               </div>
               <Button
                 variant="outline"
-                className="w-full mb-2"
+                className="w-full"
                 onClick={() => router.push("/favorites")}
               >
                 즐겨찾기 목록
               </Button>
               <Button
                 variant="outline"
-                className="w-full text-red-500 hover:text-red-600 hover:bg-red-50"
+                className="w-full text-destructive hover:text-red-700 hover:bg-red-50"
                 onClick={handleSignOut}
               >
                 <LogOut className="h-4 w-4 mr-2" />
@@ -174,7 +174,7 @@ export default function ProfilePage() {
         </div>
 
         {/* 프로필 정보 */}
-        <div className="md:col-span-3">
+        <div className="min-w-0">
           {/* 프로필 이미지 업로드 카드 */}
           <Card className="mb-6">
             <CardHeader>
@@ -204,9 +204,9 @@ export default function ProfilePage() {
                       id="email"
                       value={user?.email || ""}
                       disabled
-                      className="bg-gray-50"
+                      className="bg-muted/50 disabled:opacity-100"
                     />
-                    <p className="text-xs text-gray-500">
+                    <p className="text-xs text-muted-foreground">
                       이메일은 변경할 수 없습니다.
                     </p>
                   </div>
@@ -219,7 +219,7 @@ export default function ProfilePage() {
                       value={profileData.username}
                       onChange={handleChange}
                       disabled={!isEditing}
-                      className={!isEditing ? "bg-gray-50" : ""}
+                      className={!isEditing ? "bg-muted/50 disabled:opacity-100" : ""}
                     />
                   </div>
 
@@ -231,7 +231,7 @@ export default function ProfilePage() {
                       value={profileData.bio}
                       onChange={handleChange}
                       disabled={!isEditing}
-                      className={!isEditing ? "bg-gray-50" : ""}
+                      className={!isEditing ? "bg-muted/50 disabled:opacity-100" : ""}
                       placeholder="자신을 소개해보세요..."
                       rows={3}
                     />
@@ -254,7 +254,7 @@ export default function ProfilePage() {
                       <Button
                         type="submit"
                         disabled={isSubmitting}
-                        className="bg-[#FF5722] hover:bg-[#E64A19]"
+                        className="bg-primary hover:bg-primary/90"
                       >
                         {isSubmitting ? (
                           <div className="flex items-center">
@@ -289,8 +289,8 @@ export default function ProfilePage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
-                <h3 className="text-lg font-medium">비밀번호 변경</h3>
-                <p className="text-sm text-gray-500 mt-1">
+                <h3 className="text-xl font-medium">비밀번호 변경</h3>
+                <p className="text-sm text-muted-foreground mt-1">
                   계정 보안을 위해 주기적으로 비밀번호를 변경하세요.
                 </p>
                 <Button
@@ -305,8 +305,8 @@ export default function ProfilePage() {
               <Separator />
 
               <div>
-                <h3 className="text-lg font-medium text-red-500">계정 삭제</h3>
-                <p className="text-sm text-gray-500 mt-1">
+                <h3 className="text-xl font-medium text-red-500">계정 삭제</h3>
+                <p className="text-sm text-muted-foreground mt-1">
                   계정을 삭제하면 모든 데이터가 영구적으로 삭제됩니다.
                 </p>
                 <Button

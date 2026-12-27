@@ -44,9 +44,9 @@ export default function AnnouncementsPage() {
 
   if (loading && announcements.length === 0) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
-          <div className="mb-8">
+          <div className="mb-6">
             <Skeleton className="h-8 w-48 mb-2" />
             <Skeleton className="h-4 w-96" />
           </div>
@@ -79,7 +79,7 @@ export default function AnnouncementsPage() {
 
   if (error) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
@@ -96,8 +96,8 @@ export default function AnnouncementsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#FF5722]/5 via-white to-orange-50">
-      <div className="container mx-auto px-4 py-8">
+    <div className="min-h-screen bg-muted/50">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           {/* 상단 네비게이션 */}
           <div className="mb-6">
@@ -105,17 +105,17 @@ export default function AnnouncementsPage() {
               <Button
                 variant="ghost"
                 asChild
-                className="text-black hover:text-black hover:bg-gray-100"
+                className="px-2 text-foreground hover:bg-muted"
               >
                 <Link href="/map">
-                  <Home className="h-4 w-4 mr-2" />
+                  <Home className="h-4 w-4" />
                   지도로 돌아가기
                 </Link>
               </Button>
               <nav className="text-sm text-muted-foreground">
                 <Link
                   href="/map"
-                  className="hover:text-[#FF5722] transition-colors"
+                  className="hover:text-primary transition-colors"
                 >
                   홈
                 </Link>
@@ -126,65 +126,65 @@ export default function AnnouncementsPage() {
           </div>
 
           {/* 헤더 */}
-          <div className="mb-8 text-center">
-            <div className="w-16 h-16 flex items-center justify-center mb-4 mx-auto">
-              <BrandMark size={64} />
+          <div className="mb-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
+            <div className="row-span-2 flex items-center justify-center">
+              <BrandMark size={44} />
             </div>
-            <h1 className="text-4xl font-bold mb-3 bg-gradient-to-r from-[#FF5722] to-orange-500 bg-clip-text text-transparent">
+            <h1 className="text-2xl font-bold text-foreground">
               공지사항
             </h1>
-            <p className="text-muted-foreground text-lg">
+            <p className="text-sm text-muted-foreground">
               리필스팟의 최신 소식과 중요한 공지사항을 확인하세요
             </p>
           </div>
 
           {/* 공지사항 목록 */}
           {announcements.length === 0 ? (
-            <div className="text-center py-12">
-              <div className="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-r from-[#FF5722]/10 to-orange-100 rounded-full mb-4">
-                <AlertCircle className="h-10 w-10 text-[#FF5722]" />
+            <div className="text-center py-6">
+              <div className="inline-flex items-center justify-center w-20 h-20 bg-primary/10 rounded-full mb-4">
+                <AlertCircle className="h-10 w-10 text-primary" />
               </div>
-              <div className="text-muted-foreground text-lg mb-4">
+              <div className="text-sm text-muted-foreground mb-4">
                 공지사항이 없습니다.
               </div>
               <Button
                 onClick={refetch}
                 variant="outline"
-                className="border-[#FF5722] text-[#FF5722] hover:bg-[#FF5722] hover:text-white"
+                className="border-primary text-primary hover:bg-primary hover:text-primary-foreground"
               >
                 새로고침
               </Button>
             </div>
           ) : (
-            <div className="space-y-6">
+            <div className="space-y-4">
               {announcements.map((announcement) => (
                 <Card
                   key={announcement.id}
-                  className="group hover:shadow-lg transition-all duration-300 border-l-4 border-l-[#FF5722] hover:border-l-orange-600 bg-white/80 backdrop-blur-sm"
+                  className="transition-colors hover:border-primary/50"
                 >
-                  <CardHeader className="pb-4">
+                  <CardHeader className="pb-3">
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-3">
-                          <CardTitle className="text-xl">
+                        <div className="mb-2 flex items-start gap-2">
+                          <CardTitle className="text-base sm:text-xl">
                             <Link href={`/announcements/${announcement.id}`}>
                               {announcement.title}
                             </Link>
                           </CardTitle>
                           {announcement.is_important && (
-                            <Badge className="bg-gradient-to-r from-[#FF5722] to-red-600 text-white text-xs border-0">
+                            <Badge className="shrink-0 whitespace-nowrap bg-destructive text-destructive-foreground text-xs border-0">
                               중요
                             </Badge>
                           )}
                         </div>
-                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                           <div className="flex items-center gap-1">
-                            <User className="h-4 w-4 text-[#FF5722]" />
+                            <User className="h-4 w-4 text-primary" />
                             {announcement.profiles?.username || "관리자"}
                           </div>
                           {announcement.published_at && (
                             <div className="flex items-center gap-1">
-                              <CalendarDays className="h-4 w-4 text-orange-500" />
+                              <CalendarDays className="h-4 w-4 text-primary" />
                               {formatDate(announcement.published_at)}
                             </div>
                           )}
@@ -193,14 +193,14 @@ export default function AnnouncementsPage() {
                     </div>
                   </CardHeader>
                   <CardContent className="pt-0">
-                    <p className="text-muted-foreground leading-relaxed mb-4">
+                    <p className="mb-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
                       {truncateContent(announcement.content)}
                     </p>
                     <Button
                       asChild
                       variant="outline"
                       size="sm"
-                      className="border-[#FF5722] text-[#FF5722] hover:bg-[#FF5722] hover:text-white transition-colors duration-300"
+                      className="border-primary text-primary hover:bg-primary hover:text-primary-foreground transition-colors duration-300"
                     >
                       <Link href={`/announcements/${announcement.id}`}>
                         자세히 보기
@@ -214,14 +214,14 @@ export default function AnnouncementsPage() {
 
           {/* 페이지네이션 */}
           {pagination.totalPages > 1 && (
-            <div className="mt-12 flex justify-center">
+            <div className="mt-6 flex flex-wrap justify-center">
               <div className="flex items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => handlePageChange(pagination.page - 1)}
                   disabled={pagination.page <= 1}
-                  className="border-[#FF5722] text-[#FF5722] hover:bg-[#FF5722] hover:text-white disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-[#FF5722]"
+                  className="border-primary text-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-primary"
                 >
                   이전
                 </Button>
@@ -250,8 +250,8 @@ export default function AnnouncementsPage() {
                           onClick={() => handlePageChange(pageNumber)}
                           className={
                             pageNumber === pagination.page
-                              ? "bg-gradient-to-r from-[#FF5722] to-orange-600 text-white border-0"
-                              : "border-[#FF5722] text-[#FF5722] hover:bg-[#FF5722] hover:text-white"
+                              ? "bg-primary text-primary-foreground border-0"
+                              : "border-primary text-primary hover:bg-primary hover:text-primary-foreground"
                           }
                         >
                           {pageNumber}
@@ -266,7 +266,7 @@ export default function AnnouncementsPage() {
                   size="sm"
                   onClick={() => handlePageChange(pagination.page + 1)}
                   disabled={pagination.page >= pagination.totalPages}
-                  className="border-[#FF5722] text-[#FF5722] hover:bg-[#FF5722] hover:text-white disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-[#FF5722]"
+                  className="border-primary text-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-primary"
                 >
                   다음
                 </Button>

@@ -55,7 +55,7 @@ export function MobileHeader({
 
   return (
     <>
-      <div className="grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-3 lg:hidden">
+      <div className="grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-2 lg:hidden">
         <Link
           href="/"
           aria-label="Refill Spot 홈"
@@ -63,10 +63,10 @@ export function MobileHeader({
         >
           <BrandMark size={32} className="shrink-0" />
           <span className="flex flex-col">
-            <span className="whitespace-nowrap text-lg font-semibold leading-6 tracking-tight text-foreground">
+            <span className="whitespace-nowrap text-xl font-semibold leading-6 tracking-tight text-foreground">
               Refill Spot
             </span>
-            <span className="text-[10px] leading-4 text-muted-foreground">
+            <span className="text-xs leading-4 text-muted-foreground">
               무한리필 식당 안내
             </span>
           </span>

@@ -899,7 +899,7 @@ function HomeContent() {
         {loading ? (
           <StoreListSkeleton />
         ) : error ? (
-          <div className="flex h-full items-center justify-center p-5">
+          <div className="flex h-full items-center justify-center p-6">
             <div className="text-center">
               <p className="mb-4 text-sm text-destructive" role="alert">
                 {error}
@@ -992,14 +992,14 @@ function HomeContent() {
         />
 
         <div
-          className="flex h-10 shrink-0 items-center overflow-x-auto border-b border-border bg-card px-3"
+          className="flex shrink-0 flex-wrap items-center border-b border-border bg-card px-2 sm:px-4"
           role="group"
           aria-label="음식 종류"
         >
           <Button
             type="button"
             variant="ghost"
-            className={`h-10 shrink-0 rounded-none border-b-2 px-3 text-xs ${
+            className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm ${
               activeCategories.length === 0
                 ? "border-primary font-semibold text-primary"
                 : "border-transparent text-muted-foreground"
@@ -1014,7 +1014,7 @@ function HomeContent() {
               key={category}
               type="button"
               variant="ghost"
-              className={`h-10 shrink-0 rounded-none border-b-2 px-3 text-xs ${
+              className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm ${
                 activeCategories.includes(category)
                   ? "border-primary font-semibold text-primary"
                   : "border-transparent text-muted-foreground"
@@ -1029,7 +1029,7 @@ function HomeContent() {
 
         {activeConditions.length > 0 && (
           <div
-            className="flex shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-muted/30 px-4"
+            className="flex shrink-0 flex-wrap items-center gap-x-3 border-b border-border bg-muted/30 px-4"
             aria-label="적용한 검색 조건"
           >
             <span className="shrink-0 text-xs text-muted-foreground">
@@ -1040,7 +1040,7 @@ function HomeContent() {
                 key={condition.key}
                 type="button"
                 onClick={() => removeCondition(condition.key)}
-                className="flex min-h-10 shrink-0 items-center gap-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex min-h-10 shrink-0 items-center gap-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label={`${condition.label} 해제`}
               >
                 {condition.label}
@@ -1052,20 +1052,20 @@ function HomeContent() {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside
-            className="hidden w-[380px] shrink-0 flex-col overflow-hidden border-r border-border bg-card lg:flex xl:w-[420px]"
+            className="hidden w-[24rem] shrink-0 flex-col overflow-hidden border-r border-border bg-card lg:flex xl:w-[26rem]"
             aria-label="주변 가게 검색 결과"
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-4">
-              <div className="min-w-0">
-                <p className="mb-1 truncate text-xs text-muted-foreground">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-3">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <p className="mb-1 w-full truncate text-xs text-muted-foreground">
                   {searchParams.get("searchLocation") || "설정한 지도 위치"}{" "}
                   주변
                 </p>
-                <h1 className="text-lg font-semibold tracking-tight">
+                <h1 className="text-xl font-semibold tracking-tight">
                   무한리필 가게
                 </h1>
                 <p
-                  className="mt-1 truncate text-xs text-muted-foreground"
+                  className="text-sm text-muted-foreground"
                   role="status"
                 >
                   {loading
@@ -1115,7 +1115,7 @@ function HomeContent() {
                 }
               }}
             >
-              <div className="flex h-16 shrink-0 items-center justify-between gap-3 px-3">
+              <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-1 px-3 py-2">
                 <div className="min-w-0">
                   <h2 className="text-sm font-semibold" role="status">
                     {loading
@@ -1140,7 +1140,7 @@ function HomeContent() {
                     variant={
                       isMapExpanded && !isResultsExpanded ? "default" : "ghost"
                     }
-                    className="h-9 gap-1.5 rounded-sm px-2.5"
+                    className="h-9 gap-2 rounded-sm px-2"
                     aria-pressed={isMapExpanded && !isResultsExpanded}
                     onClick={() => {
                       setIsResultsExpanded(false);
@@ -1154,7 +1154,7 @@ function HomeContent() {
                     ref={resultsToggleRef}
                     size="sm"
                     variant={isResultsExpanded ? "default" : "ghost"}
-                    className="h-9 gap-1.5 rounded-sm px-2.5"
+                    className="h-9 gap-2 rounded-sm px-2"
                     aria-expanded={isResultsExpanded}
                     aria-controls="mobile-store-results"
                     onClick={() => {

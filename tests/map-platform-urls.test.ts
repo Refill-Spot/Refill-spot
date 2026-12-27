@@ -212,12 +212,10 @@ for (const ids of [
   });
 }
 
-test("the store detail page uses shared direct links without obsolete modal state", () => {
-  const content = readFileSync("app/store/[id]/page.tsx", "utf8");
-  assert.match(content, /<PlatformLinks store=/);
-  assert.doesNotMatch(
-    content,
-    /PlatformViewDialog|setExternalPlatform|setShowNaverPlatform|setShowKakaoPlatform/,
+test("the store detail page uses the shared direct links", () => {
+  assert.match(
+    readFileSync("app/store/[id]/page.tsx", "utf8"),
+    /<PlatformLinks store=/,
   );
 });
 

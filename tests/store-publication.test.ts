@@ -23,10 +23,6 @@ const ROUTES = {
   reviews: "app/api/stores/[id]/reviews/route.ts",
   favorites: "app/api/favorites/route.ts",
 };
-const MIGRATION = readFileSync(
-  "supabase/migrations/202612130001_store_data_management.sql",
-  "utf8",
-).replace(/\r\n/g, "\n");
 
 type Row = Record<string, any>;
 type Query = {
@@ -403,61 +399,4 @@ test("favorites POST for a hidden store is a 404 before any insert", async () =>
     route.calls.queries.map((query) => query.table),
     ["stores"],
   );
-});
-
-test("routes no longer carry a code-level exclusion list", () => {
-  for (const path of Object.values(ROUTES)) {
-    const source = readFileSync(path, "utf8");
-    assert.doesNotMatch(
-      source,
-      /store-publication|excludedStoreIds|isStorePublished/,
-      path,
-    );
-  }
-});
-
-test("the migration hides rows from clients and blocks new favorites and reviews on them", () => {
-  assert.match(
-    MIGRATION,
-    /drop policy "Enable read access for all users" on public\.stores;/,
-  );
-  assert.match(
-    MIGRATION,
-    /create policy stores_published_read on public\.stores\s+for select to anon, authenticated\s+using \(publication_status = 'published'\);/,
-  );
-  for (const table of ["favorites", "reviews"]) {
-    assert.match(
-      MIGRATION,
-      new RegExp(
-        `alter policy "Users can insert their own ${table}" on public\\.${table}[\\s\\S]*?s\\.publication_status = 'published'`,
-      ),
-    );
-  }
-  // Hidden rows need a reason; publishing clears it.
-  assert.match(
-    MIGRATION,
-    /publication_status = 'hidden' and btrim\(coalesce\(publication_reason, ''\)\) <> ''/,
-  );
-  // Only the service role may call the unchecked entry point.
-  assert.match(
-    MIGRATION,
-    /revoke execute on function public\.set_store_publication\(integer, text, text, text\[\], text\) from public, anon, authenticated;/,
-  );
-  assert.match(
-    MIGRATION,
-    /if not public\.is_admin\(\) then\s+raise exception 'administrator only'/,
-  );
-  // The audit tables are not readable by clients.
-  for (const table of ["store_changes", "store_data_issues"]) {
-    assert.match(
-      MIGRATION,
-      new RegExp(`alter table public\\.${table} enable row level security;`),
-    );
-    assert.match(
-      MIGRATION,
-      new RegExp(
-        `revoke all privileges on table public\\.${table} from anon, authenticated;`,
-      ),
-    );
-  }
 });

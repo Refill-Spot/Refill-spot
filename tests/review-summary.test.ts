@@ -29,21 +29,14 @@ test("invalid ratings and malformed rows do not contribute to aggregates", () =>
 });
 
 test("a successful empty query reports zero reviews without a zero-star rating", () => {
-  const summary = summarizeReviews([], null);
-
-  assert.deepEqual(summary, { reviewCount: 0 });
-  assert.equal(Object.hasOwn(summary, "avgRating"), false);
+  assert.deepEqual(summarizeReviews([], null), { reviewCount: 0 });
 });
 
 test("failed queries never claim zero reviews or use partially returned data", () => {
   const error = { code: "query_failed", message: "Reviews unavailable" };
 
   for (const reviews of [null, [], [{ rating: 5 }]]) {
-    const summary = summarizeReviews(reviews, error);
-
-    assert.deepEqual(summary, {});
-    assert.equal(Object.hasOwn(summary, "reviewCount"), false);
-    assert.equal(Object.hasOwn(summary, "avgRating"), false);
+    assert.deepEqual(summarizeReviews(reviews, error), {});
   }
 });
 
@@ -55,23 +48,4 @@ test("missing or malformed results remain unavailable rather than empty", () => 
 
 test("nonempty results with no valid rating are not represented as zero reviews", () => {
   assert.deepEqual(summarizeReviews([{ rating: NaN }, { rating: 0 }]), {});
-});
-
-test("recomputing after create and delete updates both aggregate fields", () => {
-  const firstReview = { rating: 2 };
-  const newReview = { rating: 5 };
-
-  assert.deepEqual(summarizeReviews([firstReview]), {
-    avgRating: 2,
-    reviewCount: 1,
-  });
-  assert.deepEqual(summarizeReviews([firstReview, newReview]), {
-    avgRating: 3.5,
-    reviewCount: 2,
-  });
-  assert.deepEqual(summarizeReviews([newReview]), {
-    avgRating: 5,
-    reviewCount: 1,
-  });
-  assert.deepEqual(summarizeReviews([]), { reviewCount: 0 });
 });

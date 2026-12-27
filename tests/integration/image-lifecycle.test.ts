@@ -141,6 +141,31 @@ async function rejected(command: string, expected: RegExp) {
   assert.match(result.stderr, expected);
 }
 
+// Runs every command in one session; each must fail with the expected message.
+async function allRejected(
+  caller: string,
+  commands: string[],
+  expected: string,
+) {
+  await sql(
+    caller +
+      commands
+        .map(
+          (command, index) => `
+      do $case$ begin
+        begin
+          execute ${quote(command)};
+        exception when others then
+          if strpos(sqlerrm, ${quote(expected)}) = 0 then raise; end if;
+          return;
+        end;
+        raise exception 'SQL unexpectedly succeeded: case ${index}';
+      end $case$;`,
+        )
+        .join("\n"),
+  );
+}
+
 async function jsonRows<T>(command: string, caller?: string): Promise<T[]> {
   return JSON.parse(
     await sql(
@@ -1013,19 +1038,25 @@ test(
             "upload_signed",
             "object.upload.other",
             "",
-            null,
           ];
+          const denyUploads = async (asset: ManagedImageReservation) => {
+            await allRejected(
+              identity("authenticated"),
+              deniedOperations.map((operation) =>
+                insertObject(asset, undefined, operation),
+              ),
+              "row-level security",
+            );
+            // A new session leaves the operation genuinely absent rather than
+            // inheriting an earlier one.
+            await rejected(
+              identity("authenticated") + insertObject(asset, undefined, null),
+              /row-level security/,
+            );
+          };
           for (const bucket of ["review-images", "profile-images"]) {
             const asset = await reserve(bucket);
-            for (const operation of deniedOperations) {
-              // Each execute opens a new session, so null leaves the operation
-              // genuinely absent rather than inheriting an earlier upload.
-              await rejected(
-                identity("authenticated") +
-                  insertObject(asset, undefined, operation),
-                /row-level security/,
-              );
-            }
+            await denyUploads(asset);
             assert.equal(
               await sql(
                 `select count(*) from storage.objects where bucket_id = ${quote(bucket)} and name = ${quote(asset.object_path)};`,
@@ -1038,30 +1069,29 @@ test(
               identity("authenticated"),
             );
             assert.ok(parseManagedImageFinalization(rows, asset));
-            for (const operation of deniedOperations) {
-              await rejected(
-                identity("authenticated") +
-                  insertObject(asset, undefined, operation),
-                /row-level security/,
-              );
-            }
+            await denyUploads(asset);
           }
-          for (const [index, operation] of deniedOperations.entries()) {
-            const operationSetting =
-              operation === null
-                ? ""
-                : `set storage.operation = ${quote(operation)};`;
-            const path = `${OWNER}/legacy-operation-${index}.jpg`;
-            await sql(`${identity("authenticated")} ${operationSetting}
+          // Legacy names stay writable; an absent operation needs a new session.
+          const legacyWrite = (operation: string | null, index: number) =>
+            `${operation === null ? "" : `set storage.operation = ${quote(operation)};`}
               insert into storage.objects (bucket_id, name, owner, owner_id)
-              values ('review-images', ${quote(path)}, ${quote(OWNER)}::uuid, ${quote(OWNER)});`);
-            const updated = await jsonRows<{ name: string }>(
-              `update storage.objects set metadata = metadata || '{"operationGuardLegacy":true}'::jsonb
-                where name = ${quote(LEGACY_PATH)} returning name`,
-              identity("authenticated") + operationSetting,
-            );
-            assert.deepEqual(updated, [{ name: LEGACY_PATH }]);
-          }
+              values ('review-images', ${quote(`${OWNER}/legacy-operation-${index}.jpg`)}, ${quote(OWNER)}::uuid, ${quote(OWNER)});
+              update storage.objects set metadata = metadata || '{"operationGuardLegacy":true}'::jsonb
+                where name = ${quote(LEGACY_PATH)} returning name;`;
+          assert.equal(
+            await sql(
+              identity("authenticated") +
+                deniedOperations.map(legacyWrite).join("\n"),
+            ),
+            deniedOperations.map(() => LEGACY_PATH).join("\n"),
+          );
+          assert.equal(
+            await sql(
+              identity("authenticated") +
+                legacyWrite(null, deniedOperations.length),
+            ),
+            LEGACY_PATH,
+          );
         },
       );
 
@@ -1330,34 +1360,37 @@ test(
         "browser-stripped controls are detected and rejected in all three reference sinks",
         async () => {
           const asset = await ready();
-          for (const control of ["\t", "\n", "\r"]) {
-            for (const alias of [
-              asset.canonical_url.replace("managed-", `man${control}aged-`),
-              asset.canonical_url.replace(
-                asset.asset_id,
-                `${asset.asset_id.slice(0, 12)}${control}${asset.asset_id.slice(12)}`,
-              ),
-              asset.canonical_url.replace(".jpg", `.j${control}pg`),
-            ]) {
-              assert.equal(new URL(alias).href, asset.canonical_url);
-              assert.equal(
-                await sql(
-                  `select public.managed_image_candidate_ids(${quote(alias)})::text;`,
-                ),
-                asset.asset_id,
-              );
-              for (const mutation of [
-                `update public.profiles set avatar_url = ${quote(alias)} where id = ${quote(OWNER)}::uuid;`,
-                `update public.stores set image_urls = array[${quote(alias)}] where id = 1;`,
-                `insert into public.reviews values (987654, ${quote(OWNER)}::uuid, 1, array[${quote(alias)}]);`,
-              ]) {
-                await rejected(
-                  identity("authenticated") + mutation,
-                  /exact project canonical URL/,
-                );
-              }
-            }
+          const aliases = ["\t", "\n", "\r"].flatMap((control) => [
+            asset.canonical_url.replace("managed-", `man${control}aged-`),
+            asset.canonical_url.replace(
+              asset.asset_id,
+              `${asset.asset_id.slice(0, 12)}${control}${asset.asset_id.slice(12)}`,
+            ),
+            asset.canonical_url.replace(".jpg", `.j${control}pg`),
+          ]);
+          for (const alias of aliases) {
+            assert.equal(new URL(alias).href, asset.canonical_url);
           }
+          assert.equal(
+            await sql(
+              aliases
+                .map(
+                  (alias) =>
+                    `select public.managed_image_candidate_ids(${quote(alias)})::text;`,
+                )
+                .join("\n"),
+            ),
+            aliases.map(() => asset.asset_id).join("\n"),
+          );
+          await allRejected(
+            identity("authenticated"),
+            aliases.flatMap((alias) => [
+              `update public.profiles set avatar_url = ${quote(alias)} where id = ${quote(OWNER)}::uuid;`,
+              `update public.stores set image_urls = array[${quote(alias)}] where id = 1;`,
+              `insert into public.reviews values (987654, ${quote(OWNER)}::uuid, 1, array[${quote(alias)}]);`,
+            ]),
+            "exact project canonical URL",
+          );
           assert.equal(await count(asset), "0:0");
         },
       );

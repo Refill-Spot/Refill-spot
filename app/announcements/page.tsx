@@ -11,8 +11,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Pagination } from "@/components/ui/pagination";
 import { CalendarDays, User, AlertCircle, Home, Map } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { ko } from "date-fns/locale";
+import { announcementDate } from "@/lib/announcement-date";
 
 export default function AnnouncementsPage() {
   const { t } = useTranslation();
@@ -25,14 +24,6 @@ export default function AnnouncementsPage() {
   const handlePageChange = (page: number) => {
     setParams({ page, limit: 10 });
     window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const formatDate = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy년 MM월 dd일", { locale: ko });
-    } catch {
-      return dateString;
-    }
   };
 
   const truncateContent = (content: string, maxLength: number = 150) => {
@@ -186,7 +177,7 @@ export default function AnnouncementsPage() {
                           {announcement.published_at && (
                             <div className="flex items-center gap-1">
                               <CalendarDays className="h-4 w-4" />
-                              {formatDate(announcement.published_at)}
+                              {announcementDate(announcement.published_at, "ko")}
                             </div>
                           )}
                         </div>

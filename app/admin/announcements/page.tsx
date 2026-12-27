@@ -24,8 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CalendarDays, Clock, User, AlertCircle, Plus, MoreHorizontal, Edit, Trash2, Eye } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { ko } from "date-fns/locale";
+import { announcementDate } from "@/lib/announcement-date";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -86,22 +85,6 @@ export default function AdminAnnouncementsPage() {
       refetch();
     } catch (error) {
       // 에러는 hook에서 처리됨
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy-MM-dd", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const formatDateTime = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "MM-dd HH:mm", { locale: ko });
-    } catch {
-      return dateString;
     }
   };
 
@@ -267,13 +250,13 @@ return content;
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">
                         <div className="text-sm text-muted-foreground">
-                          {formatDateTime(announcement.created_at)}
+                          {announcementDate(announcement.created_at, "short")}
                         </div>
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">
                         <div className="text-sm text-muted-foreground">
                           {announcement.published_at 
-                            ? formatDateTime(announcement.published_at)
+                            ? announcementDate(announcement.published_at, "short")
                             : "-"
                           }
                         </div>

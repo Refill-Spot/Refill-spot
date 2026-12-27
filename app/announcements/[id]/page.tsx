@@ -10,8 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import { CalendarDays, User, AlertCircle, ArrowLeft, Home, Map } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { ko } from "date-fns/locale";
+import { announcementDate } from "@/lib/announcement-date";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -37,22 +36,6 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
   }, [params]);
 
   const { announcement, loading, error, refetch } = useAnnouncement(paramsLoaded ? id : "");
-
-  const formatDate = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy년 MM월 dd일", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const formatDateTime = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy-MM-dd HH:mm", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
 
   const formatContent = (content: string) => {
     // 간단한 마크다운 스타일 지원
@@ -227,7 +210,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
                     {announcement.published_at && (
                       <div className="flex items-center gap-1">
                         <CalendarDays className="h-4 w-4 text-primary" />
-                        {formatDate(announcement.published_at)}
+                        {announcementDate(announcement.published_at, "ko")}
                       </div>
                     )}
                   </div>
@@ -276,7 +259,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
                 {announcement.published_at && (
                   <div className="flex items-center gap-2">
                     <CalendarDays className="h-4 w-4 text-primary" />
-                    <strong>게시일:</strong> {formatDateTime(announcement.published_at)}
+                    <strong>게시일:</strong> {announcementDate(announcement.published_at, "minute")}
                   </div>
                 )}
               </div>

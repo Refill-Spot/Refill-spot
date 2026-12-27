@@ -197,14 +197,18 @@ function AuthPageContent() {
           </div>
         )}
 
-        <Tabs defaultValue="login" className="w-full">
-          <TabsList className="grid w-full grid-cols-2 mb-4">
-            <TabsTrigger value="login">로그인</TabsTrigger>
-            <TabsTrigger value="register">회원가입</TabsTrigger>
+        <Tabs defaultValue="login" className="w-full rounded-xl border bg-card">
+          <TabsList className="grid w-full grid-cols-2 rounded-none border-b bg-transparent p-0">
+            <TabsTrigger className={authTabClass} value="login">
+              로그인
+            </TabsTrigger>
+            <TabsTrigger className={authTabClass} value="register">
+              회원가입
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="login">
-            <Card>
+          <TabsContent className="mt-0" value="login">
+            <Card className="border-0">
               <form onSubmit={handleLoginSubmit}>
                 <CardHeader>
                   <CardTitle>로그인</CardTitle>
@@ -216,6 +220,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="email">이메일</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="email"
                       name="email"
                       type="email"
@@ -236,6 +241,7 @@ function AuthPageContent() {
                       </Link>
                     </div>
                     <Input
+                      className="h-11 rounded-lg"
                       id="password"
                       name="password"
                       type="password"
@@ -266,13 +272,13 @@ function AuthPageContent() {
                 <CardFooter className="flex flex-col space-y-4">
                   <Button
                     type="submit"
-                    className="w-full bg-primary hover:bg-primary/90"
+                    className="h-11 w-full rounded-lg bg-primary hover:bg-primary/90"
                     disabled={loading}
                   >
                     {loading ? "로그인 중..." : "로그인"}
                   </Button>
 
-                  <div className="relative">
+                  <div className="relative w-full">
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t" />
                     </div>
@@ -283,7 +289,7 @@ function AuthPageContent() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid w-full grid-cols-2 gap-3 [&_button]:h-11 [&_button]:rounded-lg">
                     <Button
                       type="button"
                       variant="outline"
@@ -310,8 +316,8 @@ function AuthPageContent() {
             </Card>
           </TabsContent>
 
-          <TabsContent value="register">
-            <Card>
+          <TabsContent className="mt-0" value="register">
+            <Card className="border-0">
               <form onSubmit={handleRegisterSubmit}>
                 <CardHeader>
                   <CardTitle>회원가입</CardTitle>
@@ -323,6 +329,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="username">사용자명</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="username"
                       name="username"
                       type="text"
@@ -335,6 +342,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="register-email">이메일</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="register-email"
                       name="email"
                       type="email"
@@ -347,6 +355,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="register-password">비밀번호</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="register-password"
                       name="password"
                       type="password"
@@ -359,6 +368,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="confirm-password">비밀번호 확인</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="confirm-password"
                       name="confirmPassword"
                       type="password"
@@ -460,13 +470,13 @@ function AuthPageContent() {
                 <CardFooter className="flex flex-col space-y-4">
                   <Button
                     type="submit"
-                    className="w-full bg-primary hover:bg-primary/90"
+                    className="h-11 w-full rounded-lg bg-primary hover:bg-primary/90"
                     disabled={loading}
                   >
                     {loading ? "가입 중..." : "회원가입"}
                   </Button>
 
-                  <div className="relative">
+                  <div className="relative w-full">
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t" />
                     </div>
@@ -477,7 +487,7 @@ function AuthPageContent() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid w-full grid-cols-2 gap-3 [&_button]:h-11 [&_button]:rounded-lg">
                     <Button
                       type="button"
                       variant="outline"
@@ -517,6 +527,9 @@ function AuthPageContent() {
     </div>
   );
 }
+
+const authTabClass =
+  "h-12 rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-primary data-[state=active]:shadow-none";
 
 export default function AuthPage() {
   return (

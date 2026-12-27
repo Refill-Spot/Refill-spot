@@ -8,7 +8,7 @@ export function StoreListSkeleton() {
             key={index}
             className="flex gap-3 border-b border-border px-4 py-4 motion-safe:animate-pulse"
           >
-            <div className="order-2 mt-10 h-16 w-16 flex-shrink-0 rounded-sm bg-muted" />
+            <div className="order-2 h-[68px] w-20 shrink-0 rounded-xl bg-muted" />
             <div className="min-w-0 flex-1">
               <div className="flex h-5 items-center justify-between gap-3">
                 <div className="h-4 w-3/4 rounded-sm bg-muted" />
@@ -23,7 +23,6 @@ export function StoreListSkeleton() {
                 <div className="h-3 w-1/5 rounded-sm bg-muted" />
               </div>
               <div className="mt-2 h-4 w-5/6 rounded-sm bg-muted" />
-              <div className="mt-2 h-9 w-1/3 rounded-sm bg-muted" />
             </div>
           </div>
         ))}

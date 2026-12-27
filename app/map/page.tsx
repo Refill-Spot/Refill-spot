@@ -999,9 +999,9 @@ function HomeContent() {
           <Button
             type="button"
             variant="ghost"
-            className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm ${
+            className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm lg:px-4 ${
               activeCategories.length === 0
-                ? "border-primary font-semibold text-primary"
+                ? "border-primary bg-primary/[0.08] font-semibold text-primary hover:bg-primary/10 hover:text-primary"
                 : "border-transparent text-muted-foreground"
             }`}
             aria-pressed={activeCategories.length === 0}
@@ -1014,9 +1014,9 @@ function HomeContent() {
               key={category}
               type="button"
               variant="ghost"
-              className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm ${
+              className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm lg:px-4 ${
                 activeCategories.includes(category)
-                  ? "border-primary font-semibold text-primary"
+                  ? "border-primary bg-primary/[0.08] font-semibold text-primary hover:bg-primary/10 hover:text-primary"
                   : "border-transparent text-muted-foreground"
               }`}
               aria-pressed={activeCategories.includes(category)}
@@ -1055,7 +1055,7 @@ function HomeContent() {
             className="hidden w-[24rem] shrink-0 flex-col overflow-hidden border-r border-border bg-card lg:flex xl:w-[26rem]"
             aria-label="주변 가게 검색 결과"
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-3">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                 <p className="mb-1 w-full truncate text-xs text-muted-foreground">
                   {searchParams.get("searchLocation") || "설정한 지도 위치"}{" "}
@@ -1065,7 +1065,7 @@ function HomeContent() {
                   무한리필 가게
                 </h1>
                 <p
-                  className="text-sm text-muted-foreground"
+                  className="text-sm font-semibold text-primary"
                   role="status"
                 >
                   {loading
@@ -1098,7 +1098,7 @@ function HomeContent() {
 
             {/* 배경과 지도 조작을 막지 않는 모바일 결과 패널 */}
             <section
-              className={`absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden ${
+              className={`absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(32_36_43/0.07)] lg:hidden ${
                 isResultsExpanded
                   ? "h-[65%] max-h-[38rem]"
                   : isMapExpanded
@@ -1154,7 +1154,7 @@ function HomeContent() {
                     ref={resultsToggleRef}
                     size="sm"
                     variant={isResultsExpanded ? "default" : "ghost"}
-                    className="h-9 gap-2 rounded-sm px-2"
+                    className="h-9 gap-2 rounded-lg px-2 font-semibold aria-[expanded=false]:bg-primary/[0.08] aria-[expanded=false]:text-primary aria-[expanded=false]:hover:bg-primary/10"
                     aria-expanded={isResultsExpanded}
                     aria-controls="mobile-store-results"
                     onClick={() => {

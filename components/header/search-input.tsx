@@ -123,7 +123,7 @@ export const SearchInput = forwardRef<HTMLDivElement, SearchInputProps>(
       >
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -154,16 +154,15 @@ export const SearchInput = forwardRef<HTMLDivElement, SearchInputProps>(
                 setShowResults(true);
               }
             }}
-            className="h-11 w-full rounded-md border-input bg-background pl-10 pr-16 text-base shadow-none placeholder:text-muted-foreground focus-visible:ring-ring sm:text-sm"
+            className="h-11 w-full rounded-xl border-input bg-muted/50 pl-10 pr-20 text-base shadow-none placeholder:text-muted-foreground focus-visible:ring-ring sm:text-sm"
             autoComplete="off"
             enterKeyHint="search"
             maxLength={100}
           />
           <Button
             type="button"
-            variant="ghost"
             aria-label="검색 실행"
-            className="absolute right-0.5 top-1/2 h-11 -translate-y-1/2 px-3 text-foreground"
+            className="absolute right-1 top-1/2 h-9 -translate-y-1/2 rounded-lg px-4 font-semibold"
             onClick={() => void handleSearch()}
             disabled={isLoading}
           >

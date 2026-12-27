@@ -138,7 +138,7 @@ export function MobileHeader({
           aria-label="지역, 역 이름, 가게 이름 검색 열기"
           aria-haspopup="dialog"
           aria-expanded={isSearchDialogOpen}
-          className="col-span-2 h-11 w-full min-w-0 justify-start gap-2 border-input bg-background px-3 text-muted-foreground hover:text-foreground"
+          className="col-span-2 h-11 w-full min-w-0 justify-start gap-2 rounded-xl border-input bg-muted/50 px-3 text-muted-foreground hover:text-foreground [&_svg]:size-5 [&_svg]:text-primary"
         >
           <Search className="h-4 w-4" aria-hidden="true" />
           <span className="truncate">지역 · 역 · 가게 검색</span>

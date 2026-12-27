@@ -65,7 +65,7 @@ function StoreList({
               <article
                 key={store.id}
                 data-selected={selectedStore?.id === store.id}
-                className={`relative grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_min-content] gap-x-3 border-b border-l-2 border-border px-4 py-3 transition-colors hover:bg-muted/40 ${
+                className={`relative grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_min-content] gap-x-3 border-b border-l-2 border-border px-4 py-4 transition-colors lg:py-3 hover:bg-muted/40 ${
                   selectedStore?.id === store.id
                     ? "border-l-primary bg-muted/60"
                     : "border-l-transparent"
@@ -73,16 +73,16 @@ function StoreList({
               >
                 {imageUrl && !failedImages.has(imageUrl) && (
                   <figure
-                    className={`relative col-start-2 row-start-1 h-16 w-16 self-start overflow-hidden rounded-lg bg-muted ${user ? "mt-9" : "mt-1"}`}
+                    className={`relative col-start-2 row-start-1 h-[68px] w-20 self-start overflow-hidden rounded-xl bg-muted ${user ? "mt-9" : ""}`}
                   >
                     <Image
                       src={imageUrl}
                       alt={`${store.name} 대표 사진`}
                       fill
-                      sizes="64px"
+                      sizes="80px"
                       className="object-cover"
                       loading="lazy"
-                      unoptimized={shouldBeUnoptimized(64, 64, imageUrl)}
+                      unoptimized={shouldBeUnoptimized(80, 68, imageUrl)}
                       onError={() =>
                         setFailedImages((previous) =>
                           new Set(previous).add(imageUrl),
@@ -93,7 +93,7 @@ function StoreList({
                 )}
 
                 <div className="col-start-1 row-span-2 row-start-1 min-w-0 self-center">
-                  <h3 className="break-words text-base font-semibold leading-6 text-foreground">
+                  <h3 className="break-words text-base font-bold leading-6 tracking-tight text-foreground">
                     <button
                       type="button"
                       data-store-select-id={store.id}
@@ -107,7 +107,7 @@ function StoreList({
                   </h3>
 
                   {menu ? (
-                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                       <span className="break-words text-sm text-foreground">
                         {menu.name}
                         {menu.type && (
@@ -131,7 +131,7 @@ function StoreList({
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="inline-flex items-center gap-1 text-foreground">
                       <Star
-                        className={`h-3 w-3 ${rating !== null ? "fill-current" : "text-muted-foreground"}`}
+                        className={`h-3.5 w-3.5 ${rating !== null ? "fill-current text-primary" : "text-muted-foreground"}`}
                         aria-hidden="true"
                       />
                       <span className="font-medium">
@@ -144,7 +144,7 @@ function StoreList({
                       </span>
                     </span>
                     {distanceLabel && (
-                      <span className="text-muted-foreground">
+                      <span className="border-l pl-3 text-muted-foreground">
                         {distanceLabel}
                       </span>
                     )}
@@ -155,7 +155,7 @@ function StoreList({
                   </address>
                   {!menu && store.categories.length > 0 && (
                     <p
-                      className="mt-1 text-xs text-muted-foreground"
+                      className="text-xs text-muted-foreground"
                       aria-label="카테고리"
                     >
                       {store.categories.slice(0, 2).join(" · ")}
@@ -168,7 +168,7 @@ function StoreList({
                   href={`/store/${store.id}`}
                   target={isPWA ? undefined : "_blank"}
                   rel={isPWA ? undefined : "noopener noreferrer"}
-                  className="relative z-20 col-start-2 row-start-2 mt-1 inline-flex min-h-8 min-w-16 items-center justify-center rounded-md text-xs font-semibold text-primary hover:bg-muted hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                  className="relative z-20 col-start-2 row-start-2 inline-flex min-h-8 min-w-16 items-center justify-center rounded-md text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                   aria-label={`${store.name} 전체 상세${isPWA ? "" : " (새 탭)"}`}
                   onClick={(event) => {
                     if (

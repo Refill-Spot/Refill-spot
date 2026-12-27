@@ -130,9 +130,7 @@ export default function AnnouncementsPage() {
             <div className="row-span-2 flex items-center justify-center">
               <BrandMark size={44} />
             </div>
-            <h1 className="text-2xl font-bold text-foreground">
-              공지사항
-            </h1>
+            <h1 className="text-2xl font-bold text-foreground">공지사항</h1>
             <p className="text-sm text-muted-foreground">
               리필스팟의 최신 소식과 중요한 공지사항을 확인하세요
             </p>
@@ -156,18 +154,21 @@ export default function AnnouncementsPage() {
               </Button>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="divide-y overflow-hidden rounded-xl border bg-card">
               {announcements.map((announcement) => (
                 <Card
                   key={announcement.id}
-                  className="transition-colors hover:border-primary/50"
+                  className="rounded-none border-0 transition-colors hover:bg-muted/40"
                 >
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between">
                       <div className="flex-1">
                         <div className="mb-2 flex items-start gap-2">
                           <CardTitle className="text-base sm:text-xl">
-                            <Link href={`/announcements/${announcement.id}`}>
+                            <Link
+                              className="hover:underline hover:underline-offset-4"
+                              href={`/announcements/${announcement.id}`}
+                            >
                               {announcement.title}
                             </Link>
                           </CardTitle>
@@ -179,12 +180,12 @@ export default function AnnouncementsPage() {
                         </div>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                           <div className="flex items-center gap-1">
-                            <User className="h-4 w-4 text-primary" />
+                            <User className="h-4 w-4" />
                             {announcement.profiles?.username || "관리자"}
                           </div>
                           {announcement.published_at && (
                             <div className="flex items-center gap-1">
-                              <CalendarDays className="h-4 w-4 text-primary" />
+                              <CalendarDays className="h-4 w-4" />
                               {formatDate(announcement.published_at)}
                             </div>
                           )}
@@ -192,15 +193,15 @@ export default function AnnouncementsPage() {
                       </div>
                     </div>
                   </CardHeader>
-                  <CardContent className="pt-0">
-                    <p className="mb-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  <CardContent className="pt-0 md:flex md:items-baseline md:justify-between md:gap-6">
+                    <p className="mb-1 min-w-0 text-sm leading-relaxed text-muted-foreground sm:text-base md:mb-0">
                       {truncateContent(announcement.content)}
                     </p>
                     <Button
                       asChild
-                      variant="outline"
+                      variant="link"
                       size="sm"
-                      className="border-primary text-primary hover:bg-primary hover:text-primary-foreground transition-colors duration-300"
+                      className="shrink-0 px-0 font-semibold"
                     >
                       <Link href={`/announcements/${announcement.id}`}>
                         자세히 보기

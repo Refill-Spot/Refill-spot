@@ -177,11 +177,11 @@ export default function FavoritesPage() {
           </CardContent>
         </Card>
       ) : favorites.length > 0 ? (
-        <div className="grid gap-4">
+        <div className="grid gap-4 lg:grid-cols-2">
           {favorites.map((store: Store) => (
             <Card key={store.id} className="overflow-hidden">
-              <div className="flex flex-col md:flex-row">
-                <div className="h-36 md:h-auto md:w-48 relative flex-shrink-0">
+              <div className="flex h-full flex-col">
+                <div className="relative h-36 shrink-0 sm:h-48 lg:h-40">
                   <Image
                     src={
                       store.imageUrls && store.imageUrls.length > 0
@@ -190,7 +190,7 @@ export default function FavoritesPage() {
                     }
                     alt={`${store.name} 이미지`}
                     fill
-                    sizes="(max-width: 768px) 100vw, 192px"
+                    sizes="(min-width: 1024px) 424px, 100vw"
                     style={{ objectFit: "cover" }}
                     unoptimized={
                       store.imageUrls && store.imageUrls.length > 0
@@ -207,7 +207,7 @@ export default function FavoritesPage() {
                     }
                   />
                 </div>
-                <CardContent className="min-w-0 flex-1 p-4">
+                <CardContent className="flex min-w-0 flex-1 flex-col p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h2 className="text-xl font-bold text-foreground">
@@ -308,7 +308,9 @@ export default function FavoritesPage() {
                       </div>
                     )}
 
-                  <Separator className="my-4" />
+                  <div className="mt-auto pt-4">
+                    <Separator className="mb-4" />
+                  </div>
 
                   <div className="flex gap-2">
                     <Button

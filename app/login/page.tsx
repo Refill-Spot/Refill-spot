@@ -21,8 +21,7 @@ import { getSafeReturnUrl } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { FcGoogle } from "react-icons/fc";
-import { SiKakao } from "react-icons/si";
+import { SocialLoginButtons } from "./social-login-buttons";
 
 function AuthPageContent() {
   const router = useRouter();
@@ -289,28 +288,11 @@ function AuthPageContent() {
                     </div>
                   </div>
 
-                  <div className="grid w-full grid-cols-2 gap-3 [&_button]:h-11 [&_button]:rounded-lg">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleGoogleSignIn}
-                      disabled={loading}
-                      className="w-full"
-                    >
-                      <FcGoogle className="mr-2 h-4 w-4" />
-                      구글
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleKakaoSignIn}
-                      disabled={loading}
-                      className="w-full bg-[#FEE500] hover:bg-[#FDD835] text-black border-[#FEE500]"
-                    >
-                      <SiKakao className="mr-2 h-4 w-4" />
-                      카카오
-                    </Button>
-                  </div>
+                  <SocialLoginButtons
+                    loading={loading}
+                    onGoogleSignIn={handleGoogleSignIn}
+                    onKakaoSignIn={handleKakaoSignIn}
+                  />
                 </CardFooter>
               </form>
             </Card>
@@ -487,28 +469,11 @@ function AuthPageContent() {
                     </div>
                   </div>
 
-                  <div className="grid w-full grid-cols-2 gap-3 [&_button]:h-11 [&_button]:rounded-lg">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleGoogleSignIn}
-                      disabled={loading}
-                      className="w-full"
-                    >
-                      <FcGoogle className="mr-2 h-4 w-4" />
-                      구글
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleKakaoSignIn}
-                      disabled={loading}
-                      className="w-full bg-[#FEE500] hover:bg-[#FDD835] text-black border-[#FEE500]"
-                    >
-                      <SiKakao className="mr-2 h-4 w-4" />
-                      카카오
-                    </Button>
-                  </div>
+                  <SocialLoginButtons
+                    loading={loading}
+                    onGoogleSignIn={handleGoogleSignIn}
+                    onKakaoSignIn={handleKakaoSignIn}
+                  />
                 </CardFooter>
               </form>
             </Card>

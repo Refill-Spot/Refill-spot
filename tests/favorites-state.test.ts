@@ -919,24 +919,28 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
   };
 }
 
-test("Google login from localhost requests a callback on the same port and preserves the original store", async () => {
-  const { store } = loadStore();
-  const destination = "/store/2087?tab=reviews";
-  const auth = loadAuth(
-    store,
-    `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
-  );
-  await auth.render().signInWithGoogle();
-  assert.equal(auth.oauthRequests.length, 1);
-  const [request] = auth.oauthRequests;
-  assert.equal(request.provider, "google");
-  const redirect = new URL(request.options.redirectTo);
-  assert.equal(
-    redirect.origin + redirect.pathname,
-    "http://localhost:3100/auth/callback",
-  );
-  assert.equal(redirect.searchParams.get("returnUrl"), destination);
-});
+for (const provider of ["google", "kakao"] as const) {
+  test(`${provider} login keeps the local callback port and original store`, async () => {
+    const { store } = loadStore();
+    const destination = "/store/2087?tab=reviews";
+    const auth = loadAuth(
+      store,
+      `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
+    );
+    const { signInWithGoogle, signInWithKakao } = auth.render();
+    const signIn = provider === "google" ? signInWithGoogle : signInWithKakao;
+    await signIn();
+    assert.equal(auth.oauthRequests.length, 1);
+    const [request] = auth.oauthRequests;
+    assert.equal(request.provider, provider);
+    const redirect = new URL(request.options.redirectTo);
+    assert.equal(
+      redirect.origin + redirect.pathname,
+      "http://localhost:3100/auth/callback",
+    );
+    assert.equal(redirect.searchParams.get("returnUrl"), destination);
+  });
+}
 
 test("AuthContext clears favorites before publishing changed/null user and before signout resolves", async () => {
   const { store } = loadStore();

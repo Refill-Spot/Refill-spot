@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { uploadReviewImages } from "@/lib/image-upload";
@@ -54,7 +54,6 @@ export function ReviewWriteDialog({
   onReviewSubmitted,
 }: ReviewWriteDialogProps) {
   const { user } = useAuth();
-  const { toast } = useToast();
   const { t } = useTranslation();
   const router = useRouter();
   const [loginHref, setLoginHref] = useState(

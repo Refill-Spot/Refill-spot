@@ -1,6 +1,6 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { fetchAllStores, fetchFilteredStores } from "@/lib/api-utils";
 import { parseCoordinates } from "@/lib/coordinate-input";
@@ -35,7 +35,6 @@ export function useFetchStores(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<StoreFilters>(initialFilters || {});
-  const { toast } = useToast();
   const { t } = useTranslation();
   const isInitialMount = useRef(true);
   const latestRequest = useRef(0);
@@ -119,7 +118,7 @@ export function useFetchStores(
         }
       }
     },
-    [toast, t],
+    [t],
   );
 
   useEffect(() => () => {

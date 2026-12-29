@@ -12,7 +12,7 @@ import {
 import { Store } from "@/types/store";
 import { Heart, Star } from "lucide-react";
 import Image from "next/image";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 interface StoreListProps {
   stores: Store[];
@@ -22,17 +22,19 @@ interface StoreListProps {
 
 // Native lazy loading can fetch photos well beyond a clipped results panel.
 // Keep the slot in layout and attach the original image on first visibility.
-function StorePhoto({
+const StorePhoto = memo(function StorePhoto({
   src,
   alt,
   onError,
 }: {
   src: string;
   alt: string;
-  onError: () => void;
+  onError: (src: string) => void;
 }) {
   const slot = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
+  // Next Image reassigns src when its error callback changes.
+  const handleError = useCallback(() => onError(src), [onError, src]);
 
   useEffect(() => {
     const target = slot.current;
@@ -69,10 +71,10 @@ function StorePhoto({
       className="object-cover"
       loading="lazy"
       unoptimized={shouldBeUnoptimized(80, 68, src)}
-      onError={onError}
+      onError={handleError}
     />
   );
-}
+});
 
 function StoreList({
   stores = [],
@@ -81,6 +83,9 @@ function StoreList({
 }: StoreListProps) {
   const listRef = useRef<HTMLElement>(null);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
+  const handleImageError = useCallback((src: string) => {
+    setFailedImages((previous) => new Set(previous).add(src));
+  }, []);
   const { user } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { isPWA, navigateConditionally } = usePWADetection();
@@ -133,11 +138,7 @@ function StoreList({
                       key={imageUrl}
                       src={imageUrl}
                       alt={`${store.name} 대표 사진`}
-                      onError={() =>
-                        setFailedImages((previous) =>
-                          new Set(previous).add(imageUrl),
-                        )
-                      }
+                      onError={handleImageError}
                     />
                   </figure>
                 )}

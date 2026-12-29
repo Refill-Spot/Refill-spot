@@ -50,7 +50,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import {
   formatChangeFieldLabel,
   ISSUE_FIELD_LABELS,
@@ -176,8 +176,6 @@ function ListSkeleton({ rows = 4 }: { rows?: number }) {
 
 export default function AdminStoresPage() {
   const router = useRouter();
-  const { toast } = useToast();
-
   const [adminCheck, setAdminCheck] = useState({
     isAdmin: false,
     loading: true,

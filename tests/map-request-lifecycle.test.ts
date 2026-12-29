@@ -207,7 +207,7 @@ function loadMapPage(
       SheetHeader: "SheetHeader",
       SheetTitle: "SheetTitle",
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/hooks/use-geolocation": { useGeolocation: () => ({}) },
     "@/hooks/use-media-query": { useMediaQuery: () => true },
     "@/lib/location-storage": {

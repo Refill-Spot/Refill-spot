@@ -224,7 +224,7 @@ function loadStoresHook(
   const t = (key: string) => key;
   const { useFetchStores } = loadModule("hooks/use-stores.ts", {
     react: harness.hooks,
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/hooks/use-translation": { useTranslation: () => ({ t }) },
     "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/api-utils": {
@@ -414,7 +414,7 @@ function loadMapHook(query = "", providerError: string | null = null) {
     "hooks/use-map-view.ts",
     {
       react: harness.hooks,
-      "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+      "@/components/ui/use-toast": { toast },
       "@/hooks/use-translation": { useTranslation: () => ({ t }) },
       "@/lib/api-utils": { extractFiltersFromURL },
       "@/lib/coordinate-input": { parseCoordinates },
@@ -710,7 +710,7 @@ function loadMapPage(query = "lat=37&lng=127", providerFailure = false) {
         SheetHeader: "SheetHeader",
         SheetTitle: "SheetTitle",
       },
-      "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+      "@/components/ui/use-toast": { toast },
       "@/hooks/use-geolocation": { useGeolocation: () => ({}) },
       "@/hooks/use-media-query": { useMediaQuery: () => true },
       "@/lib/location-storage": {

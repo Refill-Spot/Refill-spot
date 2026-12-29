@@ -22,7 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { invalidateFavorites } from "@/hooks/use-favorites";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
@@ -47,7 +47,6 @@ export default function FavoritesPage() {
   const userId = user?.id;
   const router = useRouter();
   const { navigateConditionally } = usePWADetection();
-  const { toast } = useToast();
   const {
     favorites,
     favoritesOwnerId,
@@ -86,7 +85,6 @@ export default function FavoritesPage() {
     userId,
     loading,
     router,
-    toast,
     fetchFavorites,
     favoritesOwnerId,
     favoritesOwnerVersion,

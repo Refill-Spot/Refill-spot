@@ -581,7 +581,7 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
     "@/hooks/use-pwa-detection": {
       usePWADetection: () => ({ navigateConditionally: () => {} }),
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/lib/store": {
       useStoreStore: Object.assign(() => store.getState(), {
         getState: store.getState,
@@ -877,7 +877,7 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
         }
       },
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast: () => {} }) },
+    "@/components/ui/use-toast": { toast: () => {} },
     "@/lib/logger": { authLogger: { error: () => {}, debug: () => {} } },
     "@/lib/store": { useStoreStore: store },
     "@/lib/supabase/client": { supabaseBrowser: supabase },

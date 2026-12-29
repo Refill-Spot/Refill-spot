@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { loadKakaoMaps } from "@/lib/kakao-sdk";
 import { mapLogger } from "@/lib/logger";
@@ -122,7 +122,6 @@ export default function KakaoMap({
   isControlledRef.current = propSelectedStore !== undefined;
   onStoreSelectRef.current = onStoreSelect;
   onLocationChangeRef.current = onLocationChange;
-  const { toast } = useToast();
   const geolocation = useGeolocation();
   const [locationError, setLocationError] = useState<string | null>(null);
   const userLocationMarkerRef = useRef<any>(null);
@@ -953,7 +952,6 @@ export default function KakaoMap({
     updateMarkerSelection,
     clearStoreMarkers,
     isCurrentMap,
-    toast,
   ]);
 
   const selectedMenu = selectedStore

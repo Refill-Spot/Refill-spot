@@ -1,6 +1,6 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { extractFiltersFromURL } from "@/lib/api-utils";
 import { parseCoordinates } from "@/lib/coordinate-input";
@@ -17,7 +17,6 @@ export function useMapView() {
     useFetchStores();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
   const { t } = useTranslation();
   const [initialLoadDone, setInitialLoadDone] = useState(false);
   // 이미 검색에 반영한 뒤 직접 바꾼 주소. 주소가 바뀔 때 같은 검색을 되풀이하지 않게 합니다.
@@ -171,7 +170,7 @@ export function useMapView() {
         });
       }
     },
-    [replaceUrl, setFilters, toast, t],
+    [replaceUrl, setFilters, t],
   );
 
   // 현재 위치 가져오기
@@ -255,7 +254,7 @@ export function useMapView() {
       resetFilters();
       refetch();
     }
-  }, [router, setFilters, toast, t, resetFilters, refetch]);
+  }, [router, setFilters, t, resetFilters, refetch]);
 
   // 검색 처리
   const handleSearch = useCallback(
@@ -307,7 +306,7 @@ export function useMapView() {
         refetch();
       }
     },
-    [replaceUrl, setFilters, toast, t, userLocation, resetFilters, refetch],
+    [replaceUrl, setFilters, t, userLocation, resetFilters, refetch],
   );
 
   // 필터 적용
@@ -383,7 +382,7 @@ export function useMapView() {
         refetch();
       }
     },
-    [router, setFilters, resetFilters, toast, t, userLocation, refetch],
+    [router, setFilters, resetFilters, t, userLocation, refetch],
   );
 
   return {

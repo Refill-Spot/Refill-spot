@@ -11,7 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { contactSubmissionSchema } from "@/lib/validations";
 import { ArrowLeft, Mail, Store } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -33,7 +33,6 @@ const initialFormData = {
 
 export default function ContactPage() {
   const router = useRouter();
-  const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState(initialFormData);
 

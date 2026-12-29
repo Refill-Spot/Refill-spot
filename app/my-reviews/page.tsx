@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
 import { formatDistanceToNow } from "date-fns";
@@ -42,7 +42,6 @@ interface ReviewStatistics {
 
 export default function MyReviewsPage() {
   const { user, loading: authLoading } = useAuth();
-  const { toast } = useToast();
   const router = useRouter();
   const { navigateConditionally } = usePWADetection();
 
@@ -91,7 +90,7 @@ export default function MyReviewsPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, sortBy, sortOrder, ratingFilter, toast]);
+  }, [user, sortBy, sortOrder, ratingFilter]);
 
   useEffect(() => {
     if (!authLoading && user) {

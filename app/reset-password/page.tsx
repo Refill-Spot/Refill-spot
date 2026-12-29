@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import {
   createPasswordRecovery,
@@ -39,8 +39,6 @@ function ResetPasswordContent() {
   const [linkError, setLinkError] = useState<string | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
-
   const code = searchParams.get("code");
   const flowId = searchParams.get("sb_flow_id");
 

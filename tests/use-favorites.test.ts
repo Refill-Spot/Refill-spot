@@ -33,9 +33,7 @@ function loadHook() {
       },
     },
     "@/components/ui/use-toast": {
-      useToast: () => ({
-        toast: (value: { title: string }) => toasts.push(value),
-      }),
+      toast: (value: { title: string }) => toasts.push(value),
     },
     "@/contexts/AuthContext": { useAuth: () => ({ user }) },
   };

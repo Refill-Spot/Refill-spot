@@ -45,10 +45,24 @@ function mountPhoto(supported = true) {
     props,
     key,
   });
+  const callbacks: { fn: unknown; deps: unknown[] }[] = [];
+  let hookIndex = 0;
   const modules: Record<string, unknown> = {
     react: {
       memo: (component: unknown) => component,
       useRef: () => ({ current: slot }),
+      useCallback(fn: unknown, deps: unknown[]) {
+        const index = hookIndex++;
+        const prev = callbacks[index];
+        if (
+          !prev ||
+          deps.length !== prev.deps.length ||
+          deps.some((dep, i) => !Object.is(dep, prev.deps[i]))
+        ) {
+          callbacks[index] = { fn, deps };
+        }
+        return callbacks[index].fn;
+      },
       useEffect: (fn: typeof setup) => {
         setup = fn;
       },
@@ -88,16 +102,20 @@ function mountPhoto(supported = true) {
     IntersectionObserver: supported ? Observer : undefined,
     require: (name: string) => modules[name],
   });
-  const renderSlot = () => {
+  const renderSlot = (url = src) => {
+    hookIndex = 0;
     const tree = component.default({
-      stores: [{ id: 1, name: "서울", categories: [], imageUrls: [" ", src] }],
+      stores: [{ id: 1, name: "서울", categories: [], imageUrls: [" ", url] }],
     });
     const article = tree.props.children.props.children[0];
     return article.props.children[0];
   };
   const photo = renderSlot().props.children;
   assert.equal(photo.key, src);
-  const render = () => photo.type(photo.props);
+  const render = (url = src) => {
+    const next = renderSlot(url).props.children;
+    return next.type(next.props);
+  };
   const placeholder = render();
   const cleanup = setup!();
   return {
@@ -127,6 +145,19 @@ test("offscreen photos keep their label without a URL until first intersection",
   assert.equal(image.props.sizes, "80px");
   image.props.onError();
   assert.equal(photo.renderSlot(), false);
+});
+
+test("rerenders keep the same image error handler and failures stay URL-specific", () => {
+  const photo = mountPhoto();
+  photo.intersect(true);
+  const first = photo.render();
+  assert.equal(photo.render().props.onError, first.props.onError);
+  const other = src + "&next=1";
+  const next = photo.render(other);
+  assert.notEqual(next.props.onError, first.props.onError);
+  next.props.onError();
+  assert.equal(photo.renderSlot(other), false);
+  assert.equal(photo.render().props.src, src);
 });
 
 test("unmounting a hidden result stops observing it", () => {

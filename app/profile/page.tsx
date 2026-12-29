@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { ProfileImageUpload } from "@/components/profile-image-upload";
 import { ChevronLeft, LogOut, Save, User } from "lucide-react";
@@ -23,7 +23,6 @@ import { useEffect, useState } from "react";
 export default function ProfilePage() {
   const { user, profile, loading, signOut, updateProfile } = useAuth();
   const router = useRouter();
-  const { toast } = useToast();
   const [isEditing, setIsEditing] = useState(false);
   const [profileData, setProfileData] = useState({
     username: "",

@@ -4,7 +4,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { useReviews } from "@/hooks/use-reviews";
@@ -78,7 +78,6 @@ export function StoreReviews({
   onMyReviewChange,
 }: StoreReviewsProps) {
   const { user, profile } = useAuth();
-  const { toast } = useToast();
   const { t, locale } = useTranslation();
   const router = useRouter();
   const [loginHref, setLoginHref] = useState(

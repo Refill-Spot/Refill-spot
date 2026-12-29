@@ -26,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { SearchInput } from "@/components/header/search-input";
 import { StoreReviews } from "@/components/store-reviews";
 import { ReviewWriteDialog } from "@/components/review-write-dialog";
@@ -69,7 +69,6 @@ import { useEffect, useRef, useState } from "react";
 export default function StorePage() {
   const params = useParams();
   const router = useRouter();
-  const { toast } = useToast();
   const { user, profile, loading: authLoading, signOut } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const [store, setStore] = useState<Store | null>(null);
@@ -145,7 +144,7 @@ export default function StorePage() {
     }
 
     return () => controller.abort();
-  }, [params.id, refreshReviews, toast]);
+  }, [params.id, refreshReviews]);
 
   const handleViewInNaverMap = () => {
     if (!store) {

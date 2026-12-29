@@ -1,6 +1,6 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { authLogger } from "@/lib/logger";
 import { useStoreStore } from "@/lib/store";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -107,7 +107,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef<string | null>(null);
   const signingOutRef = useRef(false);
   const router = useRouter();
-  const { toast } = useToast();
   const supabase = supabaseBrowser;
 
   // 사용자 정보 및 프로필 로드

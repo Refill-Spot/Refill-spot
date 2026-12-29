@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import {
   ArrowLeft,
   Search,
@@ -68,7 +68,6 @@ const typeMap = {
 
 export default function AdminContactsPage() {
   const router = useRouter();
-  const { toast } = useToast();
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
 
@@ -132,7 +131,7 @@ export default function AdminContactsPage() {
     } finally {
       setLoading(false);
     }
-  }, [pagination.page, pagination.limit, filters.status, filters.type, toast]);
+  }, [pagination.page, pagination.limit, filters.status, filters.type]);
 
   const updateContactStatus = useCallback(
     async (contactId: number, status: string) => {
@@ -178,7 +177,7 @@ export default function AdminContactsPage() {
         });
       }
     },
-    [fetchContacts, toast],
+    [fetchContacts],
   );
 
   // 관리자 권한 확인

@@ -2,7 +2,7 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { shrinkImageForUpload } from "@/lib/image-upload";
 import { Camera, Trash2, Upload, User } from "lucide-react";
@@ -16,7 +16,6 @@ export function ProfileImageUpload({
   onUploadComplete,
 }: ProfileImageUploadProps) {
   const { profile, user } = useAuth();
-  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -103,7 +102,7 @@ export function ProfileImageUpload({
         setIsUploading(false);
       }
     },
-    [toast, onUploadComplete],
+    [onUploadComplete],
   );
 
   const handleDeleteImage = async () => {

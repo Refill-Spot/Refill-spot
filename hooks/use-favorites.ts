@@ -1,4 +1,4 @@
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useCallback, useEffect } from "react";
 import { create } from "zustand";
@@ -90,7 +90,6 @@ function loadFavorites(ownerId: string): Promise<void> {
 export function useFavorites() {
   const { user } = useAuth();
   const userId = user?.id;
-  const { toast } = useToast();
   const { ownerId, storeIds } = useFavoriteIds();
 
   useEffect(() => {
@@ -171,7 +170,7 @@ export function useFavorites() {
         pendingStores.delete(storeId);
       }
     },
-    [userId, isFavorite, toast],
+    [userId, isFavorite],
   );
 
   return { isFavorite, toggleFavorite };

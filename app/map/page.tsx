@@ -22,7 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { StoreFilters } from "@/hooks/use-stores";
@@ -129,7 +129,6 @@ function HomeContent() {
   } | null>(null);
   const pendingSelectionFocusRef = useRef<"preview" | "results" | null>(null);
 
-  const { toast } = useToast();
   const activeCategories =
     searchParams.get("categories")?.split(",").filter(Boolean) || [];
   const activeConditions = [
@@ -477,7 +476,7 @@ function HomeContent() {
         }
       }
     },
-    [toast, cancelStoreRequest],
+    [cancelStoreRequest],
   );
 
   // 더보기 함수
@@ -685,7 +684,7 @@ function HomeContent() {
       cancelled = true;
       cancelStoreRequest();
     };
-  }, [searchParams, toast, fetchStores, cancelStoreRequest, confirmCenter]);
+  }, [searchParams, fetchStores, cancelStoreRequest, confirmCenter]);
 
   // 검색어 파라미터 처리 (별도 useEffect)
   useEffect(() => {
@@ -712,7 +711,7 @@ function HomeContent() {
         });
       }
     }
-  }, [searchParams, loading, allStores, toast]);
+  }, [searchParams, loading, allStores]);
 
   // 현재 위치 가져오기 요청
   const handleGetCurrentLocation = useCallback(async () => {
@@ -785,7 +784,7 @@ function HomeContent() {
         description: "설정한 위치 주변의 가게를 표시합니다.",
       });
     },
-    [toast, replaceParams, fetchStores, confirmCenter],
+    [replaceParams, fetchStores, confirmCenter],
   );
 
   // 등록된 가게 검색. 다른 조건에 가려지지 않도록 검색어만 남기고 API 최대 반경에서 찾습니다.
@@ -873,7 +872,7 @@ function HomeContent() {
         });
       }
     },
-    [userLocation, toast, fetchStores, confirmCenter],
+    [userLocation, fetchStores, confirmCenter],
   );
 
   const applyPanelFilters = (filters: StoreFilters, intent: FilterIntent) => {

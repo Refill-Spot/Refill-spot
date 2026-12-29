@@ -20,6 +20,60 @@ interface StoreListProps {
   onStoreSelect: (store: Store) => void;
 }
 
+// Native lazy loading can fetch photos well beyond a clipped results panel.
+// Keep the slot in layout and attach the original image on first visibility.
+function StorePhoto({
+  src,
+  alt,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  onError: () => void;
+}) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const target = slot.current;
+    if (!target) {
+      return;
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        setVisible(true);
+      }
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
+  if (!visible) {
+    return (
+      <span ref={slot} className="absolute inset-0" role="img" aria-label={alt} />
+    );
+  }
+
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      fill
+      sizes="80px"
+      className="object-cover"
+      loading="lazy"
+      unoptimized={shouldBeUnoptimized(80, 68, src)}
+      onError={onError}
+    />
+  );
+}
+
 function StoreList({
   stores = [],
   selectedStore,
@@ -75,14 +129,10 @@ function StoreList({
                   <figure
                     className={`relative col-start-2 row-start-1 h-[68px] w-20 self-start overflow-hidden rounded-xl bg-muted ${user ? "mt-9" : ""}`}
                   >
-                    <Image
+                    <StorePhoto
+                      key={imageUrl}
                       src={imageUrl}
                       alt={`${store.name} 대표 사진`}
-                      fill
-                      sizes="80px"
-                      className="object-cover"
-                      loading="lazy"
-                      unoptimized={shouldBeUnoptimized(80, 68, imageUrl)}
                       onError={() =>
                         setFailedImages((previous) =>
                           new Set(previous).add(imageUrl),

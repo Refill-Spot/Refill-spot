@@ -1,93 +1,78 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
-// 지원 언어 정의
 export type SupportedLocale = "ko" | "en";
 
-// 번역 타입 정의 (JSON 파일 구조와 일치)
 type Translations = Record<string, string>;
 
-// 번역 로더 함수
-const loadTranslations = async (locale: SupportedLocale): Promise<Translations> => {
-  try {
-    const response = await fetch(`/locales/${locale}.json`);
-    if (!response.ok) {
-      throw new Error(`Failed to load translations for ${locale}`);
-    }
-    return await response.json();
-  } catch (error) {
-    console.error(`Error loading translations for ${locale}:`, error);
-    // 기본 한국어 번역을 fallback으로 사용
-    if (locale !== "ko") {
-      return loadTranslations("ko");
-    }
-    // 최후의 fallback
-    return {};
+// 한 문서에서 언어별로 진행 중인 요청과 성공한 번역만 공유한다.
+const requests = new Map<SupportedLocale, Promise<Translations>>();
+
+async function fetchTranslations(
+  locale: SupportedLocale,
+): Promise<Translations> {
+  const response = await fetch(`/locales/${locale}.json`);
+  if (!response.ok) {
+    throw new Error(`Failed to load translations for ${locale}`);
   }
-};
+  return response.json();
+}
+
+function loadTranslations(locale: SupportedLocale): Promise<Translations> {
+  const existing = requests.get(locale);
+  if (existing) return existing;
+
+  const request = fetchTranslations(locale).catch((error) => {
+    // 대체 번역을 원래 언어의 성공 결과로 저장하지 않는다.
+    requests.delete(locale);
+    console.error(`Error loading translations for ${locale}:`, error);
+    return locale === "ko" ? {} : loadTranslations("ko");
+  });
+  requests.set(locale, request);
+  return request;
+}
 
 export function useTranslation() {
-  // 기본 언어는 한국어
-  const [locale, setLocale] = useState<SupportedLocale>("ko");
+  const [selection, setSelection] = useState<{ locale: SupportedLocale }>();
+  const [browserLocale, setBrowserLocale] = useState<SupportedLocale>("ko");
   const [translations, setTranslations] = useState<Translations>({});
   const [isLoading, setIsLoading] = useState(true);
 
-  // 브라우저 언어 감지 및 번역 로드
+  const locale = selection?.locale ?? browserLocale;
+
   useEffect(() => {
-    const detectAndLoadLanguage = async () => {
-      setIsLoading(true);
-      
-      // 브라우저 언어 감지
-      const browserLocale = navigator.language.split("-")[0] as SupportedLocale;
-      const targetLocale = browserLocale === "en" ? "en" : "ko";
-      
-      setLocale(targetLocale);
-      
-      // 번역 로드
-      const loadedTranslations = await loadTranslations(targetLocale);
-      setTranslations(loadedTranslations);
+    const target =
+      selection?.locale ??
+      (navigator.language.split("-")[0].toLowerCase() === "en" ? "en" : "ko");
+    let ignore = false;
+    if (!selection) setBrowserLocale(target);
+    setIsLoading(true);
+
+    loadTranslations(target).then((loaded) => {
+      if (ignore) return;
+      setTranslations(loaded);
       setIsLoading(false);
+    });
+
+    return () => {
+      ignore = true;
     };
+  }, [selection]);
 
-    detectAndLoadLanguage();
-  }, []);
-
-  // 언어 변경 시 번역 재로드
-  useEffect(() => {
-    const loadLocaleTranslations = async () => {
-      if (locale) {
-        setIsLoading(true);
-        const loadedTranslations = await loadTranslations(locale);
-        setTranslations(loadedTranslations);
-        setIsLoading(false);
-      }
-    };
-
-    if (locale) {
-      loadLocaleTranslations();
-    }
-  }, [locale]);
-
-  // 번역 함수
   const t = (key: string, params?: Record<string, string>) => {
-    // 해당 키에 대한 번역 가져오기
     let translation = translations[key] || key;
-
-    // 파라미터가 있으면 치환
     if (params) {
       Object.entries(params).forEach(([param, value]) => {
         translation = translation.replace(`{${param}}`, value);
       });
     }
-
     return translation;
   };
 
-  // 언어 변경 함수
   const changeLocale = (newLocale: SupportedLocale) => {
-    if (newLocale !== locale) {
-      setLocale(newLocale);
+    if (newLocale !== locale || (!isLoading && !requests.has(newLocale))) {
+      setSelection({ locale: newLocale });
     }
   };
 

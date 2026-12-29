@@ -472,8 +472,11 @@ test("Serwist next config retains registration, build checks and existing webpac
     { isServer: true, dev: false },
     { isServer: false, dev: true },
   ]) {
-    const other = config.webpack({ optimization: {} }, options);
-    assert.equal(other.optimization.splitChunks.cacheGroups.homeMap, undefined);
+    assert.equal(
+      config.webpack({ optimization: {} }, options).optimization.splitChunks
+        .cacheGroups.homeMap,
+      undefined,
+    );
   }
 });
 

@@ -27,7 +27,7 @@ const nextConfig = {
     // 빌드 시 TypeScript 오류 체크
     ignoreBuildErrors: false,
   },
-  webpack: (config, { isServer }) => {
+  webpack: (config, { isServer, dev }) => {
     // WASM hash 오류 해결을 위한 설정
     config.experiments = {
       ...config.experiments,
@@ -46,6 +46,25 @@ const nextConfig = {
         },
       },
     };
+
+    // Both App Router entries render the same map. Share their modules
+    // without changing either route, server output or development bundles.
+    if (!isServer && !dev) {
+      config.optimization.splitChunks.cacheGroups.homeMap = {
+        chunks: /^app\/(?:map\/)?page$/,
+        // Keep dependencies used by other routes in Next's vendor chunks.
+        test: (module, { chunkGraph }) => {
+          const file = module.nameForCondition();
+          return (
+            chunkGraph.getNumberOfModuleChunks(module) === 2 ||
+            (file && !/[\\/]node_modules[\\/]/.test(file))
+          );
+        },
+        minChunks: 2,
+        enforce: true,
+        reuseExistingChunk: true,
+      };
+    }
 
     return config;
   },

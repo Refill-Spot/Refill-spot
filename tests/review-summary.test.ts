@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { summarizeReviews } from "../lib/review-summary";
 
+test("a single review keeps its rating and counts once", () => {
+  assert.deepEqual(summarizeReviews([{ rating: 4 }]), {
+    avgRating: 4,
+    reviewCount: 1,
+  });
+});
+
 test("review summary averages valid ratings and rounds to one decimal", () => {
   assert.deepEqual(
     summarizeReviews([{ rating: 1 }, { rating: 2 }, { rating: 5 }]),

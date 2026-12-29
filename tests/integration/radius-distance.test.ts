@@ -274,6 +274,64 @@ test("hidden stores stay invisible to clients", async () => {
   assert.ok((await search(20, "service_role")).some((row) => row.id === 90));
 });
 
+test("clients cannot bypass publication controls or read the audit tables", async () => {
+  const privileges = await sql(`select client,
+      has_function_privilege(client, 'public.set_store_publication(integer,text,text,text[],text)', 'execute'),
+      has_table_privilege(client, 'public.store_changes', 'select'),
+      has_table_privilege(client, 'public.store_data_issues', 'select')
+    from (values ('anon'), ('authenticated')) as roles(client) order by client;`);
+  assert.equal(privileges, "anon|f|f|f\nauthenticated|f|f|f");
+  assert.equal(
+    await sql(`select count(*) from pg_class where relrowsecurity
+      and oid in ('public.store_changes'::regclass, 'public.store_data_issues'::regclass);`),
+    "2",
+  );
+});
+
+test("authenticated users can favorite and review only published stores", async () => {
+  // Supply the platform's INSERT grants only for this transaction. Store 21
+  // proves both writes work for the same user before testing hidden store 90.
+  await sql(`begin;
+    insert into auth.users(id, email)
+      values ('10000000-0000-4000-8000-000000000001', 'local-qa@example.invalid');
+    grant insert on public.favorites, public.reviews to authenticated;
+    set local role authenticated;
+    set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000001';
+    insert into public.favorites(id, user_id, store_id) values (700, auth.uid(), 21);
+    insert into public.reviews(id, user_id, store_id, rating, content) values (700, auth.uid(), 21, 4, 'test');
+
+    do $verify$ begin
+      begin
+        insert into public.favorites(id, user_id, store_id) values (701, auth.uid(), 90);
+        raise exception 'hidden store accepted a favorite';
+      exception when insufficient_privilege then
+        if sqlerrm not like '%row-level security%' then raise; end if;
+      end;
+      begin
+        insert into public.reviews(id, user_id, store_id, rating, content) values (701, auth.uid(), 90, 4, 'test');
+        raise exception 'hidden store accepted a review';
+      exception when insufficient_privilege then
+        if sqlerrm not like '%row-level security%' then raise; end if;
+      end;
+      begin
+        perform public.admin_set_store_publication(90, 'published', 'test');
+        raise exception 'non-admin published a hidden store';
+      exception when insufficient_privilege then
+        if sqlerrm <> 'administrator only' then raise; end if;
+      end;
+    end $verify$;
+    rollback;`);
+});
+
+test("only structured business hours remain on stores after migration", async () => {
+  assert.equal(
+    await sql(`select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = 'stores'
+        and column_name in ('open_hours', 'break_time', 'business_hours');`),
+    "business_hours",
+  );
+});
+
 test("both functions return the phone number for the map's call button", async () => {
   await sql(
     "update public.stores set phone_number = '02-123-4567' where id = 21;",
@@ -292,7 +350,12 @@ test("both functions return the phone number for the map's call button", async (
 });
 
 test("security mode, search_path and grants are unchanged; arguments and result columns are only appended", async () => {
-  type Contract = { name: string; args: string; result: string };
+  type Contract = {
+    name: string;
+    args: string;
+    result: string;
+    config: string[];
+  };
   const before: Contract[] = JSON.parse(legacyContract);
   const after: Contract[] = JSON.parse(await contract());
   // A second overload would make PostgREST reject the deployed three-argument call.
@@ -308,6 +371,9 @@ test("security mode, search_path and grants are unchanged; arguments and result 
       ...legacyRest
     } = before[index];
     assert.deepEqual(rest, legacyRest);
+    assert.ok(fn.config.includes("search_path=public"), fn.name);
+    assert.match(result, /\bbusiness_hours jsonb\b/);
+    assert.doesNotMatch(result, /\b(open_hours|break_time)\b/);
     assert.equal(result, legacyResult.replace(/\)$/, ", phone_number text)"));
     assert.ok(args.startsWith(legacyArgs), `${fn.name}(${args})`);
   });

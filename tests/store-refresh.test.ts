@@ -2762,6 +2762,7 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
       "duplicate-receipt",
       "missing-receipt",
       "missing-backup",
+      "missing-approval",
       "empty-approval",
       "same-report",
       "output-is-approved-backup",
@@ -2816,6 +2817,7 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
             expectedError = "approved-plan-inputs-mismatch";
             break;
           case "invalid-json":
+          case "missing-approval":
           case "empty-approval":
             expectedError = "approved-plan-unavailable";
             break;
@@ -2901,6 +2903,9 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
         await writeFile(observationPath, JSON.stringify(observations));
         if (mode === "missing-backup") {
           await rm(backupPath);
+        }
+        if (mode === "missing-approval") {
+          await rm(approvalPath);
         }
         const result = await runCli(
           [
@@ -3101,7 +3106,10 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       // Simulate another writer after the snapshot without changing updated_at.
       if (mode === "concurrent-menu" || mode === "approved-concurrent-menu") {
         current.refill_items = [{ name: "동시 수정 메뉴" }];
-      } else if (mode === "concurrent-hours") {
+      } else if (
+        mode === "concurrent-hours" ||
+        mode === "approved-concurrent-hours"
+      ) {
         current.business_hours = openWeek({ start: "09:00", end: "21:00" });
       } else if (mode === "concurrent-verification") {
         current.hours_verified_at = "2025-06-01T00:00:00+00:00";
@@ -3204,6 +3212,7 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       "invalid-mirror",
       "approved-quoted-jsonb-array",
       "approved-concurrent-menu",
+      "approved-concurrent-hours",
       "approved-coordinate-hold",
       "approved-geom-only-hold",
     ] as const) {
@@ -3354,6 +3363,12 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         }
         if (conflict) {
           assert.equal(stores[0].updated_at, "2025-01-01T00:00:00.000Z");
+        }
+        if (scenario.endsWith("concurrent-hours")) {
+          assert.deepEqual(
+            stores[0].business_hours,
+            openWeek({ start: "09:00", end: "21:00" }),
+          );
         }
         if (unrelated) {
           assert.ok(

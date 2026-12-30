@@ -12,7 +12,14 @@ import {
 import { Store } from "@/types/store";
 import { Heart, Star } from "lucide-react";
 import Image from "next/image";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 interface StoreListProps {
   stores: Store[];
@@ -25,13 +32,16 @@ interface StoreListProps {
 const StorePhoto = memo(function StorePhoto({
   src,
   alt,
+  first,
   onError,
 }: {
   src: string;
   alt: string;
+  first: boolean;
   onError: (src: string) => void;
 }) {
   const slot = useRef<HTMLSpanElement>(null);
+  const image = useRef<HTMLImageElement>(null);
   const [visible, setVisible] = useState(false);
   // Next Image reassigns src when its error callback changes.
   const handleError = useCallback(() => onError(src), [onError, src]);
@@ -56,14 +66,32 @@ const StorePhoto = memo(function StorePhoto({
     return () => observer.disconnect();
   }, []);
 
+  // Next Image reassigns src on mount when onError is set. Start the first
+  // visible photo after that assignment to avoid restarting a cached request.
+  useLayoutEffect(() => {
+    if (
+      visible &&
+      image.current &&
+      typeof IntersectionObserver !== "undefined"
+    ) {
+      image.current.loading = first ? "eager" : "lazy";
+    }
+  }, [first, visible]);
+
   if (!visible) {
     return (
-      <span ref={slot} className="absolute inset-0" role="img" aria-label={alt} />
+      <span
+        ref={slot}
+        className="absolute inset-0"
+        role="img"
+        aria-label={alt}
+      />
     );
   }
 
   return (
     <Image
+      ref={image}
       src={src}
       alt={alt}
       fill
@@ -108,7 +136,7 @@ function StoreList({
     <section ref={listRef} className="bg-card" aria-label="가게 목록">
       <div>
         {stores.length > 0 ? (
-          stores.map((store) => {
+          stores.map((store, index) => {
             const imageUrl = store.imageUrls?.find((url) => url.trim())?.trim();
             const menu = getRepresentativeMenu(store);
             const distanceLabel = formatStoreDistance(store.distance);
@@ -137,6 +165,7 @@ function StoreList({
                     <StorePhoto
                       key={imageUrl}
                       src={imageUrl}
+                      first={index === 0}
                       alt={`${store.name} 대표 사진`}
                       onError={handleImageError}
                     />

@@ -16,11 +16,16 @@ const compiled = ts.transpileModule(readFileSync(fileName, "utf8"), {
 });
 const src = "https://example.org/store.jpg?version=2";
 
-function mountPhoto(supported = true) {
+function mountPhoto({
+  supported = true,
+  index = 0,
+  missingFirst = false,
+} = {}) {
   const slot = {};
   let observing = false;
   let visible = false;
   let failed = new Set<string>();
+  let layout: () => void;
   let setup: () => (() => void) | undefined;
   let notify: (entries: { isIntersecting: boolean }[]) => void;
   class Observer {
@@ -62,6 +67,9 @@ function mountPhoto(supported = true) {
           callbacks[index] = { fn, deps };
         }
         return callbacks[index].fn;
+      },
+      useLayoutEffect: (fn: typeof layout) => {
+        layout = fn;
       },
       useEffect: (fn: typeof setup) => {
         setup = fn;
@@ -105,22 +113,40 @@ function mountPhoto(supported = true) {
   const renderSlot = (url = src) => {
     hookIndex = 0;
     const tree = component.default({
-      stores: [{ id: 1, name: "서울", categories: [], imageUrls: [" ", url] }],
+      stores: [
+        {
+          id: 1,
+          name: "서울",
+          categories: [],
+          imageUrls: missingFirst ? [] : [" ", url],
+        },
+        { id: 2, name: "부산", categories: [], imageUrls: [src + "&second"] },
+      ],
     });
-    const article = tree.props.children.props.children[0];
+    const article = tree.props.children.props.children[index];
     return article.props.children[0];
   };
   const photo = renderSlot().props.children;
-  assert.equal(photo.key, src);
+  assert.equal(photo.key, index === 0 ? src : src + "&second");
   const render = (url = src) => {
     const next = renderSlot(url).props.children;
     return next.type(next.props);
+  };
+  const mountImage = () => {
+    const image = render();
+    assert.equal(image.props.loading, "lazy");
+    assert.equal(image.props.fetchPriority, undefined);
+    const element = { loading: image.props.loading };
+    image.props.ref.current = element;
+    layout();
+    return element;
   };
   const placeholder = render();
   const cleanup = setup!();
   return {
     render,
     renderSlot,
+    mountImage,
     placeholder,
     cleanup,
     observing: () => observing,
@@ -167,7 +193,22 @@ test("unmounting a hidden result stops observing it", () => {
 });
 
 test("without IntersectionObserver the original lazy image still loads", () => {
-  const image = mountPhoto(false).render();
-  assert.equal(image.props.src, src);
-  assert.equal(image.props.loading, "lazy");
+  const photo = mountPhoto({ supported: false });
+  assert.equal(photo.render().props.src, src);
+  assert.equal(photo.mountImage().loading, "lazy");
+});
+
+test("only the first store photo switches to eager after intersection and mount", () => {
+  const photo = mountPhoto();
+  assert.equal(photo.placeholder.props.fetchPriority, undefined);
+  assert.equal(photo.placeholder.props.loading, undefined);
+  photo.intersect(true);
+  assert.equal(photo.mountImage().loading, "eager");
+  for (const missingFirst of [false, true]) {
+    const second = mountPhoto({ index: 1, missingFirst });
+    assert.equal(second.placeholder.props.src, undefined);
+    second.intersect(true);
+    assert.equal(second.mountImage().loading, "lazy");
+    assert.equal(second.render().props.alt, "부산 대표 사진");
+  }
 });

@@ -29,7 +29,9 @@ export function Toaster() {
           </Toast>
         );
       })}
-      <ToastViewport />
+      <div data-toast-anchor>
+        <ToastViewport data-toast-viewport />
+      </div>
     </ToastProvider>
   );
 }

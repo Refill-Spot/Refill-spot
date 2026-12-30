@@ -1,69 +1,25 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
-import { NextRequest, NextResponse } from "next/server";
-import ts from "typescript";
 import * as reviewReport from "../lib/review-report";
+import { invalidBodies, invalidIds, invoke } from "./api-route-fixture";
 
-const routePath = "app/api/reviews/[id]/report/route.ts";
-const compiledRoute = ts.transpileModule(readFileSync(routePath, "utf8"), {
-  fileName: routePath,
-  compilerOptions: {
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2022,
-  },
-}).outputText;
+const path = "reviews/[id]/report";
+const review = { data: { id: 12 } };
 
-// Load the production handler with an isolated DB boundary; no network access.
 async function submit(body: unknown) {
-  const inserted: unknown[] = [];
-  const supabase = {
-    auth: {
-      getUser: async () => ({
-        data: { user: { id: "reporter" } },
-        error: null,
-      }),
-    },
-    from: (table: string) => {
-      const builder = {
-        select: () => builder,
-        eq: () => builder,
-        single: async () => ({ data: { id: 12 }, error: null }),
-        maybeSingle: async () => ({ data: null, error: null }),
-        insert: async (row: object) => {
-          assert.equal(table, "review_reports");
-          inserted.push({ ...row });
-          return { error: null };
-        },
-      };
-      return builder;
-    },
-  };
-  const modules: Record<string, unknown> = {
-    "next/server": { NextRequest, NextResponse },
-    "@/lib/review-report": reviewReport,
-    "@/lib/supabase/server": {
-      createRouteHandlerSupabaseClient: () => supabase,
-    },
-  };
-  const handlers: { POST?: Function } = {};
-  runInNewContext(compiledRoute, {
-    exports: handlers,
-    console: { error: () => {} },
-    require: (name: string) => {
-      assert.ok(name in modules, `unexpected import ${name}`);
-      return modules[name];
-    },
+  const result = await invoke(path, "POST", {
+    body: JSON.stringify(body),
+    results: [review, { data: null }],
   });
-  const response: NextResponse = await handlers.POST!(
-    new NextRequest("http://localhost/api/reviews/12/report", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-    { params: Promise.resolve({ id: "12" }) },
-  );
-  return { status: response.status, body: await response.json(), inserted };
+  return {
+    ...result,
+    inserted: result.queries
+      .filter((query) => query.insert)
+      .map((query) => {
+        assert.equal(query.table, "review_reports");
+        return query.insert;
+      }),
+  };
 }
 
 test("every offered reason is stored as a pending report with its description", async () => {
@@ -96,4 +52,53 @@ test("unknown reasons are rejected without storing a report", async () => {
 test("reasons are shown to administrators by name", () => {
   assert.equal(reviewReport.reportReasonLabel("spam"), "스팸 또는 광고");
   assert.equal(reviewReport.reportReasonLabel("legacy"), "legacy");
+});
+
+test("report rejects malformed IDs before auth and checks auth before reading JSON", async () => {
+  for (const id of [...invalidIds, "2147483648"]) {
+    const result = await invoke(path, "POST", { id, auth: 401 });
+    assert.equal(result.status, 400);
+    assert.equal(result.authChecks, 0);
+    assert.deepEqual(result.queries, []);
+  }
+  const denied = await invoke(path, "POST", { body: "{", auth: 401 });
+  assert.equal(denied.status, 401);
+  assert.equal(denied.bodyUsed, false);
+  assert.deepEqual(denied.queries, []);
+});
+
+test("report validates JSON and optional descriptions before the review lookup", async () => {
+  for (const body of invalidBodies) {
+    const result = await invoke(path, "POST", { body });
+    assert.equal(result.status, 400);
+    assert.equal(typeof result.body.error, "string");
+    assert.deepEqual(result.queries, []);
+  }
+  for (const description of [false, 42, [], {}, "가".repeat(501)]) {
+    const result = await submit({ reason: "spam", description });
+    assert.equal(result.status, 400);
+    assert.deepEqual(result.queries, []);
+  }
+  for (const description of [undefined, null, "  ", "가".repeat(500)]) {
+    const result = await submit({ reason: "spam", description });
+    assert.equal(result.status, 200);
+    assert.equal(result.inserted[0]?.description, description?.trim() || null);
+  }
+});
+
+test("report preserves missing, lookup failure and duplicate outcomes", async () => {
+  const body = JSON.stringify({ reason: "spam" });
+  const missing = await invoke(path, "POST", { body });
+  assert.equal(missing.status, 404);
+  const failed = await invoke(path, "POST", {
+    body,
+    results: [{ error: { code: "DB" } }],
+  });
+  assert.equal(failed.status, 500);
+  const duplicate = await invoke(path, "POST", {
+    body,
+    results: [review, { data: { id: 99 } }],
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.queries.length, 2);
 });

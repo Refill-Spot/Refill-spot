@@ -2,7 +2,19 @@ import { NextRequest } from "next/server";
 import { apiResponse } from "@/lib/api-response";
 import { checkAdminAccessForAPI } from "@/lib/auth-utils";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
+import { announcementBodySchema, announcementIdSchema } from "@/lib/validations";
 import type { Database } from "@/types/supabase";
+
+function announcementLookupError(error: { code: string }) {
+  if (error.code === "22P02") {
+    return apiResponse.error("유효하지 않은 공지사항 ID입니다.", 400);
+  }
+  if (error.code === "PGRST116") {
+    return apiResponse.error("공지사항을 찾을 수 없습니다.", 404);
+  }
+  console.error("공지사항 조회 오류:", error);
+  return apiResponse.error("공지사항 조회 중 오류가 발생했습니다.", 500);
+}
 
 // 공지사항 상세 조회 (게시된 공지사항은 모든 사용자 가능)
 export async function GET(
@@ -11,6 +23,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    if (!announcementIdSchema.safeParse(id).success) {
+      return apiResponse.error("유효하지 않은 공지사항 ID입니다.", 400);
+    }
     const supabase = createRouteHandlerSupabaseClient(request);
 
     const { data: announcement, error } = await supabase
@@ -34,8 +49,7 @@ export async function GET(
       .single();
 
     if (error) {
-      console.error("공지사항 조회 오류:", error);
-      return apiResponse.error("공지사항을 찾을 수 없습니다.", 404);
+      return announcementLookupError(error);
     }
 
     // 게시되지 않은 공지사항은 관리자만 조회 가능
@@ -67,54 +81,50 @@ export async function PUT(
       return apiResponse.error("관리자 권한이 필요합니다.", 403);
     }
 
+    if (!announcementIdSchema.safeParse(id).success) {
+      return apiResponse.error("유효하지 않은 공지사항 ID입니다.", 400);
+    }
+    const parsed = announcementBodySchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return apiResponse.error("공지사항 입력값을 확인해주세요.", 400);
+    }
+
     const supabase = createRouteHandlerSupabaseClient(request);
-
-    const body = await request.json();
-    const { title, content, is_important, is_published } = body;
-
-    // 입력 값 검증
-    if (!title || !content) {
-      return apiResponse.error("제목과 내용을 입력해주세요.", 400);
-    }
-
-    if (title.length < 1 || content.length < 1) {
-      return apiResponse.error("제목과 내용은 최소 1자 이상이어야 합니다.", 400);
-    }
-
     // 기존 공지사항 조회
     const { data: existingAnnouncement, error: fetchError } = await supabase
       .from("announcements")
-      .select("is_published, published_at")
+      .select("is_published")
       .eq("id", id)
       .single();
 
     if (fetchError) {
-      console.error("기존 공지사항 조회 오류:", fetchError);
-      return apiResponse.error("공지사항을 찾을 수 없습니다.", 404);
+      return announcementLookupError(fetchError);
     }
 
-    // 게시 상태 변경시 published_at 업데이트
-    let published_at = existingAnnouncement.published_at;
-    if (is_published && !existingAnnouncement.is_published) {
-      // 게시하지 않은 상태에서 게시 상태로 변경
-      published_at = new Date().toISOString();
-    } else if (!is_published && existingAnnouncement.is_published) {
-      // 게시 상태에서 게시하지 않은 상태로 변경
-      published_at = null;
+    // 같은 상태를 다시 보내도 다른 관리자가 변경한 게시 여부와 게시일은 덮어쓰지 않습니다.
+    const { is_published: published, ...fields } = parsed.data;
+    const wasPublished = existingAnnouncement.is_published;
+    const publicationChanged =
+      published !== undefined && published !== wasPublished;
+    const updateData: Database["public"]["Tables"]["announcements"]["Update"] =
+      fields;
+    if (publicationChanged) {
+      updateData.is_published = published;
+      updateData.published_at = published ? new Date().toISOString() : null;
     }
 
-    const updateData = {
-      title,
-      content,
-      is_important: is_important ?? false,
-      is_published: is_published ?? false,
-      published_at,
-    };
-
-    const { data: announcement, error } = await supabase
+    // 게시 전환은 조회 당시 상태가 일치할 때만 두 필드를 함께 저장합니다.
+    const update = supabase
       .from("announcements")
       .update(updateData)
-      .eq("id", id)
+      .eq("id", id);
+    const guardedUpdate = publicationChanged
+      ? update.eq("is_published", wasPublished)
+      : update;
+
+    const { data: announcement, error } = await guardedUpdate
       .select(`
         id,
         title,
@@ -130,11 +140,21 @@ export async function PUT(
           username
         )
       `)
-      .single();
+      .maybeSingle();
 
     if (error) {
       console.error("공지사항 수정 오류:", error);
       return apiResponse.error("공지사항 수정 중 오류가 발생했습니다.", 500);
+    }
+
+    if (!announcement) {
+      if (publicationChanged) {
+        return apiResponse.error(
+          "공지사항이 변경되었거나 삭제되었습니다. 새로고침 후 다시 시도해주세요.",
+          409,
+        );
+      }
+      return apiResponse.error("공지사항을 찾을 수 없습니다.", 404);
     }
 
     return apiResponse.success(announcement);
@@ -158,18 +178,29 @@ export async function DELETE(
       return apiResponse.error("관리자 권한이 필요합니다.", 403);
     }
 
+    if (!announcementIdSchema.safeParse(id).success) {
+      return apiResponse.error("유효하지 않은 공지사항 ID입니다.", 400);
+    }
     const supabase = createRouteHandlerSupabaseClient(request);
 
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from("announcements")
       .delete()
-      .eq("id", id);
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
 
+    if (error?.code === "22P02") {
+      return apiResponse.error("유효하지 않은 공지사항 ID입니다.", 400);
+    }
     if (error) {
       console.error("공지사항 삭제 오류:", error);
       return apiResponse.error("공지사항 삭제 중 오류가 발생했습니다.", 500);
     }
 
+    if (!deleted) {
+      return apiResponse.error("공지사항을 찾을 수 없습니다.", 404);
+    }
     return apiResponse.success({ message: "공지사항이 삭제되었습니다." });
   } catch (error) {
     console.error("공지사항 삭제 API 오류:", error);

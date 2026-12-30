@@ -46,3 +46,9 @@ test("store mapping retains zero distance and valid persisted menu representatio
     );
   }
 });
+
+test("store mapping preserves confirmed zero without filling in missing stats", () => {
+  assert.equal(mapStoreFromDb(store, null, null, 0).reviewCount, 0);
+  assert.equal(mapStoreFromDb(store).reviewCount, undefined);
+  assert.equal(mapStoreFromDb(store, null, null, null).avgRating, undefined);
+});

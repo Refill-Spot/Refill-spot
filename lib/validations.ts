@@ -72,6 +72,14 @@ export const storeFilterSchema = z
     { message: "위도와 경도를 함께 제공해야 합니다.", path: ["longitude"] },
   );
 
+// Preserve the existing detail response unless explicitly opted out.
+export const storeDetailQuerySchema = z.object({
+  includeReviews: z
+    .array(z.enum(["true", "false"]))
+    .max(1)
+    .transform(([value]) => value !== "false"),
+});
+
 // GET /api/stores 반경은 km 단위이며, 문자열 전체를 검증한 후 숫자로 변환합니다.
 export const paginationQuerySchema = z.object({
   page: integerQuerySchema.pipe(pageSchema).prefault("1"),

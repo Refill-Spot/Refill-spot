@@ -4,7 +4,7 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
-import * as reviewSummary from "../lib/review-summary";
+import * as storeReviewSummary from "../lib/store-review-summary";
 import * as validations from "../lib/validations";
 
 export const invalidIds = [
@@ -59,11 +59,15 @@ export async function invoke(
     body,
     auth = 200,
     results = [],
+    query = "",
+    summary,
   }: {
     id?: string;
     body?: string;
     auth?: 200 | 401 | 403;
     results?: Result[];
+    query?: string;
+    summary?: Result;
   } = {},
 ) {
   const file = `app/api/${path}/route.ts`;
@@ -80,6 +84,7 @@ export async function invoke(
   }
 
   const queries: Query[] = [];
+  const rpcs: { name: string; args: Row }[] = [];
   let authChecks = 0;
   const user = auth === 401 ? null : { id: "reporter" };
   const client = {
@@ -88,6 +93,12 @@ export async function invoke(
         authChecks++;
         return { data: { user }, error: null };
       },
+    },
+    rpc(name: string, args: Row) {
+      rpcs.push({ name, args: structuredClone(args) });
+      return {
+        abortSignal: async () => ({ data: null, error: null, ...summary }),
+      };
     },
     from(table: string) {
       const result = { data: null, error: null, ...results[queries.length] };
@@ -126,7 +137,7 @@ export async function invoke(
     "next/server": { NextRequest, NextResponse },
     "@/lib/validations": validations,
     "@/lib/api-response": apiResponse,
-    "@/lib/review-summary": reviewSummary,
+    "@/lib/store-review-summary": storeReviewSummary,
     "@/lib/stores": { mapStoreFromDb: (row: Row) => row },
     "@/lib/auth-utils": {
       async checkAdminAccessForAPI() {
@@ -148,7 +159,7 @@ export async function invoke(
       return modules[name];
     },
   });
-  const request = new NextRequest("http://localhost/api/test", {
+  const request = new NextRequest(`http://localhost/api/test${query}`, {
     method,
     body,
   });
@@ -159,7 +170,9 @@ export async function invoke(
     status: response.status,
     body: await response.json(),
     queries,
+    rpcs,
     authChecks,
+    cacheControl: response.headers.get("cache-control"),
     bodyUsed: request.bodyUsed,
   };
 }

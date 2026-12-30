@@ -61,7 +61,7 @@ export function mapStoreFromDb(
     naverPlaceId: store.naver_place_id ?? null,
     kakaoPlaceId: store.kakao_place_id ?? null,
     avgRating: avgRating || undefined,
-    reviewCount: reviewCount || undefined,
+    reviewCount: reviewCount ?? undefined,
     position: {
       lat: store.position_lat,
       lng: store.position_lng,

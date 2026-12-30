@@ -1,5 +1,6 @@
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { calculateDistance } from "@/lib/distance";
+import { getStoreReviewSummaries } from "@/lib/store-review-summary";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { buildStoreSearchFilter, storeFilterSchema } from "@/lib/validations";
@@ -121,8 +122,14 @@ export async function POST(request: NextRequest) {
       filteredStores.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0));
     }
 
+    const summaries = await getStoreReviewSummaries(
+      supabase,
+      filteredStores.map(({ store }) => store.id),
+      request.signal,
+    );
     const formattedStores = filteredStores.map(({ store, distance }) => ({
       ...store,
+      ...summaries.get(store.id),
       distance:
         distance !== null ? String(Math.round(distance * 100) / 100) : null,
     }));

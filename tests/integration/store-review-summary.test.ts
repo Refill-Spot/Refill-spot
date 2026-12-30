@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { mapStoreReviewSummaries } from "../../lib/store-review-summary";
+import { createClient } from "@supabase/supabase-js";
+import {
+  getStoreReviewSummaries,
+  mapStoreReviewSummaries,
+} from "../../lib/store-review-summary";
 import type { Database } from "../../types/supabase";
 
 // Run with node --import tsx --test tests/integration/store-review-summary.test.ts
@@ -159,7 +163,10 @@ test("the index migration reuses an existing covering index", () => {
   const indexes = `select indexdef from pg_indexes
     where schemaname = 'public' and tablename = 'reviews' order by indexname`;
   const initial = sql(indexes);
-  assert.match(initial, /reviews_store_rating_idx .*btree \(store_id, rating\)/);
+  assert.match(
+    initial,
+    /reviews_store_rating_idx .*btree \(store_id, rating\)/,
+  );
   sql(migration("202612300002_reviews_store_rating_index"));
   assert.equal(sql(indexes), initial);
 });
@@ -200,6 +207,53 @@ for (const role of ["anon", "authenticated"] as const) {
       { store_id: 4, review_count: 1001, avg_rating: 1.1 },
       { store_id: 5, review_count: 10001, avg_rating: 4.6 },
     ]);
+  });
+
+  test(`${role}: the app sends bounded RPC requests and maps real database rows`, async () => {
+    const batches: number[][] = [];
+    // Let supabase-js build and parse the HTTP messages. Replace only the
+    // transport with docker exec so the test never needs a host port or URL.
+    const client = createClient<Database>(
+      "https://example.invalid",
+      "test-key",
+      {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+        global: {
+          fetch: async (url, init) => {
+            assert.equal(
+              String(url),
+              "https://example.invalid/rest/v1/rpc/get_store_review_summaries",
+            );
+            assert.equal(init?.method, "POST");
+            const { p_store_ids: ids }: SummaryRpc["Args"] = JSON.parse(
+              String(init.body),
+            );
+            assert.ok(ids.every(Number.isSafeInteger));
+            batches.push(ids);
+            return Response.json(summaries(role, ids));
+          },
+        },
+      },
+    );
+
+    const ids = Array.from({ length: 101 }, (_, i) => i + 1);
+    const result = await getStoreReviewSummaries(
+      client,
+      [...ids, 1, 101],
+      new AbortController().signal,
+    );
+    assert.deepEqual(batches, [ids.slice(0, 100), [101]]);
+    assert.equal(result.size, 100);
+    assert.deepEqual(result.get(1), { reviewCount: 3, avgRating: 2.7 });
+    assert.deepEqual(result.get(2), { reviewCount: 0 });
+    assert.equal(result.has(3), false);
+    assert.deepEqual(result.get(4), { reviewCount: 1001, avgRating: 1.1 });
+    assert.deepEqual(result.get(5), { reviewCount: 10001, avgRating: 4.6 });
+    assert.deepEqual(result.get(101), { reviewCount: 0 });
   });
 
   test(`${role}: failed reads propagate instead of returning an empty summary`, () => {

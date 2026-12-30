@@ -1,4 +1,4 @@
-import { REPORT_REASONS } from "@/lib/review-report";
+import { reviewReportSchema, serialIdParamSchema } from "@/lib/validations";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -7,14 +7,14 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const reviewId = parseInt(id);
-
-  if (isNaN(reviewId)) {
+  const parsedId = serialIdParamSchema.safeParse(id);
+  if (!parsedId.success) {
     return NextResponse.json(
       { error: "올바르지 않은 리뷰 ID입니다." },
       { status: 400 },
     );
   }
+  const reviewId = parsedId.data;
 
   try {
     const supabase = createRouteHandlerSupabaseClient(request);
@@ -33,15 +33,21 @@ export async function POST(
     }
 
     const userId = user.id;
-    const { reason, description } = await request.json();
-
-    // 신고 사유 유효성 검사
-    if (!REPORT_REASONS.some((item) => item.value === reason)) {
+    const parsed = reviewReportSchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "올바른 신고 사유를 선택해주세요." },
+        {
+          error:
+            parsed.error.issues[0]?.path[0] === "description"
+              ? "상세 설명은 500자 이내의 문자열로 입력해주세요."
+              : "올바른 신고 사유를 선택해주세요.",
+        },
         { status: 400 },
       );
     }
+    const { reason, description } = parsed.data;
 
     // 리뷰 존재 확인
     const { data: review, error: reviewError } = await supabase
@@ -50,6 +56,9 @@ export async function POST(
       .eq("id", reviewId)
       .single();
 
+    if (reviewError && reviewError.code !== "PGRST116") {
+      throw reviewError;
+    }
     if (reviewError || !review) {
       return NextResponse.json(
         { error: "리뷰를 찾을 수 없습니다." },

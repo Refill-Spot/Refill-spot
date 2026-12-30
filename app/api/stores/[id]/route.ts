@@ -1,6 +1,7 @@
 import { errorResponse, successResponse } from "@/lib/api-response";
 import { summarizeReviews } from "@/lib/review-summary";
 import { mapStoreFromDb } from "@/lib/stores";
+import { serialIdParamSchema } from "@/lib/validations";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ReviewFromDb, Store } from "@/types/store";
 import { NextRequest } from "next/server";
@@ -23,9 +24,8 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const storeId = parseInt(id);
-
-  if (isNaN(storeId)) {
+  const parsedId = serialIdParamSchema.safeParse(id);
+  if (!parsedId.success) {
     return errorResponse(
       {
         code: "invalid_id",
@@ -34,6 +34,7 @@ export async function GET(
       400,
     );
   }
+  const storeId = parsedId.data;
 
   try {
     const supabase = await createServerSupabaseClient();

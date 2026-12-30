@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { apiResponse } from "@/lib/api-response";
 import { checkAdminAccessForAPI } from "@/lib/auth-utils";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
-import type { Database } from "@/types/supabase";
+import { announcementBodySchema } from "@/lib/validations";
 
 // 공지사항 목록 조회 (모든 사용자 가능 - 게시된 공지사항만)
 export async function GET(request: NextRequest) {
@@ -102,23 +102,20 @@ export async function POST(request: NextRequest) {
       return apiResponse.error("관리자 권한이 필요합니다.", 403);
     }
 
+    const parsed = announcementBodySchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return apiResponse.error("공지사항 입력값을 확인해주세요.", 400);
+    }
+
     const supabase = createRouteHandlerSupabaseClient(request);
-
-    const body = await request.json();
-    const { title, content, is_important = false, is_published = false } = body;
-
-    // 입력 값 검증
-    if (!title || !content) {
-      return apiResponse.error("제목과 내용을 입력해주세요.", 400);
-    }
-
-    if (title.length < 1 || content.length < 1) {
-      return apiResponse.error(
-        "제목과 내용은 최소 1자 이상이어야 합니다.",
-        400,
-      );
-    }
-
+    const {
+      title,
+      content,
+      is_important = false,
+      is_published = false,
+    } = parsed.data;
     const insertData = {
       title,
       content,

@@ -375,6 +375,54 @@ function params(url: string) {
   return new URLSearchParams(url.split("?")[1]);
 }
 
+test("the mobile map panel reserves its real height and only overlays an expanded list", async () => {
+  const page = loadMapPage(hongdae, null, false);
+  page.requests[0].succeed(rows(3));
+  await page.flush();
+
+  function layout() {
+    const nodes = elements(page.element("main"));
+    const panel = nodes.find(
+      (node) => node.props["aria-label"] === "모바일 가게 검색 결과",
+    );
+    assert.ok(panel);
+    const stack = nodes.find(
+      (node) =>
+        Array.isArray(node.props.children) &&
+        node.props.children.includes(panel),
+    );
+    assert.ok(stack);
+    const [map] = stack.props.children;
+    assert.match(stack.props.className, /\bflex-col\b/);
+    assert.match(map.props.className, /\bflex-1\b/);
+    assert.doesNotMatch(map.props.className, /13rem/);
+    return panel.props.className.split(" ").includes("absolute");
+  }
+
+  assert.equal(layout(), false);
+  page.button(/^목록 펼치기$/).props.onClick();
+  assert.equal(layout(), true);
+  page.button(/^지도$/).props.onClick();
+  assert.equal(layout(), false);
+  assert.equal(page.requests.length, 1);
+  page.cleanup();
+});
+
+test("legacy search keeps the filtered list when switching the mobile map and results", async () => {
+  const page = loadMapPage(`${hongdae}&search=스시`, null, false);
+  const sushi = { id: 42, name: "리필 스시", address: "서울 마포구" };
+  page.requests[0].succeed([...rows(2), sushi]);
+  await page.flush();
+  for (const label of [/^목록 펼치기$/, /^지도$/, /^목록 펼치기$/]) {
+    page.button(label).props.onClick();
+    await page.flush();
+    assert.deepEqual(page.snapshot().stores, [sushi]);
+  }
+  assert.equal(page.requests.length, 1);
+  assert.equal(params(page.requests[0].url).has("query"), false);
+  page.cleanup();
+});
+
 test("opening a GPS link restores its coordinates without announcing a live fix", async () => {
   const page = loadMapPage("lat=37.557&lng=126.924&source=gps");
   page.requests[0].succeed(rows(1));

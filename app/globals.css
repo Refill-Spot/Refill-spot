@@ -120,6 +120,37 @@ body {
   }
 }
 
+/* Keep the search trigger in the header row on short landscape maps. */
+@media (min-width: 34rem) and (max-height: 26rem) {
+  .map-page .mobile-header {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    padding-right: 5rem;
+  }
+
+  .map-page .mobile-header-menu {
+    margin-right: 0;
+  }
+
+  .map-page .mobile-header-search {
+    grid-column: auto;
+  }
+}
+
+/* Use the space left after the header, filters, notice and results panel. */
+.map-surface {
+  container: store-map / size;
+}
+
+@container store-map (max-height: 10.5rem) {
+  .map-surface .map-controls {
+    @apply left-2 top-1/2 bottom-auto -translate-y-1/2 flex-row;
+  }
+
+  .map-surface .map-area-search {
+    @apply left-auto right-2 top-1/2 translate-x-0 -translate-y-1/2;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

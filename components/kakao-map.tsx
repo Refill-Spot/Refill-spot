@@ -1133,7 +1133,7 @@ export default function KakaoMap({
 
       {/* 수동 검색 버튼 */}
       {showSearchButton && isMapInitialized && !sdkError && (
-        <div className="absolute top-[var(--map-action-top,1rem)] left-1/2 z-30 -translate-x-1/2">
+        <div className="map-area-search absolute top-[var(--map-action-top,1rem)] left-1/2 z-30 -translate-x-1/2">
           <Button
             onClick={handleManualSearch}
             className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm px-6 py-2 text-sm font-medium"
@@ -1144,7 +1144,7 @@ export default function KakaoMap({
       )}
 
       {/* 지도 컨트롤 */}
-      <div className="absolute top-4 left-4 flex flex-col gap-2 z-10 md:top-auto md:bottom-4">
+      <div className="map-controls absolute top-4 left-4 flex flex-col gap-2 z-10 md:top-auto md:bottom-4">
         <Button
           variant="secondary"
           size="icon"

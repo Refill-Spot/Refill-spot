@@ -960,7 +960,7 @@ function HomeContent() {
   // 뷰 모드별 컴포넌트 메모이제이션
   const MapView = useMemo(() => {
     return (
-      <div className="w-full h-full">
+      <div className="map-surface h-full w-full">
         <KakaoMap
           stores={error ? [] : allStores}
           userLocation={userLocation}
@@ -985,7 +985,7 @@ function HomeContent() {
 
   return (
     <ErrorBoundary fallback={<div className="p-4">오류가 발생했습니다.</div>}>
-      <main className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+      <main className="map-page flex h-dvh flex-col overflow-hidden bg-background text-foreground">
         <Header
           onSearch={handleSearch}
           onLocationRequest={handleGetCurrentLocation}
@@ -1088,22 +1088,22 @@ function HomeContent() {
             {(isDesktop || keepBothLists || loading || error) && ResultsContent}
           </aside>
 
-          <div className="relative isolate min-w-0 flex-1">
-            {/* 지도 크기는 결과 패널을 펼쳐도 유지해 지도 상태를 보존 */}
+          <div className="relative isolate flex min-w-0 flex-1 flex-col">
+            {/* 기본 목록은 실제 높이만 차지하고 펼친 목록만 지도 위에 겹친다. */}
             <div
-              className={`h-full ${isMapExpanded || isResultsExpanded ? "pb-[calc(4rem+env(safe-area-inset-bottom))]" : "pb-[calc(13rem+env(safe-area-inset-bottom))]"} lg:pb-0`}
+              className={`min-h-0 flex-1 ${isResultsExpanded ? "pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0" : ""}`}
             >
               {MapView}
             </div>
 
             {/* 배경과 지도 조작을 막지 않는 모바일 결과 패널 */}
             <section
-              className={`absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(32_36_43/0.07)] lg:hidden ${
+              className={`z-30 flex shrink-0 flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(32_36_43/0.07)] lg:hidden ${
                 isResultsExpanded
-                  ? "h-[65%] max-h-[38rem]"
+                  ? "absolute inset-x-0 bottom-0 h-[65%] max-h-[38rem]"
                   : isMapExpanded
                     ? "h-[calc(4rem+env(safe-area-inset-bottom))]"
-                    : "h-[calc(13rem+env(safe-area-inset-bottom))] max-h-[55%]"
+                    : "h-[calc(13rem+env(safe-area-inset-bottom))] max-h-[55%] min-h-[calc(4rem+env(safe-area-inset-bottom))]"
               }`}
               aria-label="모바일 가게 검색 결과"
               onKeyDown={(event) => {

@@ -22,7 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { StoreFilters } from "@/hooks/use-stores";
@@ -34,7 +34,7 @@ import {
 } from "@/lib/location-storage";
 import { apiLogger, geolocationLogger } from "@/lib/logger";
 import { reconcileSelectedStore } from "@/lib/map-selection";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { Store } from "@/types/store";
 import { List, Loader2, Map, SlidersHorizontal, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -114,10 +114,14 @@ function HomeContent() {
   const activeQueryRef = useRef<StoreQuery | null>(null);
   const pendingRequestRef = useRef<{ cancel: () => void } | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [filterUsesSheet, setFilterUsesSheet] = useState(false);
+  // 처음 열기 전에는 패널을 만들지 않고, 닫을 때는 애니메이션과 포커스 복귀를 유지한다.
+  const [filterUsesSheet, setFilterUsesSheet] = useState<boolean | null>(null);
   const [isResultsExpanded, setIsResultsExpanded] = useState(false);
   const [isMapExpanded, setIsMapExpanded] = useState(false);
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  // 두 레이아웃을 모두 사용한 뒤에는 각각의 스크롤과 사진 상태를 보존한다.
+  const [keepBothLists, setKeepBothLists] = useState(false);
+  const onLayoutChange = useCallback(() => setKeepBothLists(true), []);
+  const isDesktop = useMediaQuery("(min-width: 1024px)", onLayoutChange);
   const filterTriggerRef = useRef<HTMLElement | null>(null);
   const resultsToggleRef = useRef<HTMLButtonElement | null>(null);
   const mobileResultsRef = useRef<HTMLDivElement | null>(null);
@@ -129,7 +133,6 @@ function HomeContent() {
   } | null>(null);
   const pendingSelectionFocusRef = useRef<"preview" | "results" | null>(null);
 
-  const { toast } = useToast();
   const activeCategories =
     searchParams.get("categories")?.split(",").filter(Boolean) || [];
   const activeConditions = [
@@ -301,7 +304,7 @@ function HomeContent() {
         query,
       });
 
-      const coordinates = coordinateSchema.safeParse({
+      const coordinates = parseCoordinates({
         latitude: lat,
         longitude: lng,
       });
@@ -477,7 +480,7 @@ function HomeContent() {
         }
       }
     },
-    [toast, cancelStoreRequest],
+    [cancelStoreRequest],
   );
 
   // 더보기 함수
@@ -685,7 +688,7 @@ function HomeContent() {
       cancelled = true;
       cancelStoreRequest();
     };
-  }, [searchParams, toast, fetchStores, cancelStoreRequest, confirmCenter]);
+  }, [searchParams, fetchStores, cancelStoreRequest, confirmCenter]);
 
   // 검색어 파라미터 처리 (별도 useEffect)
   useEffect(() => {
@@ -712,7 +715,7 @@ function HomeContent() {
         });
       }
     }
-  }, [searchParams, loading, allStores, toast]);
+  }, [searchParams, loading, allStores]);
 
   // 현재 위치 가져오기 요청
   const handleGetCurrentLocation = useCallback(async () => {
@@ -785,7 +788,7 @@ function HomeContent() {
         description: "설정한 위치 주변의 가게를 표시합니다.",
       });
     },
-    [toast, replaceParams, fetchStores, confirmCenter],
+    [replaceParams, fetchStores, confirmCenter],
   );
 
   // 등록된 가게 검색. 다른 조건에 가려지지 않도록 검색어만 남기고 API 최대 반경에서 찾습니다.
@@ -811,7 +814,7 @@ function HomeContent() {
 
       // 위치 정보 결정 (필터에서 제공된 위치 또는 현재 사용자 위치)
       const hasLocation = "latitude" in filters || "longitude" in filters;
-      const coordinates = coordinateSchema.safeParse(
+      const coordinates = parseCoordinates(
         hasLocation || intent === "gps"
           ? filters
           : { latitude: userLocation?.lat, longitude: userLocation?.lng },
@@ -873,7 +876,7 @@ function HomeContent() {
         });
       }
     },
-    [userLocation, toast, fetchStores, confirmCenter],
+    [userLocation, fetchStores, confirmCenter],
   );
 
   const applyPanelFilters = (filters: StoreFilters, intent: FilterIntent) => {
@@ -899,7 +902,7 @@ function HomeContent() {
         {loading ? (
           <StoreListSkeleton />
         ) : error ? (
-          <div className="flex h-full items-center justify-center p-5">
+          <div className="flex h-full items-center justify-center p-6">
             <div className="text-center">
               <p className="mb-4 text-sm text-destructive" role="alert">
                 {error}
@@ -992,16 +995,16 @@ function HomeContent() {
         />
 
         <div
-          className="flex h-10 shrink-0 items-center overflow-x-auto border-b border-border bg-card px-3"
+          className="flex shrink-0 flex-wrap items-center border-b border-border bg-card px-2 sm:px-4"
           role="group"
           aria-label="음식 종류"
         >
           <Button
             type="button"
             variant="ghost"
-            className={`h-10 shrink-0 rounded-none border-b-2 px-3 text-xs ${
+            className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm lg:px-4 ${
               activeCategories.length === 0
-                ? "border-primary font-semibold text-primary"
+                ? "border-primary bg-primary/[0.08] font-semibold text-primary hover:bg-primary/10 hover:text-primary"
                 : "border-transparent text-muted-foreground"
             }`}
             aria-pressed={activeCategories.length === 0}
@@ -1014,9 +1017,9 @@ function HomeContent() {
               key={category}
               type="button"
               variant="ghost"
-              className={`h-10 shrink-0 rounded-none border-b-2 px-3 text-xs ${
+              className={`h-10 flex-auto rounded-none border-b-2 px-1 text-xs sm:flex-none sm:px-3 sm:text-sm lg:px-4 ${
                 activeCategories.includes(category)
-                  ? "border-primary font-semibold text-primary"
+                  ? "border-primary bg-primary/[0.08] font-semibold text-primary hover:bg-primary/10 hover:text-primary"
                   : "border-transparent text-muted-foreground"
               }`}
               aria-pressed={activeCategories.includes(category)}
@@ -1029,7 +1032,7 @@ function HomeContent() {
 
         {activeConditions.length > 0 && (
           <div
-            className="flex shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-muted/30 px-4"
+            className="flex shrink-0 flex-wrap items-center gap-x-3 border-b border-border bg-muted/30 px-4"
             aria-label="적용한 검색 조건"
           >
             <span className="shrink-0 text-xs text-muted-foreground">
@@ -1040,7 +1043,7 @@ function HomeContent() {
                 key={condition.key}
                 type="button"
                 onClick={() => removeCondition(condition.key)}
-                className="flex min-h-10 shrink-0 items-center gap-1.5 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex min-h-10 shrink-0 items-center gap-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 aria-label={`${condition.label} 해제`}
               >
                 {condition.label}
@@ -1052,22 +1055,19 @@ function HomeContent() {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside
-            className="hidden w-[380px] shrink-0 flex-col overflow-hidden border-r border-border bg-card lg:flex xl:w-[420px]"
+            className="hidden w-[24rem] shrink-0 flex-col overflow-hidden border-r border-border bg-card lg:flex xl:w-[26rem]"
             aria-label="주변 가게 검색 결과"
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-4">
-              <div className="min-w-0">
-                <p className="mb-1 truncate text-xs text-muted-foreground">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card px-4 py-3">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <p className="mb-1 w-full truncate text-xs text-muted-foreground">
                   {searchParams.get("searchLocation") || "설정한 지도 위치"}{" "}
                   주변
                 </p>
-                <h1 className="text-lg font-semibold tracking-tight">
+                <h1 className="text-xl font-semibold tracking-tight">
                   무한리필 가게
                 </h1>
-                <p
-                  className="mt-1 truncate text-xs text-muted-foreground"
-                  role="status"
-                >
+                <p className="text-sm font-semibold text-primary" role="status">
                   {loading
                     ? "불러오는 중"
                     : error
@@ -1085,7 +1085,7 @@ function HomeContent() {
                 필터
               </Button>
             </div>
-            {ResultsContent}
+            {(isDesktop || keepBothLists || loading || error) && ResultsContent}
           </aside>
 
           <div className="relative isolate min-w-0 flex-1">
@@ -1098,7 +1098,7 @@ function HomeContent() {
 
             {/* 배경과 지도 조작을 막지 않는 모바일 결과 패널 */}
             <section
-              className={`absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] lg:hidden ${
+              className={`absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgb(32_36_43/0.07)] lg:hidden ${
                 isResultsExpanded
                   ? "h-[65%] max-h-[38rem]"
                   : isMapExpanded
@@ -1115,7 +1115,7 @@ function HomeContent() {
                 }
               }}
             >
-              <div className="flex h-16 shrink-0 items-center justify-between gap-3 px-3">
+              <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-1 px-3 py-2">
                 <div className="min-w-0">
                   <h2 className="text-sm font-semibold" role="status">
                     {loading
@@ -1140,7 +1140,7 @@ function HomeContent() {
                     variant={
                       isMapExpanded && !isResultsExpanded ? "default" : "ghost"
                     }
-                    className="h-9 gap-1.5 rounded-sm px-2.5"
+                    className="h-9 gap-2 rounded-sm px-2"
                     aria-pressed={isMapExpanded && !isResultsExpanded}
                     onClick={() => {
                       setIsResultsExpanded(false);
@@ -1154,7 +1154,7 @@ function HomeContent() {
                     ref={resultsToggleRef}
                     size="sm"
                     variant={isResultsExpanded ? "default" : "ghost"}
-                    className="h-9 gap-1.5 rounded-sm px-2.5"
+                    className="h-9 gap-2 rounded-lg px-2 font-semibold aria-[expanded=false]:bg-primary/[0.08] aria-[expanded=false]:text-primary aria-[expanded=false]:hover:bg-primary/10"
                     aria-expanded={isResultsExpanded}
                     aria-controls="mobile-store-results"
                     onClick={() => {
@@ -1174,14 +1174,15 @@ function HomeContent() {
                 hidden={isMapExpanded && !isResultsExpanded}
               >
                 <div className="flex h-full min-h-0 flex-col">
-                  {ResultsContent}
+                  {(!isDesktop || keepBothLists || loading || error) &&
+                    ResultsContent}
                 </div>
               </div>
             </section>
           </div>
         </div>
 
-        {filterUsesSheet ? (
+        {filterUsesSheet === null ? null : filterUsesSheet ? (
           <Sheet open={isFilterOpen} onOpenChange={setIsFilterOpen}>
             <SheetContent
               side="left"

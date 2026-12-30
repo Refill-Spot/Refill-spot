@@ -1,9 +1,9 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { extractFiltersFromURL } from "@/lib/api-utils";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StoreFilters, useFetchStores } from "./use-stores";
@@ -17,7 +17,6 @@ export function useMapView() {
     useFetchStores();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
   const { t } = useTranslation();
   const [initialLoadDone, setInitialLoadDone] = useState(false);
   // 이미 검색에 반영한 뒤 직접 바꾼 주소. 주소가 바뀔 때 같은 검색을 되풀이하지 않게 합니다.
@@ -40,7 +39,7 @@ export function useMapView() {
 
     try {
       const filters = extractFiltersFromURL(searchParams);
-      const coordinates = coordinateSchema.safeParse(filters);
+      const coordinates = parseCoordinates(filters);
 
       if (Object.keys(filters).length > 0) {
         setFilters({
@@ -87,7 +86,7 @@ export function useMapView() {
 
     try {
       const filters = extractFiltersFromURL(searchParams);
-      const coordinates = coordinateSchema.safeParse(filters);
+      const coordinates = parseCoordinates(filters);
 
       // 필터 적용
       setFilters(
@@ -130,7 +129,7 @@ export function useMapView() {
   const setCustomLocation = useCallback(
     (latitude: number, longitude: number, maxDistance: number = 5) => {
       try {
-        if (!coordinateSchema.safeParse({ latitude, longitude }).success) {
+        if (!parseCoordinates({ latitude, longitude }).success) {
           toast({
             title: t("location_error"),
             description: t("invalid_location_coordinates"),
@@ -171,7 +170,7 @@ export function useMapView() {
         });
       }
     },
-    [replaceUrl, setFilters, toast, t],
+    [replaceUrl, setFilters, t],
   );
 
   // 현재 위치 가져오기
@@ -255,7 +254,7 @@ export function useMapView() {
       resetFilters();
       refetch();
     }
-  }, [router, setFilters, toast, t, resetFilters, refetch]);
+  }, [router, setFilters, t, resetFilters, refetch]);
 
   // 검색 처리
   const handleSearch = useCallback(
@@ -307,7 +306,7 @@ export function useMapView() {
         refetch();
       }
     },
-    [replaceUrl, setFilters, toast, t, userLocation, resetFilters, refetch],
+    [replaceUrl, setFilters, t, userLocation, resetFilters, refetch],
   );
 
   // 필터 적용
@@ -323,7 +322,7 @@ export function useMapView() {
 
         // 필터에 위치 정보 추가 (이미 있는 경우 유지)
         const hasLocation = "latitude" in filters || "longitude" in filters;
-        const coordinates = coordinateSchema.safeParse(
+        const coordinates = parseCoordinates(
           hasLocation
             ? filters
             : { latitude: userLocation?.lat, longitude: userLocation?.lng },
@@ -383,7 +382,7 @@ export function useMapView() {
         refetch();
       }
     },
-    [router, setFilters, resetFilters, toast, t, userLocation, refetch],
+    [router, setFilters, resetFilters, t, userLocation, refetch],
   );
 
   return {

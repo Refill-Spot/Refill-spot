@@ -21,8 +21,7 @@ import { getSafeReturnUrl } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { FcGoogle } from "react-icons/fc";
-import { SiKakao } from "react-icons/si";
+import { SocialLoginButtons } from "./social-login-buttons";
 
 function AuthPageContent() {
   const router = useRouter();
@@ -181,14 +180,14 @@ function AuthPageContent() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F5F5F5] px-4">
+    <div className="min-h-screen flex items-center justify-center bg-muted/60 px-4 py-6">
       <div className="w-full max-w-md">
         <div className="text-center mb-6">
           <div className="flex justify-center mb-2">
             <BrandMark size={56} />
           </div>
-          <h1 className="text-2xl font-bold text-[#FF5722]">Refill Spot</h1>
-          <p className="text-gray-500 mt-1">무한리필 가게 찾기</p>
+          <h1 className="text-2xl font-bold text-foreground">Refill Spot</h1>
+          <p className="text-muted-foreground mt-1">무한리필 가게 찾기</p>
         </div>
 
         {error && (
@@ -197,14 +196,18 @@ function AuthPageContent() {
           </div>
         )}
 
-        <Tabs defaultValue="login" className="w-full">
-          <TabsList className="grid w-full grid-cols-2 mb-4">
-            <TabsTrigger value="login">로그인</TabsTrigger>
-            <TabsTrigger value="register">회원가입</TabsTrigger>
+        <Tabs defaultValue="login" className="w-full rounded-xl border bg-card">
+          <TabsList className="grid w-full grid-cols-2 rounded-none border-b bg-transparent p-0">
+            <TabsTrigger className={authTabClass} value="login">
+              로그인
+            </TabsTrigger>
+            <TabsTrigger className={authTabClass} value="register">
+              회원가입
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="login">
-            <Card>
+          <TabsContent className="mt-0" value="login">
+            <Card className="border-0">
               <form onSubmit={handleLoginSubmit}>
                 <CardHeader>
                   <CardTitle>로그인</CardTitle>
@@ -216,6 +219,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="email">이메일</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="email"
                       name="email"
                       type="email"
@@ -230,12 +234,13 @@ function AuthPageContent() {
                       <Label htmlFor="password">비밀번호</Label>
                       <Link
                         href="/forgot-password"
-                        className="text-sm text-[#2196F3] hover:underline"
+                        className="text-sm text-primary hover:underline"
                       >
                         비밀번호 찾기
                       </Link>
                     </div>
                     <Input
+                      className="h-11 rounded-lg"
                       id="password"
                       name="password"
                       type="password"
@@ -247,6 +252,7 @@ function AuthPageContent() {
                   </div>
                   <div className="flex items-center space-x-2">
                     <Checkbox
+                      className="h-6 w-6"
                       id="remember"
                       name="remember"
                       checked={loginForm.remember}
@@ -265,52 +271,35 @@ function AuthPageContent() {
                 <CardFooter className="flex flex-col space-y-4">
                   <Button
                     type="submit"
-                    className="w-full bg-[#FF5722] hover:bg-[#E64A19]"
+                    className="h-11 w-full rounded-lg bg-primary hover:bg-primary/90"
                     disabled={loading}
                   >
                     {loading ? "로그인 중..." : "로그인"}
                   </Button>
 
-                  <div className="relative">
+                  <div className="relative w-full">
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t" />
                     </div>
                     <div className="relative flex justify-center text-xs uppercase">
-                      <span className="bg-white px-2 text-gray-500">
+                      <span className="bg-card px-2 text-muted-foreground">
                         또는 소셜 로그인
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleGoogleSignIn}
-                      disabled={loading}
-                      className="w-full"
-                    >
-                      <FcGoogle className="mr-2 h-4 w-4" />
-                      구글
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleKakaoSignIn}
-                      disabled={loading}
-                      className="w-full bg-[#FEE500] hover:bg-[#FDD835] text-black border-[#FEE500]"
-                    >
-                      <SiKakao className="mr-2 h-4 w-4" />
-                      카카오
-                    </Button>
-                  </div>
+                  <SocialLoginButtons
+                    loading={loading}
+                    onGoogleSignIn={handleGoogleSignIn}
+                    onKakaoSignIn={handleKakaoSignIn}
+                  />
                 </CardFooter>
               </form>
             </Card>
           </TabsContent>
 
-          <TabsContent value="register">
-            <Card>
+          <TabsContent className="mt-0" value="register">
+            <Card className="border-0">
               <form onSubmit={handleRegisterSubmit}>
                 <CardHeader>
                   <CardTitle>회원가입</CardTitle>
@@ -322,6 +311,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="username">사용자명</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="username"
                       name="username"
                       type="text"
@@ -334,6 +324,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="register-email">이메일</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="register-email"
                       name="email"
                       type="email"
@@ -346,6 +337,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="register-password">비밀번호</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="register-password"
                       name="password"
                       type="password"
@@ -358,6 +350,7 @@ function AuthPageContent() {
                   <div className="space-y-2">
                     <Label htmlFor="confirm-password">비밀번호 확인</Label>
                     <Input
+                      className="h-11 rounded-lg"
                       id="confirm-password"
                       name="confirmPassword"
                       type="password"
@@ -367,9 +360,10 @@ function AuthPageContent() {
                       required
                     />
                   </div>
-                  <div className="space-y-3 rounded-lg border border-gray-200 p-4">
+                  <div className="space-y-3 rounded-lg border border-border p-4">
                     <div className="flex items-center space-x-2">
                       <Checkbox
+                        className="h-6 w-6"
                         id="agree-all"
                         name="agreeAll"
                         checked={registerForm.agreeAll}
@@ -379,9 +373,10 @@ function AuthPageContent() {
                         전체 동의
                       </Label>
                     </div>
-                    <div className="border-t border-gray-200 pt-3 space-y-2">
+                    <div className="border-t border-border pt-3 space-y-2">
                       <div className="flex items-center space-x-2">
                         <Checkbox
+                          className="h-6 w-6"
                           id="agree-terms"
                           name="agreeTerms"
                           checked={registerForm.agreeTerms}
@@ -395,7 +390,7 @@ function AuthPageContent() {
                         <Label htmlFor="agree-terms" className="text-sm">
                           <Link
                             href="/terms"
-                            className="text-[#2196F3] hover:underline"
+                            className="text-primary hover:underline"
                             target="_blank"
                           >
                             이용약관
@@ -405,6 +400,7 @@ function AuthPageContent() {
                       </div>
                       <div className="flex items-center space-x-2">
                         <Checkbox
+                          className="h-6 w-6"
                           id="agree-privacy"
                           name="agreePrivacy"
                           checked={registerForm.agreePrivacy}
@@ -418,7 +414,7 @@ function AuthPageContent() {
                         <Label htmlFor="agree-privacy" className="text-sm">
                           <Link
                             href="/privacy"
-                            className="text-[#2196F3] hover:underline"
+                            className="text-primary hover:underline"
                             target="_blank"
                           >
                             개인정보처리방침
@@ -428,6 +424,7 @@ function AuthPageContent() {
                       </div>
                       <div className="flex items-center space-x-2">
                         <Checkbox
+                          className="h-6 w-6"
                           id="agree-location"
                           name="agreeLocation"
                           checked={registerForm.agreeLocation}
@@ -441,7 +438,7 @@ function AuthPageContent() {
                         <Label htmlFor="agree-location" className="text-sm">
                           <Link
                             href="/location-terms"
-                            className="text-[#2196F3] hover:underline"
+                            className="text-primary hover:underline"
                             target="_blank"
                           >
                             위치기반서비스 이용약관
@@ -455,45 +452,28 @@ function AuthPageContent() {
                 <CardFooter className="flex flex-col space-y-4">
                   <Button
                     type="submit"
-                    className="w-full bg-[#FF5722] hover:bg-[#E64A19]"
+                    className="h-11 w-full rounded-lg bg-primary hover:bg-primary/90"
                     disabled={loading}
                   >
                     {loading ? "가입 중..." : "회원가입"}
                   </Button>
 
-                  <div className="relative">
+                  <div className="relative w-full">
                     <div className="absolute inset-0 flex items-center">
                       <span className="w-full border-t" />
                     </div>
                     <div className="relative flex justify-center text-xs uppercase">
-                      <span className="bg-white px-2 text-gray-500">
+                      <span className="bg-card px-2 text-muted-foreground">
                         또는 소셜 로그인
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleGoogleSignIn}
-                      disabled={loading}
-                      className="w-full"
-                    >
-                      <FcGoogle className="mr-2 h-4 w-4" />
-                      구글
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleKakaoSignIn}
-                      disabled={loading}
-                      className="w-full bg-[#FEE500] hover:bg-[#FDD835] text-black border-[#FEE500]"
-                    >
-                      <SiKakao className="mr-2 h-4 w-4" />
-                      카카오
-                    </Button>
-                  </div>
+                  <SocialLoginButtons
+                    loading={loading}
+                    onGoogleSignIn={handleGoogleSignIn}
+                    onKakaoSignIn={handleKakaoSignIn}
+                  />
                 </CardFooter>
               </form>
             </Card>
@@ -503,7 +483,7 @@ function AuthPageContent() {
         <div className="text-center mt-6">
           <Link
             href="/"
-            className="text-sm text-gray-500 hover:text-[#FF5722] transition-colors"
+            className="text-sm text-muted-foreground hover:text-primary transition-colors"
           >
             ← 홈으로 돌아가기
           </Link>
@@ -512,6 +492,9 @@ function AuthPageContent() {
     </div>
   );
 }
+
+const authTabClass =
+  "h-12 rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:font-bold data-[state=active]:text-primary data-[state=active]:shadow-none";
 
 export default function AuthPage() {
   return (

@@ -134,7 +134,7 @@ function loadUi(surface: Surface, authenticated = false) {
         },
       }),
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast: unexpected }) },
+    "@/components/ui/use-toast": { toast: unexpected },
     "@/lib/image-upload": { uploadReviewImages: unexpected },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/utils": utils,

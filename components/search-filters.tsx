@@ -268,12 +268,12 @@ export default function SearchFilters({
       }}
     >
       {showHeading && (
-        <div className="shrink-0 border-b border-border px-5 py-4">
-          <h2 className="text-lg font-semibold">{ko.filter}</h2>
+        <div className="shrink-0 border-b border-border px-4 py-4">
+          <h2 className="text-xl font-semibold">{ko.filter}</h2>
         </div>
       )}
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
         {/* 검색어 필터 */}
         <div>
           <Label
@@ -430,7 +430,7 @@ export default function SearchFilters({
                 {rating === 0 ? (
                   ko.all_stores
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 tabular-nums">
+                  <span className="inline-flex items-center gap-2 tabular-nums">
                     <Star
                       className="h-3.5 w-3.5 text-muted-foreground"
                       aria-hidden="true"

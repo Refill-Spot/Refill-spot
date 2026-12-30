@@ -2,7 +2,7 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { shrinkImageForUpload } from "@/lib/image-upload";
 import { Camera, Trash2, Upload, User } from "lucide-react";
@@ -16,7 +16,6 @@ export function ProfileImageUpload({
   onUploadComplete,
 }: ProfileImageUploadProps) {
   const { profile, user } = useAuth();
-  const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -103,7 +102,7 @@ export function ProfileImageUpload({
         setIsUploading(false);
       }
     },
-    [toast, onUploadComplete],
+    [onUploadComplete],
   );
 
   const handleDeleteImage = async () => {
@@ -186,9 +185,9 @@ export function ProfileImageUpload({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
       >
-        <Avatar className="w-32 h-32 border-4 border-gray-200">
+        <Avatar className="w-32 h-32 border-4 border-border">
           <AvatarImage src={profile?.avatar_url} alt={profile?.username} />
-          <AvatarFallback className="text-2xl bg-gray-100">
+          <AvatarFallback className="text-2xl bg-muted">
             <User className="w-16 h-16 text-gray-400" />
           </AvatarFallback>
         </Avatar>
@@ -254,7 +253,7 @@ export function ProfileImageUpload({
       />
 
       {/* 업로드 가이드 */}
-      <div className="text-center text-sm text-gray-500 max-w-xs">
+      <div className="text-center text-sm text-muted-foreground max-w-xs">
         <p>JPEG, PNG, WebP 파일만 가능</p>
         <p>최대 파일 크기: 5MB</p>
         <p>드래그 앤 드롭도 지원합니다</p>

@@ -180,7 +180,7 @@ export function LocationDialog({
                 onChange={(e) => setRadiusInput(Number(e.target.value))}
                 className="w-20"
               />
-              <span className="text-sm text-gray-500">km</span>
+              <span className="text-sm text-muted-foreground">km</span>
             </div>
           </div>
 
@@ -189,17 +189,17 @@ export function LocationDialog({
 
           {/* 선택된 장소 표시 */}
           {selectedPlace && (
-            <div className="p-3 bg-gray-50 rounded-md">
+            <div className="p-3 bg-muted/50 rounded-md">
               <div className="flex items-center space-x-2">
                 <MapPin className="h-4 w-4 text-blue-600" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-gray-900 truncate">
+                  <div className="text-sm font-medium text-foreground truncate">
                     선택된 위치: {selectedPlace.name || selectedPlace.address}
                   </div>
-                  <div className="text-xs text-gray-500 truncate">
+                  <div className="text-xs text-muted-foreground truncate">
                     {selectedPlace.address}
                   </div>
-                  <div className="text-xs text-gray-500">
+                  <div className="text-xs text-muted-foreground">
                     반경: {radiusInput}km
                   </div>
                 </div>
@@ -211,7 +211,7 @@ export function LocationDialog({
           {isLoading && (
             <div className="flex items-center justify-center p-4">
               <Loader2 className="h-6 w-6 animate-spin mr-2" />
-              <span className="text-sm text-gray-600">
+              <span className="text-sm text-muted-foreground">
                 위치를 설정하는 중...
               </span>
             </div>

@@ -529,7 +529,7 @@ function loadLocationHook() {
   };
   const { useLocationSearch } = loadModule("hooks/use-location-search.ts", {
     react: harness.hooks,
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "next/navigation": { useRouter: () => router },
     "@/lib/location-search": {
       searchLocations: (

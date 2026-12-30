@@ -26,7 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { SearchInput } from "@/components/header/search-input";
 import { StoreReviews } from "@/components/store-reviews";
 import { ReviewWriteDialog } from "@/components/review-write-dialog";
@@ -69,7 +69,6 @@ import { useEffect, useRef, useState } from "react";
 export default function StorePage() {
   const params = useParams();
   const router = useRouter();
-  const { toast } = useToast();
   const { user, profile, loading: authLoading, signOut } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const [store, setStore] = useState<Store | null>(null);
@@ -145,7 +144,7 @@ export default function StorePage() {
     }
 
     return () => controller.abort();
-  }, [params.id, refreshReviews, toast]);
+  }, [params.id, refreshReviews]);
 
   const handleViewInNaverMap = () => {
     if (!store) {
@@ -364,7 +363,7 @@ export default function StorePage() {
               >
                 <BrandMark size={38} className="shrink-0" />
                 <div>
-                  <span className="text-base font-semibold text-foreground md:text-lg">
+                  <span className="text-base font-semibold text-foreground md:text-xl">
                     Refill Spot
                   </span>
                   <p className="hidden text-xs text-muted-foreground sm:block">
@@ -504,11 +503,11 @@ export default function StorePage() {
       </header>
 
       {/* 메인 콘텐츠 */}
-      <main className="w-full pt-4 md:pt-6">
-        <div className="space-y-6">
+      <main className="mx-auto w-full max-w-4xl px-4 pt-4 md:pt-6 lg:max-w-5xl">
+        <div className="grid items-start gap-6 lg:grid-cols-2">
           {/* 매장 사진과 방문 정보 */}
-          <div className="max-w-4xl mx-auto px-4">
-            <figure>
+          <div className="col-span-full grid min-w-0 items-center gap-4 md:grid-cols-[2fr_3fr] md:gap-6">
+            <figure className="min-w-0">
               {photos.length > 0 ? (
                 <Carousel
                   className="overflow-hidden rounded-xl bg-muted"
@@ -521,7 +520,7 @@ export default function StorePage() {
                         aria-label={`사진 ${index + 1} / ${photos.length}`}
                       >
                         {failedImages.has(url) ? (
-                          <div className="flex h-56 flex-col items-center justify-center gap-3 text-muted-foreground sm:h-72 md:h-96">
+                          <div className="flex h-56 flex-col items-center justify-center gap-3 text-muted-foreground sm:h-72 md:h-64">
                             <Utensils className="h-8 w-8" aria-hidden="true" />
                             <p className="text-sm">
                               사진을 불러올 수 없습니다.
@@ -530,7 +529,7 @@ export default function StorePage() {
                         ) : (
                           <button
                             type="button"
-                            className="relative block h-56 w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring sm:h-72 md:h-96"
+                            className="relative block h-56 w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring sm:h-72 md:h-64"
                             onClick={(event) => {
                               photoTriggerRef.current = event.currentTarget;
                               setPhotoIndex(index);
@@ -547,7 +546,7 @@ export default function StorePage() {
                               loading={index === 0 ? "eager" : "lazy"}
                               onError={() => handlePhotoError(url)}
                             />
-                            <span className="absolute bottom-3 right-3 flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium text-card-foreground">
+                            <span className="absolute bottom-3 right-3 flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-medium text-card-foreground">
                               <Expand
                                 className="h-3.5 w-3.5"
                                 aria-hidden="true"
@@ -573,7 +572,7 @@ export default function StorePage() {
                   )}
                 </Carousel>
               ) : (
-                <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-muted px-4 py-8 text-center text-muted-foreground">
+                <div className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-muted px-4 py-6 text-center text-muted-foreground">
                   <Utensils className="h-8 w-8" aria-hidden="true" />
                   <p className="text-sm">아직 등록된 매장 사진이 없습니다.</p>
                   <p className="text-xs">
@@ -588,127 +587,125 @@ export default function StorePage() {
               )}
             </figure>
 
-            <Card className="mt-4 border-border shadow-none">
-              <CardContent className="space-y-4 p-4 md:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1 basis-48">
-                    <h1 className="break-words text-2xl font-semibold leading-snug md:text-3xl">
-                      {store.name}
-                    </h1>
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                      {rating !== null && (
-                        <span className="inline-flex items-center gap-1.5 font-semibold">
-                          <Star
-                            className="h-4 w-4 fill-primary text-primary"
-                            aria-hidden="true"
-                          />
-                          {rating.toFixed(1)}
-                          <span className="text-xs font-normal text-muted-foreground">
-                            자체 리뷰 평점
-                          </span>
+            <div className="min-w-0 space-y-4">
+              <div className="space-y-4">
+                <div className="min-w-0">
+                  <h1 className="break-words text-2xl font-bold leading-snug tracking-tight">
+                    {store.name}
+                  </h1>
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                    {rating !== null && (
+                      <span className="inline-flex items-center gap-2 font-semibold">
+                        <Star
+                          className="h-4 w-4 fill-primary text-primary"
+                          aria-hidden="true"
+                        />
+                        {rating.toFixed(1)}
+                        <span className="text-xs font-normal text-muted-foreground">
+                          자체 리뷰 평점
                         </span>
-                      )}
-                      {typeof store.reviewCount === "number" && (
-                        <a
-                          href="#reviews-section"
-                          className="rounded-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          자체 리뷰 {store.reviewCount}개
-                        </a>
-                      )}
-                      {rating === null && (
-                        <span className="text-muted-foreground">
-                          {store.reviewCount === 0
-                            ? "아직 작성된 자체 리뷰가 없습니다"
-                            : "자체 리뷰 평점 정보 없음"}
-                        </span>
-                      )}
-                      {distanceLabel && (
-                        <span className="font-medium text-muted-foreground">
-                          {distanceLabel}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className={`h-10 gap-1.5 ${saved ? "border-primary text-primary" : ""}`}
-                      onClick={handleToggleFavorite}
-                      aria-label={`${store.name} 즐겨찾기 ${saved ? "해제" : "추가"}`}
-                      aria-pressed={saved}
-                    >
-                      <Heart
-                        className={`h-4 w-4 ${saved ? "fill-primary text-primary" : ""}`}
-                        aria-hidden="true"
-                      />
-                      {saved ? "저장됨" : "저장"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-10 gap-1.5"
-                      onClick={handleShare}
-                      aria-label={`${store.name} 공유`}
-                    >
-                      <Share className="h-4 w-4" aria-hidden="true" />
-                      공유
-                    </Button>
-                    <Button
-                      size="sm"
-                      className="h-10 gap-1.5"
-                      onClick={handleWriteReview}
-                    >
-                      <Star className="h-4 w-4" aria-hidden="true" />
-                      {myReview ? "리뷰 수정" : "리뷰 작성"}
-                    </Button>
+                      </span>
+                    )}
+                    {typeof store.reviewCount === "number" && (
+                      <a
+                        href="#reviews-section"
+                        className="rounded-sm text-muted-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        자체 리뷰 {store.reviewCount}개
+                      </a>
+                    )}
+                    {rating === null && (
+                      <span className="text-muted-foreground">
+                        {store.reviewCount === 0
+                          ? "아직 작성된 자체 리뷰가 없습니다"
+                          : "자체 리뷰 평점 정보 없음"}
+                      </span>
+                    )}
+                    {distanceLabel && (
+                      <span className="font-medium text-muted-foreground">
+                        {distanceLabel}
+                      </span>
+                    )}
                   </div>
                 </div>
-                <address className="flex items-start gap-2 text-sm not-italic text-muted-foreground">
-                  <MapPin
-                    className="mt-0.5 h-4 w-4 flex-shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span>{store.address}</span>
-                </address>
-                <div className="flex flex-wrap items-center gap-2">
-                  {store.categories.map((category, index) => (
-                    <Badge
-                      key={index}
-                      variant="secondary"
-                      className="text-xs font-normal"
-                    >
-                      {category}
-                    </Badge>
-                  ))}
+                <div className="flex flex-wrap items-center gap-2 [&_button]:grow [&_button]:rounded-lg md:[&_button]:grow-0">
                   <Button
                     variant="outline"
                     size="sm"
-                    className="ml-auto gap-1.5"
-                    onClick={handleViewInNaverMap}
+                    className={`h-10 gap-2 ${saved ? "border-primary text-primary" : ""}`}
+                    onClick={handleToggleFavorite}
+                    aria-label={`${store.name} 즐겨찾기 ${saved ? "해제" : "추가"}`}
+                    aria-pressed={saved}
                   >
-                    <MapPin
-                      className="h-4 w-4 text-primary"
+                    <Heart
+                      className={`h-4 w-4 ${saved ? "fill-primary text-primary" : ""}`}
                       aria-hidden="true"
                     />
-                    네이버 길찾기
+                    {saved ? "저장됨" : "저장"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-10 gap-2"
+                    onClick={handleShare}
+                    aria-label={`${store.name} 공유`}
+                  >
+                    <Share className="h-4 w-4" aria-hidden="true" />
+                    공유
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="h-10 gap-2"
+                    onClick={handleWriteReview}
+                  >
+                    <Star className="h-4 w-4" aria-hidden="true" />
+                    {myReview ? "리뷰 수정" : "리뷰 작성"}
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+              <address className="flex items-start gap-2 text-sm not-italic text-muted-foreground">
+                <MapPin
+                  className="mt-1 h-4 w-4 flex-shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{store.address}</span>
+              </address>
+              <div className="flex flex-wrap items-center gap-2">
+                {store.categories.map((category, index) => (
+                  <Badge
+                    key={index}
+                    variant="secondary"
+                    className="text-xs font-normal"
+                  >
+                    {category}
+                  </Badge>
+                ))}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="ml-auto gap-2"
+                  onClick={handleViewInNaverMap}
+                >
+                  <MapPin
+                    className="h-4 w-4 text-primary"
+                    aria-hidden="true"
+                  />
+                  네이버 길찾기
+                </Button>
+              </div>
+            </div>
           </div>
 
           {/* 메뉴와 가격 */}
           <section
-            className="max-w-4xl mx-auto px-4"
+            className="min-w-0"
             aria-labelledby="menu-prices-heading"
           >
             <Card className="border-border shadow-none">
-              <CardHeader>
+              <CardHeader className="pb-1">
                 <CardTitle
                   id="menu-prices-heading"
-                  className="flex items-center gap-2 text-lg"
+                  className="flex items-center gap-2 text-xl"
                 >
                   <Utensils
                     className="h-5 w-5 text-primary"
@@ -718,7 +715,7 @@ export default function StorePage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div id="store-menu-list" className="space-y-2">
+                <div id="store-menu-list" className="divide-y divide-border">
                   {store.refillItems && store.refillItems.length > 0 ? (
                     [...store.refillItems]
                       .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
@@ -726,9 +723,9 @@ export default function StorePage() {
                       .map((item: MenuItem, index: number) => (
                         <div
                           key={index}
-                          className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg border border-border bg-muted/40 p-4"
+                          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 lg:py-4"
                         >
-                          <div className="min-w-0 flex-1 basis-40">
+                          <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2 lg:block">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="break-words font-medium text-foreground">
                                 {item.name}
@@ -736,19 +733,19 @@ export default function StorePage() {
                               {item.is_recommended && (
                                 <Badge
                                   variant="secondary"
-                                  className="text-xs font-normal"
+                                  className="border-none bg-primary/[0.08] text-xs font-semibold text-primary hover:bg-primary/10"
                                 >
                                   추천
                                 </Badge>
                               )}
                             </div>
                             {item.type && (
-                              <p className="mt-1 text-sm text-muted-foreground">
+                              <p className="text-sm text-muted-foreground lg:mt-1">
                                 {item.type}
                               </p>
                             )}
                           </div>
-                          <span className="break-words text-lg font-semibold text-primary">
+                          <span className="break-words text-xl font-semibold tabular-nums text-primary">
                             {item.price?.trim() || "가격 정보 없음"}
                           </span>
                         </div>
@@ -764,7 +761,7 @@ export default function StorePage() {
                     <Button
                       variant="outline"
                       onClick={() => setShowAllMenus(!showAllMenus)}
-                      className="gap-1.5 text-primary"
+                      className="gap-2 text-primary"
                       aria-expanded={showAllMenus}
                       aria-controls="store-menu-list"
                     >
@@ -788,10 +785,10 @@ export default function StorePage() {
           </section>
 
           {/* 운영 정보 */}
-          <div className="max-w-4xl mx-auto px-4">
+          <div className="min-w-0">
             <Card className="border-border shadow-none">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
+                <CardTitle className="flex items-center gap-2 text-xl">
                   <Clock className="w-5 h-5 text-primary" aria-hidden="true" />
                   운영 정보
                 </CardTitle>
@@ -800,11 +797,11 @@ export default function StorePage() {
                   <PlatformLinks store={store} />
                 </div>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="grid gap-4 md:grid-cols-2">
                 {/* 주소 */}
-                <div className="flex items-start gap-3">
+                <div className="col-span-full flex min-w-0 items-start gap-3">
                   <MapPin
-                    className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0"
+                    className="w-5 h-5 text-muted-foreground mt-1 flex-shrink-0"
                     aria-hidden="true"
                   />
                   <div>
@@ -817,12 +814,12 @@ export default function StorePage() {
 
                 {/* 전화번호 */}
                 {store.phoneNumber && (
-                  <div className="flex items-start gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
                     <Phone
-                      className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0"
+                      className="w-5 h-5 text-muted-foreground mt-1 flex-shrink-0"
                       aria-hidden="true"
                     />
-                    <div>
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
                       <h4 className="font-medium text-foreground mb-1">
                         전화번호
                       </h4>
@@ -834,12 +831,12 @@ export default function StorePage() {
                 )}
 
                 {/* 카테고리 */}
-                <div className="flex items-start gap-3">
+                <div className="flex min-w-0 items-start gap-3">
                   <Utensils
-                    className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0"
+                    className="w-5 h-5 text-muted-foreground mt-1 flex-shrink-0"
                     aria-hidden="true"
                   />
-                  <div>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
                     <h4 className="font-medium text-foreground mb-2">
                       카테고리
                     </h4>
@@ -859,9 +856,9 @@ export default function StorePage() {
 
                 {/* 운영시간 */}
                 {store.businessHours && (
-                  <div className="flex items-start gap-3">
+                  <div className="col-span-full flex min-w-0 items-start gap-3">
                     <Clock
-                      className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0"
+                      className="w-5 h-5 text-muted-foreground mt-1 flex-shrink-0"
                       aria-hidden="true"
                     />
                     <div className="min-w-0 flex-1">
@@ -922,7 +919,7 @@ export default function StorePage() {
                                       {item.day}요일
                                     </span>
                                     {item.day === todayName && (
-                                      <span className="text-xs bg-primary text-primary-foreground px-2 py-0.5 rounded-full">
+                                      <span className="text-xs bg-primary text-primary-foreground px-2 py-1 rounded-full">
                                         오늘
                                       </span>
                                     )}
@@ -993,10 +990,10 @@ export default function StorePage() {
 
           {/* 이미지 갤러리 */}
           {photos.length > 1 && (
-            <div className="max-w-4xl mx-auto px-4">
+            <div className="col-span-full min-w-0">
               <Card className="border-border shadow-none">
                 <CardHeader>
-                  <CardTitle className="text-lg">추가 사진</CardTitle>
+                  <CardTitle className="text-xl">추가 사진</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -1037,7 +1034,7 @@ export default function StorePage() {
           )}
 
           {/* 리뷰 섹션 */}
-          <div className="max-w-4xl mx-auto px-4">
+          <div className="col-span-full min-w-0">
             <div id="reviews-section" className="scroll-mt-36">
               <StoreReviews
                 storeId={store.id}
@@ -1123,15 +1120,15 @@ export default function StorePage() {
       </Dialog>
 
       {/* Footer */}
-      <footer className="bg-card border-t border-border mt-12">
-        <div className="max-w-4xl mx-auto px-4 py-8">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+      <footer className="bg-card border-t border-border mt-6">
+        <div className="mx-auto max-w-4xl px-4 py-6 lg:max-w-5xl">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
             {/* 로고 및 설명 */}
             <div className="space-y-4">
               <div className="flex items-center space-x-2">
                 <BrandMark size={40} className="shrink-0" />
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">
+                  <h3 className="text-xl font-semibold text-foreground">
                     Refill Spot
                   </h3>
                   <p className="text-xs text-muted-foreground">
@@ -1144,11 +1141,11 @@ export default function StorePage() {
             {/* 서비스 링크 */}
             <div className="space-y-4">
               <h4 className="text-sm font-semibold text-foreground">서비스</h4>
-              <ul className="space-y-2 text-sm text-muted-foreground">
+              <ul className="space-y-1 text-sm text-muted-foreground">
                 <li>
                   <button
                     onClick={() => router.push("/")}
-                    className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     서비스 소개
                   </button>
@@ -1156,7 +1153,7 @@ export default function StorePage() {
                 <li>
                   <button
                     onClick={() => router.push("/map")}
-                    className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     가게 찾기
                   </button>
@@ -1164,7 +1161,7 @@ export default function StorePage() {
                 <li>
                   <button
                     onClick={() => router.push("/announcements")}
-                    className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     공지사항
                   </button>
@@ -1172,7 +1169,7 @@ export default function StorePage() {
                 <li>
                   <button
                     onClick={() => router.push("/contact")}
-                    className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     문의하기
                   </button>
@@ -1183,13 +1180,13 @@ export default function StorePage() {
             {/* 계정 링크 */}
             <div className="space-y-4">
               <h4 className="text-sm font-semibold text-foreground">계정</h4>
-              <ul className="space-y-2 text-sm text-muted-foreground">
+              <ul className="space-y-1 text-sm text-muted-foreground">
                 {user && profile ? (
                   <>
                     <li>
                       <button
                         onClick={() => router.push("/profile")}
-                        className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         프로필
                       </button>
@@ -1197,7 +1194,7 @@ export default function StorePage() {
                     <li>
                       <button
                         onClick={() => router.push("/favorites")}
-                        className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         즐겨찾기
                       </button>
@@ -1213,7 +1210,7 @@ export default function StorePage() {
                           `/login?returnUrl=${encodeURIComponent(currentUrl)}`,
                         );
                       }}
-                      className="rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="min-h-8 rounded-sm hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       로그인 / 회원가입
                     </button>
@@ -1224,7 +1221,7 @@ export default function StorePage() {
           </div>
 
           {/* 하단 구분선 및 저작권 */}
-          <div className="border-t border-border mt-8 pt-6 space-y-4">
+          <div className="border-t border-border mt-6 pt-6 space-y-4">
             {/* 약관 링크들 */}
             <div className="flex flex-wrap justify-center gap-4 text-sm text-muted-foreground">
               <a

@@ -22,7 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { invalidateFavorites } from "@/hooks/use-favorites";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
@@ -47,7 +47,6 @@ export default function FavoritesPage() {
   const userId = user?.id;
   const router = useRouter();
   const { navigateConditionally } = usePWADetection();
-  const { toast } = useToast();
   const {
     favorites,
     favoritesOwnerId,
@@ -86,7 +85,6 @@ export default function FavoritesPage() {
     userId,
     loading,
     router,
-    toast,
     fetchFavorites,
     favoritesOwnerId,
     favoritesOwnerVersion,
@@ -140,14 +138,14 @@ export default function FavoritesPage() {
   ) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#FF5722]" />
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary" />
       </div>
     );
   }
 
   const today = weekdayOf(new Date());
   return (
-    <div className="container max-w-4xl mx-auto py-8 px-4">
+    <div className="container max-w-4xl mx-auto py-6 px-4">
       <div className="flex items-center mb-6">
         <Button
           variant="ghost"
@@ -163,13 +161,13 @@ export default function FavoritesPage() {
 
       {favoritesError ? (
         <Card>
-          <CardContent className="text-center py-16" role="alert">
-            <h2 className="text-xl font-semibold text-gray-700">
+          <CardContent className="text-center py-6" role="alert">
+            <h2 className="text-xl font-semibold text-foreground">
               즐겨찾기를 불러오지 못했습니다
             </h2>
-            <p className="mt-2 text-gray-500">잠시 후 다시 시도해주세요.</p>
+            <p className="mt-2 text-muted-foreground">잠시 후 다시 시도해주세요.</p>
             <Button
-              className="mt-6 bg-[#FF5722] hover:bg-[#E64A19]"
+              className="mt-6 bg-primary hover:bg-primary/90"
               onClick={() => fetchFavorites(user.id)}
             >
               다시 시도
@@ -177,11 +175,11 @@ export default function FavoritesPage() {
           </CardContent>
         </Card>
       ) : favorites.length > 0 ? (
-        <div className="grid gap-4">
+        <div className="grid gap-4 lg:grid-cols-2">
           {favorites.map((store: Store) => (
             <Card key={store.id} className="overflow-hidden">
-              <div className="flex flex-col md:flex-row">
-                <div className="h-48 md:h-auto md:w-48 relative flex-shrink-0">
+              <div className="flex h-full flex-col">
+                <div className="relative h-36 shrink-0 sm:h-48 lg:h-40">
                   <Image
                     src={
                       store.imageUrls && store.imageUrls.length > 0
@@ -190,7 +188,7 @@ export default function FavoritesPage() {
                     }
                     alt={`${store.name} 이미지`}
                     fill
-                    sizes="(max-width: 768px) 100vw, 192px"
+                    sizes="(min-width: 1024px) 424px, 100vw"
                     style={{ objectFit: "cover" }}
                     unoptimized={
                       store.imageUrls && store.imageUrls.length > 0
@@ -207,10 +205,10 @@ export default function FavoritesPage() {
                     }
                   />
                 </div>
-                <CardContent className="flex-1 p-4">
-                  <div className="flex justify-between items-start">
+                <CardContent className="flex min-w-0 flex-1 flex-col p-4">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h2 className="text-xl font-bold text-[#333333]">
+                      <h2 className="text-xl font-bold text-foreground">
                         {store.name}
                       </h2>
                       <div className="flex items-center gap-3 mt-1">
@@ -225,7 +223,8 @@ export default function FavoritesPage() {
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="text-red-500 hover:text-red-600 hover:bg-red-50"
+                                aria-label={store.name + " 즐겨찾기 삭제"}
+                                className="shrink-0 text-destructive hover:bg-destructive/10"
                                 onClick={() => setStoreToRemove(store.id)}
                               >
                                 <Trash2 className="h-5 w-5" />
@@ -263,13 +262,13 @@ export default function FavoritesPage() {
                     </TooltipProvider>
                   </div>
 
-                  <address className="flex items-center gap-2 mt-3 text-sm text-gray-600 not-italic">
-                    <MapPin className="h-4 w-4 text-[#2196F3]" />
+                  <address className="flex items-center gap-2 mt-3 text-sm text-muted-foreground not-italic">
+                    <MapPin className="h-4 w-4 text-primary" />
                     <span>{store.address}</span>
                   </address>
 
                   {store.businessHours && (
-                    <p className="mt-2 text-sm text-gray-600">
+                    <p className="mt-2 text-sm text-muted-foreground">
                       {summarizeBusinessHours(store.businessHours, today)}
                     </p>
                   )}
@@ -286,20 +285,20 @@ export default function FavoritesPage() {
                     Array.isArray(store.refillItems) &&
                     store.refillItems.length > 0 && (
                       <div className="mt-3">
-                        <div className="flex items-center gap-1 text-sm text-[#FF5722]">
+                        <div className="flex items-center gap-1 text-sm text-primary">
                           <Utensils className="h-4 w-4" />
                           <span className="font-medium">등록 메뉴 및 옵션</span>
                         </div>
-                        <ul className="mt-1 text-sm text-gray-600 pl-5 grid grid-cols-2 gap-x-2">
+                        <ul className="mt-1 text-sm text-muted-foreground grid grid-cols-2 gap-x-2 gap-y-1">
                           {store.refillItems
                             .slice(0, 4)
                             .map((item: any, index: number) => (
-                              <li key={index} className="line-clamp-1">
+                              <li key={index} className="break-keep">
                                 • {typeof item === "string" ? item : item.name}
                               </li>
                             ))}
                           {store.refillItems.length > 4 && (
-                            <li className="text-gray-500">
+                            <li className="text-muted-foreground">
                               외 {store.refillItems.length - 4}개...
                             </li>
                           )}
@@ -307,11 +306,13 @@ export default function FavoritesPage() {
                       </div>
                     )}
 
-                  <Separator className="my-4" />
+                  <div className="mt-auto pt-4">
+                    <Separator className="mb-4" />
+                  </div>
 
                   <div className="flex gap-2">
                     <Button
-                      className="flex-1 bg-[#FF5722] hover:bg-[#E64A19]"
+                      className="flex-1 bg-primary hover:bg-primary/90"
                       onClick={() =>
                         navigateConditionally(`/store/${store.id}`)
                       }
@@ -348,17 +349,17 @@ export default function FavoritesPage() {
           ))}
         </div>
       ) : (
-        <div className="text-center py-16 bg-gray-50 rounded-lg border border-dashed">
+        <div className="text-center py-6 bg-muted/50 rounded-lg border border-dashed">
           <Heart className="mx-auto h-12 w-12 text-gray-300" />
-          <h2 className="mt-4 text-xl font-semibold text-gray-700">
+          <h2 className="mt-4 text-xl font-semibold text-foreground">
             저장된 즐겨찾기가 없습니다
           </h2>
-          <p className="mt-2 text-gray-500 max-w-md mx-auto">
+          <p className="mt-2 text-muted-foreground max-w-md mx-auto">
             가게 상세 페이지에서 즐겨찾기 버튼을 눌러 자주 방문하는 가게를
             저장해보세요.
           </p>
           <Button
-            className="mt-6 bg-[#FF5722] hover:bg-[#E64A19]"
+            className="mt-6 bg-primary hover:bg-primary/90"
             onClick={() => router.push("/map")}
           >
             가게 찾아보기

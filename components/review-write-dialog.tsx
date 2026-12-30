@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { uploadReviewImages } from "@/lib/image-upload";
@@ -54,7 +54,6 @@ export function ReviewWriteDialog({
   onReviewSubmitted,
 }: ReviewWriteDialogProps) {
   const { user } = useAuth();
-  const { toast } = useToast();
   const { t } = useTranslation();
   const router = useRouter();
   const [loginHref, setLoginHref] = useState(
@@ -726,7 +725,7 @@ export function ReviewWriteDialog({
             </Button>
             <Button
               asChild
-              className="bg-[#FF5722] hover:bg-[#E64A19] text-white"
+              className="bg-primary hover:bg-primary/90 text-white"
             >
               <Link
                 href={loginHref}
@@ -756,11 +755,11 @@ export function ReviewWriteDialog({
       <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Star className="h-5 w-5 text-[#FF5722]" />
+            <Star className="h-5 w-5 text-primary" />
             {existingReview ? "리뷰 수정" : "리뷰 작성"}
           </DialogTitle>
           <DialogDescription>
-            <span className="font-semibold text-gray-900">{storeName}</span>에
+            <span className="font-semibold text-foreground">{storeName}</span>에
             대한 솔직한 리뷰를 남겨주세요.
           </DialogDescription>
         </DialogHeader>
@@ -771,7 +770,7 @@ export function ReviewWriteDialog({
             <h3 className="text-xl font-bold text-center mb-2">
               전체적으로 어떠셨나요?
             </h3>
-            <p className="text-center text-gray-600 mb-6">
+            <p className="text-center text-muted-foreground mb-6">
               별점을 선택해주세요
             </p>
 
@@ -829,9 +828,9 @@ export function ReviewWriteDialog({
           </div>
 
           {/* 항목별 평점 */}
-          <div className="bg-gray-50 rounded-xl p-6">
-            <h3 className="text-lg font-semibold mb-4 text-gray-900">
-              항목별 평점 <span className="text-gray-500 text-sm">(필수)</span>
+          <div className="bg-muted/50 rounded-xl p-6">
+            <h3 className="text-xl font-semibold mb-4 text-foreground">
+              항목별 평점 <span className="text-muted-foreground text-sm">(필수)</span>
             </h3>
 
             <div className="space-y-6">
@@ -853,8 +852,8 @@ export function ReviewWriteDialog({
                       disabled={reviewBusy}
                       className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium transition-colors ${
                         detailedRatings.taste === option.value
-                          ? "bg-orange-50 border-[#FF5722] text-[#FF5722]"
-                          : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"
+                          ? "bg-orange-50 border-primary text-primary"
+                          : "bg-white border-input text-foreground hover:border-gray-400"
                       }`}
                     >
                       {option.label}
@@ -881,8 +880,8 @@ export function ReviewWriteDialog({
                       disabled={reviewBusy}
                       className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium transition-colors ${
                         detailedRatings.price === option.value
-                          ? "bg-orange-50 border-[#FF5722] text-[#FF5722]"
-                          : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"
+                          ? "bg-orange-50 border-primary text-primary"
+                          : "bg-white border-input text-foreground hover:border-gray-400"
                       }`}
                     >
                       {option.label}
@@ -909,8 +908,8 @@ export function ReviewWriteDialog({
                       disabled={reviewBusy}
                       className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium transition-colors ${
                         detailedRatings.service === option.value
-                          ? "bg-orange-50 border-[#FF5722] text-[#FF5722]"
-                          : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"
+                          ? "bg-orange-50 border-primary text-primary"
+                          : "bg-white border-input text-foreground hover:border-gray-400"
                       }`}
                     >
                       {option.label}
@@ -923,15 +922,15 @@ export function ReviewWriteDialog({
 
           {/* 어떤 음식을 드셨나요? */}
           <div className="border-t pt-6">
-            <h3 className="text-lg font-semibold mb-4 text-gray-900">
+            <h3 className="text-xl font-semibold mb-4 text-foreground">
               어떤 음식을 드셨나요?{" "}
-              <span className="text-gray-500 text-sm">(복수 선택 가능)</span>
+              <span className="text-muted-foreground text-sm">(복수 선택 가능)</span>
             </h3>
 
             <div className="space-y-3">
               {/* 가게 메뉴 */}
               {storeMenus.length === 0 && (
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-muted-foreground">
                   이 가게는 등록된 메뉴가 없습니다. 드신 음식이 있으면 아래에
                   직접 입력해주세요.
                 </p>
@@ -939,7 +938,7 @@ export function ReviewWriteDialog({
               {storeMenus.map((menu) => (
                 <div
                   key={menu}
-                  className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-gray-50"
+                  className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-muted/50"
                 >
                   <Checkbox
                     id={menu}
@@ -959,7 +958,7 @@ export function ReviewWriteDialog({
                 .map((menu) => (
                   <div
                     key={`custom-${menu}`}
-                    className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-gray-50 bg-blue-50"
+                    className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-muted/50 bg-blue-50"
                   >
                     <Checkbox
                       id={`custom-${menu}`}
@@ -972,7 +971,7 @@ export function ReviewWriteDialog({
                       className="flex-1 cursor-pointer"
                     >
                       {menu}{" "}
-                      <span className="text-xs text-blue-600">(추가됨)</span>
+                      <span className="text-xs text-primary">(추가됨)</span>
                     </Label>
                   </div>
                 ))}
@@ -995,7 +994,7 @@ export function ReviewWriteDialog({
                         type="button"
                         onClick={() => toggleMenu(menu)}
                         disabled={reviewBusy}
-                        className="ml-1 hover:bg-blue-200 rounded-full p-0.5"
+                        className="ml-1 hover:bg-primary/10 rounded-full p-1"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1027,7 +1026,7 @@ export function ReviewWriteDialog({
                 />
                 <Button
                   type="button"
-                  className="bg-black text-white hover:bg-gray-800"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
                   onClick={handleAddCustomMenu}
                   disabled={reviewBusy}
                 >
@@ -1040,13 +1039,13 @@ export function ReviewWriteDialog({
           {/* 방문 후기 */}
           <div className="border-t pt-6">
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
-                방문 후기 <span className="text-gray-500 text-sm">(필수)</span>
+              <h3 className="text-xl font-semibold text-foreground">
+                방문 후기 <span className="text-muted-foreground text-sm">(필수)</span>
               </h3>
             </div>
 
-            <div className="bg-gray-50 rounded-lg p-4 mb-4">
-              <p className="text-sm text-gray-600 mb-4">
+            <div className="bg-muted/50 rounded-lg p-4 mb-4">
+              <p className="text-sm text-muted-foreground mb-4">
                 음식, 서비스, 분위기, 위생상태 등의 방문 경험을 적어주세요.
               </p>
               <Textarea
@@ -1060,8 +1059,8 @@ export function ReviewWriteDialog({
                 required
               />
               <div className="flex justify-between items-center mt-2">
-                <div className="flex items-center text-xs text-gray-500">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white text-xs flex items-center justify-center mr-1">
+                <div className="flex items-center text-xs text-muted-foreground">
+                  <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mr-1">
                     i
                   </span>
                   {review.content.length}/1000자
@@ -1071,9 +1070,9 @@ export function ReviewWriteDialog({
           </div>
 
           {/* 편의시설 키워드 */}
-          <div className="bg-gray-50 rounded-xl p-4">
-            <h3 className="text-lg font-semibold mb-3 text-gray-900">
-              이 식당은 어떤 <span className="text-blue-600">편의시설</span>이
+          <div className="bg-muted/50 rounded-xl p-4">
+            <h3 className="text-xl font-semibold mb-3 text-foreground">
+              이 식당은 어떤 <span className="text-primary">편의시설</span>이
               있었나요? (복수 선택 가능)
             </h3>
             <div className="flex flex-wrap gap-2">
@@ -1089,7 +1088,7 @@ export function ReviewWriteDialog({
                   className={`px-4 py-2 rounded-full text-sm border transition-colors ${
                     selectedKeywords.includes(keyword)
                       ? "bg-blue-100 text-blue-800 border-blue-300"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                      : "bg-white text-muted-foreground border-input hover:bg-muted/50"
                   }`}
                   onClick={() => toggleKeyword(keyword, "restaurant")}
                   disabled={reviewBusy}
@@ -1118,7 +1117,7 @@ export function ReviewWriteDialog({
               />
               <Button
                 type="button"
-                className="mt-2 bg-black text-white hover:bg-gray-800"
+                className="mt-2 bg-primary text-primary-foreground hover:bg-primary/90"
                 onClick={handleAddCustomKeyword}
                 disabled={reviewBusy}
               >
@@ -1129,8 +1128,8 @@ export function ReviewWriteDialog({
 
           {/* 음식점 키워드 */}
           <div>
-            <h3 className="text-lg font-semibold mb-3 text-gray-900">
-              이 식당은 어떤 <span className="text-blue-600">방문목적</span>에
+            <h3 className="text-xl font-semibold mb-3 text-foreground">
+              이 식당은 어떤 <span className="text-primary">방문목적</span>에
               적합한가요? (복수 선택 가능)
             </h3>
             <div className="flex flex-wrap gap-2 mb-4">
@@ -1141,7 +1140,7 @@ export function ReviewWriteDialog({
                   className={`px-4 py-2 rounded-full text-sm border transition-colors ${
                     selectedAtmosphere.includes(keyword)
                       ? "bg-blue-100 text-blue-800 border-blue-300"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                      : "bg-white text-muted-foreground border-input hover:bg-muted/50"
                   }`}
                   onClick={() => toggleKeyword(keyword, "atmosphere")}
                   disabled={reviewBusy}
@@ -1151,8 +1150,8 @@ export function ReviewWriteDialog({
               ))}
             </div>
 
-            <h4 className="text-base font-semibold mb-3 text-gray-900">
-              이 식당의 <span className="text-blue-600">분위기</span>를
+            <h4 className="text-base font-semibold mb-3 text-foreground">
+              이 식당의 <span className="text-primary">분위기</span>를
               선택해주세요. (복수 선택 가능)
             </h4>
             <div className="flex flex-wrap gap-2">
@@ -1163,7 +1162,7 @@ export function ReviewWriteDialog({
                   className={`px-4 py-2 rounded-full text-sm border transition-colors ${
                     selectedAtmosphere.includes(desc)
                       ? "bg-pink-100 text-pink-800 border-pink-300"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                      : "bg-white text-muted-foreground border-input hover:bg-muted/50"
                   }`}
                   onClick={() => toggleKeyword(desc, "atmosphere")}
                   disabled={reviewBusy}
@@ -1177,19 +1176,19 @@ export function ReviewWriteDialog({
           {/* 음식·인테리어·외관 사진 섹션 */}
           <div className="border-t pt-6">
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
+              <h3 className="text-xl font-semibold text-foreground">
                 음식·인테리어·외관 사진{" "}
-                <span className="text-gray-500 text-sm">(선택)</span>
+                <span className="text-muted-foreground text-sm">(선택)</span>
               </h3>
             </div>
 
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center mb-4">
+            <div className="border-2 border-dashed border-input rounded-lg p-6 text-center mb-4">
               <div className="flex flex-col items-center">
-                <ImageIcon className="h-12 w-12 text-gray-400 mb-2" />
-                <p className="text-gray-600 mb-1">
+                <ImageIcon className="h-12 w-12 text-muted-foreground mb-2" />
+                <p className="text-muted-foreground mb-1">
                   본인이 직접 촬영하지 않은 사진
                 </p>
-                <p className="text-sm text-gray-500 mb-4">
+                <p className="text-sm text-muted-foreground mb-4">
                   1000*1000 미만 해상도의 사진은 등록없이 삭제될 수 있습니다.
                 </p>
                 <Input
@@ -1222,7 +1221,7 @@ export function ReviewWriteDialog({
                       alt={`미리보기 ${index + 1}`}
                       width={100}
                       height={100}
-                      className="object-cover rounded-lg border border-gray-200"
+                      className="object-cover rounded-lg border border-border"
                       unoptimized={shouldBeUnoptimized(100, 100, url)}
                     />
                     <button
@@ -1242,19 +1241,19 @@ export function ReviewWriteDialog({
           {/* 메뉴판·영업시간·주차 사진 섹션 */}
           <div className="border-t pt-6">
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
+              <h3 className="text-xl font-semibold text-foreground">
                 메뉴판·영업시간·주차 사진{" "}
-                <span className="text-gray-500 text-sm">(선택)</span>
+                <span className="text-muted-foreground text-sm">(선택)</span>
               </h3>
             </div>
 
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center mb-4">
+            <div className="border-2 border-dashed border-input rounded-lg p-6 text-center mb-4">
               <div className="flex flex-col items-center">
-                <ImageIcon className="h-12 w-12 text-gray-400 mb-2" />
-                <p className="text-gray-600 mb-1">
+                <ImageIcon className="h-12 w-12 text-muted-foreground mb-2" />
+                <p className="text-muted-foreground mb-1">
                   본인이 직접 촬영하지 않은 사진
                 </p>
-                <p className="text-sm text-gray-500 mb-4">
+                <p className="text-sm text-muted-foreground mb-4">
                   1000*1000 미만의 사진은 등록없이 삭제될 수 있습니다.
                 </p>
                 <Input
@@ -1289,7 +1288,7 @@ export function ReviewWriteDialog({
                       alt={`메뉴 미리보기 ${index + 1}`}
                       width={100}
                       height={100}
-                      className="object-cover rounded-lg border border-gray-200"
+                      className="object-cover rounded-lg border border-border"
                       unoptimized={shouldBeUnoptimized(100, 100, url)}
                     />
                     <button
@@ -1319,7 +1318,7 @@ export function ReviewWriteDialog({
             </Button>
             <Button
               type="submit"
-              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
+              className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={
                 submitting ||
                 uploadingImages ||

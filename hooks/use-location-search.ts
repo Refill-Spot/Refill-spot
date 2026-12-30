@@ -1,6 +1,6 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import type { PopularLocation } from "@/lib/geocoding";
 import { searchLocations, type LocationResult } from "@/lib/location-search";
 import { useRouter } from "next/navigation";
@@ -35,7 +35,6 @@ export function useLocationSearch({
   const [isLoading, setIsLoading] = useState(false);
   const radiusRef = useRef(5);
   const popularRequestRef = useRef<AbortController | null>(null);
-  const { toast } = useToast();
   const router = useRouter();
 
   const cancelPopularSearch = useCallback(() => {
@@ -112,7 +111,7 @@ export function useLocationSearch({
         setIsLoading(false);
       }
     },
-    [cancelPopularSearch, onCustomLocationSet, router, toast, onDialogClose],
+    [cancelPopularSearch, onCustomLocationSet, router, onDialogClose],
   );
 
   const handlePopularLocationSelect = useCallback(
@@ -166,7 +165,7 @@ export function useLocationSearch({
         }
       }
     },
-    [cancelPopularSearch, handlePlaceSelect, toast],
+    [cancelPopularSearch, handlePlaceSelect],
   );
 
   return {

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { FormattedReview } from "@/types/store";
@@ -35,7 +35,6 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const { user } = useAuth();
-  const { toast } = useToast();
   const { t } = useTranslation();
 
   // 리뷰 목록 조회
@@ -118,7 +117,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         setSubmitting(false);
       }
     },
-    [user, storeId, toast, fetchReviews],
+    [user, storeId, fetchReviews],
   );
 
   // 리뷰 수정
@@ -178,7 +177,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         setSubmitting(false);
       }
     },
-    [user, storeId, toast, fetchReviews],
+    [user, storeId, fetchReviews],
   );
 
   // 리뷰 삭제
@@ -231,7 +230,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
     } finally {
       setSubmitting(false);
     }
-  }, [user, storeId, toast, fetchReviews]);
+  }, [user, storeId, fetchReviews]);
 
   // 내 리뷰 찾기
   const findMyReview = useCallback(() => {
@@ -305,7 +304,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
     },
-    [user, toast, fetchReviews, t],
+    [user, fetchReviews, t],
   );
 
   // 리뷰 신고
@@ -355,7 +354,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
     },
-    [user, toast, t],
+    [user, t],
   );
 
   // 컴포넌트 마운트 시 리뷰 조회

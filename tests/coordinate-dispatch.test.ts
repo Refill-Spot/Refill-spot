@@ -8,7 +8,7 @@ import ts from "typescript";
 import { create } from "zustand";
 import type { StoreFilters } from "../hooks/use-stores";
 import { extractFiltersFromURL } from "../lib/api-utils";
-import { coordinateSchema } from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Coordinates = { latitude: number; longitude: number };
@@ -205,7 +205,7 @@ function loadStore(providerError?: Error) {
         return sentinel;
       },
     },
-    "@/lib/validations": { coordinateSchema },
+    "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/stores": { getStoreById: forbidden, mapStoreFromDb: forbidden },
     "@/lib/supabase/client": { supabaseBrowser: { from: forbidden } },
   });
@@ -224,9 +224,9 @@ function loadStoresHook(
   const t = (key: string) => key;
   const { useFetchStores } = loadModule("hooks/use-stores.ts", {
     react: harness.hooks,
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/hooks/use-translation": { useTranslation: () => ({ t }) },
-    "@/lib/validations": { coordinateSchema },
+    "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/api-utils": {
       fetchAllStores: async () => {
         calls.push({ kind: "all" });
@@ -414,10 +414,10 @@ function loadMapHook(query = "", providerError: string | null = null) {
     "hooks/use-map-view.ts",
     {
       react: harness.hooks,
-      "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+      "@/components/ui/use-toast": { toast },
       "@/hooks/use-translation": { useTranslation: () => ({ t }) },
       "@/lib/api-utils": { extractFiltersFromURL },
-      "@/lib/validations": { coordinateSchema },
+      "@/lib/coordinate-input": { parseCoordinates },
       "./use-stores": {
         useFetchStores: () => ({
           stores: [],
@@ -710,7 +710,7 @@ function loadMapPage(query = "lat=37&lng=127", providerFailure = false) {
         SheetHeader: "SheetHeader",
         SheetTitle: "SheetTitle",
       },
-      "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+      "@/components/ui/use-toast": { toast },
       "@/hooks/use-geolocation": { useGeolocation: () => ({}) },
       "@/hooks/use-media-query": { useMediaQuery: () => true },
       "@/lib/location-storage": {
@@ -723,7 +723,7 @@ function loadMapPage(query = "lat=37&lng=127", providerFailure = false) {
       "@/lib/map-selection": {
         reconcileSelectedStore: (selection: unknown) => selection,
       },
-      "@/lib/validations": { coordinateSchema },
+      "@/lib/coordinate-input": { parseCoordinates },
       "lucide-react": {
         List: "List",
         Loader2: "Loader2",
@@ -737,6 +737,8 @@ function loadMapPage(query = "lat=37&lng=127", providerFailure = false) {
       },
     },
     {
+      document: { activeElement: null },
+      HTMLElement: class {},
       setTimeout: () => 1,
       clearTimeout: () => {},
       fetch: async (url: string) => {
@@ -781,6 +783,7 @@ test("map page sends zero coordinates through the actual API URL and filter appl
   for (const coordinates of zeroPairs) {
     const harness = loadMapPage();
     await setImmediate();
+    harness.header().props.onFilterToggle();
     const panel = elements(harness.render()).find(
       (item) => item.type === "SearchFilters",
     );
@@ -811,6 +814,7 @@ test("map page sends zero coordinates through the actual API URL and filter appl
 test("map page falls back only for omitted coordinates, never explicit clearing or invalid coordinate pairs", async () => {
   const omitted = loadMapPage("lat=0&lng=0");
   await setImmediate();
+  omitted.header().props.onFilterToggle();
   elements(omitted.render())
     .find((item) => item.type === "SearchFilters")!
     .props.onApplyFilters({ categories: ["카페"], maxDistance: 2 }, "filters");
@@ -826,6 +830,7 @@ test("map page falls back only for omitted coordinates, never explicit clearing 
     await setImmediate();
     const originalCalls = harness.calls.length;
     const originalSaves = harness.saved.length;
+    harness.header().props.onFilterToggle();
     elements(harness.render())
       .find((item) => item.type === "SearchFilters")!
       .props.onApplyFilters(

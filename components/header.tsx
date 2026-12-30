@@ -114,8 +114,8 @@ export default function Header({
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-card">
-      <div className="w-full px-3 sm:px-6 lg:px-8">
-        <div className="relative flex min-h-20 w-full items-center py-4">
+      <div className="w-full px-3 sm:px-6">
+        <div className="relative flex min-h-16 w-full items-center py-2">
           {/* 데스크톱 헤더 */}
           <div className="hidden min-w-0 flex-1 lg:flex">
             <DesktopHeader
@@ -141,7 +141,7 @@ export default function Header({
           </div>
 
           {/* 사용자 메뉴 (공통) - 오른쪽 끝 */}
-          <div className="absolute right-0 top-4 flex h-11 shrink-0 items-center gap-2 lg:static lg:ml-4">
+          <div className="absolute right-0 top-2 flex h-11 shrink-0 items-center gap-2 lg:static lg:ml-4">
             {loading ? (
               <div className="flex items-center space-x-2">
                 <div className="relative">
@@ -180,7 +180,7 @@ export default function Header({
                       onClick={() => router.push("/profile")}
                       className="w-full flex items-center"
                     >
-                      <Settings className="h-4 w-4 mr-2 text-[#9C27B0]" />
+                      <Settings className="h-4 w-4 mr-2 text-primary" />
                       프로필 설정
                     </button>
                   </DropdownMenuItem>
@@ -198,7 +198,7 @@ export default function Header({
                       onClick={() => router.push("/favorites")}
                       className="w-full flex items-center"
                     >
-                      <Heart className="h-4 w-4 mr-2 text-[#FF5722]" />
+                      <Heart className="h-4 w-4 mr-2 text-primary" />
                       즐겨찾기한 가게 보기
                     </button>
                   </DropdownMenuItem>
@@ -216,7 +216,7 @@ export default function Header({
                       <DropdownMenuItem asChild>
                         <button
                           onClick={() => router.push("/admin/announcements")}
-                          className="w-full flex items-center text-blue-600"
+                          className="w-full flex items-center text-primary"
                         >
                           <Settings className="h-4 w-4 mr-2" />
                           공지사항 관리
@@ -225,7 +225,7 @@ export default function Header({
                       <DropdownMenuItem asChild>
                         <button
                           onClick={() => router.push("/admin/contacts")}
-                          className="w-full flex items-center text-blue-600"
+                          className="w-full flex items-center text-primary"
                         >
                           <Settings className="h-4 w-4 mr-2" />
                           문의 관리
@@ -234,7 +234,7 @@ export default function Header({
                       <DropdownMenuItem asChild>
                         <button
                           onClick={() => router.push("/admin/reviews")}
-                          className="w-full flex items-center text-blue-600"
+                          className="w-full flex items-center text-primary"
                         >
                           <MessageSquare className="h-4 w-4 mr-2" />
                           리뷰 관리
@@ -243,7 +243,7 @@ export default function Header({
                       <DropdownMenuItem asChild>
                         <button
                           onClick={() => router.push("/admin/stores")}
-                          className="w-full flex items-center text-blue-600"
+                          className="w-full flex items-center text-primary"
                         >
                           <Settings className="h-4 w-4 mr-2" />
                           매장 데이터 관리

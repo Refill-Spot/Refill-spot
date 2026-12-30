@@ -273,8 +273,8 @@ export default function AdminReviewsPage() {
   return (
     <div className="p-6 max-w-7xl mx-auto">
       <div className="mb-6">
-        <h1 className="text-3xl font-bold mb-2">리뷰 관리</h1>
-        <p className="text-gray-600">
+        <h1 className="text-2xl font-bold mb-2">리뷰 관리</h1>
+        <p className="text-muted-foreground">
           사용자 리뷰를 관리하고 신고된 리뷰를 처리할 수 있습니다.
         </p>
       </div>
@@ -304,16 +304,16 @@ export default function AdminReviewsPage() {
 
         <TabsContent value={activeTab} className="space-y-4">
           {loading ? (
-            <div className="text-center py-8">로딩 중...</div>
+            <div className="text-center py-6">로딩 중...</div>
           ) : reviews.length === 0 ? (
-            <div className="text-center py-8 text-gray-500">
+            <div className="text-center py-6 text-muted-foreground">
               {activeTab === "reported"
                 ? "신고된 리뷰가 없습니다."
                 : "리뷰가 없습니다."}
             </div>
           ) : (
             <>
-              <div className="mb-4 text-sm text-gray-600">
+              <div className="mb-4 text-sm text-muted-foreground">
                 총 {pagination.total}개의 리뷰 (페이지 {pagination.page})
               </div>
 
@@ -321,13 +321,13 @@ export default function AdminReviewsPage() {
                 {reviews.map((review) => (
                   <Card
                     key={review.id}
-                    className={`${pendingReportCount(review) > 0 ? "border-red-200 bg-red-50" : ""}`}
+                    className={`${pendingReportCount(review) > 0 ? "border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950" : ""}`}
                   >
                     <CardHeader className="pb-4">
                       <div className="flex flex-wrap justify-between items-start gap-2">
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <CardTitle className="text-lg">
+                            <CardTitle className="text-xl">
                               {review.stores?.name ?? "비공개 가게"}
                             </CardTitle>
                             {pendingReportCount(review) > 0 ? (
@@ -346,7 +346,7 @@ export default function AdminReviewsPage() {
                               )
                             )}
                           </div>
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-600">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
                             <div className="flex items-center gap-1">
                               <User className="h-4 w-4" />
                               {review.profiles.username}
@@ -364,7 +364,7 @@ export default function AdminReviewsPage() {
                         </div>
                         <div className="flex items-center gap-2">
                           {renderStars(review.rating)}
-                          <span className="text-sm text-gray-600">
+                          <span className="text-sm text-muted-foreground">
                             ({review.rating})
                           </span>
                         </div>
@@ -373,7 +373,7 @@ export default function AdminReviewsPage() {
 
                     <CardContent className="space-y-4">
                       {review.content && (
-                        <p className="text-gray-700 leading-relaxed">
+                        <p className="text-foreground leading-relaxed">
                           {review.content}
                         </p>
                       )}
@@ -396,7 +396,7 @@ export default function AdminReviewsPage() {
 
                       {review.review_reports &&
                         review.review_reports.length > 0 && (
-                          <div className="rounded-lg border bg-white p-3">
+                          <div className="rounded-lg border bg-card p-3">
                             <h3 className="text-sm font-medium mb-2">
                               신고 내용
                             </h3>
@@ -411,12 +411,12 @@ export default function AdminReviewsPage() {
                                     <span className="font-medium">
                                       {reportReasonLabel(report.reason)}
                                     </span>
-                                    <span className="text-gray-600">
+                                    <span className="text-muted-foreground">
                                       {formatDate(report.created_at)}
                                     </span>
                                   </div>
                                   {report.description && (
-                                    <p className="mt-1 text-gray-700 whitespace-pre-wrap break-words">
+                                    <p className="mt-1 text-foreground whitespace-pre-wrap break-words">
                                       {report.description}
                                     </p>
                                   )}
@@ -427,7 +427,7 @@ export default function AdminReviewsPage() {
                         )}
 
                       <div className="flex flex-wrap justify-between items-center gap-2 pt-4 border-t">
-                        <div className="text-xs text-gray-500">
+                        <div className="text-xs text-muted-foreground">
                           리뷰 ID: {review.id}
                         </div>
                         <div className="flex gap-2">

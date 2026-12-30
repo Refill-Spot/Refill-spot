@@ -55,11 +55,11 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F5F5F5] px-4">
+    <div className="min-h-screen flex items-center justify-center bg-muted/60 py-6 px-4">
       <div className="w-full max-w-md">
         <Link
           href="/login"
-          className="inline-flex items-center mb-4 text-[#2196F3] hover:underline"
+          className="inline-flex items-center mb-4 text-primary hover:underline"
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           로그인으로 돌아가기
@@ -101,7 +101,7 @@ export default function ForgotPasswordPage() {
               {!submitted && (
                 <Button
                   type="submit"
-                  className="w-full bg-[#FF5722] hover:bg-[#E64A19]"
+                  className="w-full bg-primary hover:bg-primary/90"
                   disabled={loading}
                 >
                   {loading ? "처리 중..." : "비밀번호 재설정 요청"}

@@ -68,7 +68,7 @@ export default function ClientSearchPage() {
   }, []);
 
   return (
-    <main className="flex flex-col h-screen bg-[#F5F5F5]">
+    <main className="flex h-dvh flex-col bg-muted/60">
       <Header
         onSearch={searchStores}
         onLocationRequest={getCurrentLocation}
@@ -78,15 +78,15 @@ export default function ClientSearchPage() {
 
       <div className="flex flex-1 overflow-hidden">
         {/* 왼쪽 사이드바 - 가게 목록 */}
-        <aside className="hidden lg:block w-[28rem] border-r border-gray-200 overflow-y-auto bg-white">
+        <aside className="hidden w-[24rem] shrink-0 lg:block xl:w-[26rem] border-r border-border overflow-y-auto bg-white">
           <div className="h-full flex flex-col">
             {/* 가게 목록 헤더 */}
-            <div className="p-4 border-b border-gray-200 bg-gray-50">
-              <h3 className="font-semibold text-gray-900">가게 목록</h3>
+            <div className="flex flex-wrap items-baseline gap-x-2 border-b bg-muted/40 px-4 py-3">
+              <h3 className="text-xl font-semibold text-foreground">가게 목록</h3>
               {stores.length > 0 && (
-                <p className="text-sm text-gray-600 mt-1">
+                <p className="text-sm text-muted-foreground mt-1">
                   총{" "}
-                  <span className="font-semibold text-[#FF5722]">
+                  <span className="font-semibold text-primary">
                     {stores.length}
                   </span>
                   개의 가게
@@ -99,8 +99,8 @@ export default function ClientSearchPage() {
               {loading ? (
                 <div className="flex items-center justify-center h-full">
                   <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#FF5722] mx-auto mb-4"></div>
-                    <p className="text-gray-600">검색 중...</p>
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+                    <p className="text-muted-foreground">검색 중...</p>
                   </div>
                 </div>
               ) : error ? (
@@ -109,7 +109,7 @@ export default function ClientSearchPage() {
                     <p className="text-red-500 mb-4">{error}</p>
                     <button
                       onClick={() => window.location.reload()}
-                      className="px-4 py-2 bg-[#FF5722] text-white rounded-md hover:bg-[#E64A19]"
+                      className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90"
                     >
                       다시 시도
                     </button>
@@ -129,13 +129,13 @@ export default function ClientSearchPage() {
         {/* 필터 패널 */}
         {isFilterOpen && (
           <div className="fixed inset-0 z-50 bg-black bg-opacity-50">
-            <div className="lg:w-96 w-80 h-full bg-white overflow-y-auto">
-              <div className="sticky top-0 bg-white border-b border-gray-200 p-4 flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-gray-900">필터</h2>
+            <div className="flex h-full w-80 max-w-full flex-col bg-card lg:w-96">
+              <div className="flex shrink-0 items-center justify-between border-b px-4 py-2">
+                <h2 className="text-xl font-semibold text-foreground">필터</h2>
                 <button
                   onClick={() => setIsFilterOpen(false)}
                   aria-label="필터 닫기"
-                  className="text-gray-500 hover:text-gray-700"
+                  className="grid h-10 w-10 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   <svg
                     className="w-6 h-6"
@@ -153,6 +153,7 @@ export default function ClientSearchPage() {
                 </button>
               </div>
               <SearchFilters
+                showHeading={false}
                 userLocation={userLocation}
                 onApplyFilters={() => setIsFilterOpen(false)}
               />
@@ -161,11 +162,11 @@ export default function ClientSearchPage() {
         )}
 
         {/* 메인 콘텐츠 영역 - 지도 */}
-        <div className="flex-1 relative">
+        <div className="relative min-w-0 flex-1 [--map-action-top:4rem] lg:[--map-action-top:1rem]">
           {/* 상단 필터 버튼 */}
-          <div className="absolute top-4 left-4 z-10">
+          <div className="absolute left-16 top-4 z-10 md:left-4">
             <button
-              className="lg:hidden px-4 py-2 bg-white border-2 border-[#FF5722] text-[#FF5722] rounded-md text-sm font-medium hover:bg-[#FF5722] hover:text-white transition-colors duration-200 flex items-center gap-2 shadow-sm"
+              className="flex h-10 items-center gap-2 rounded-md border border-primary bg-card px-3 text-sm font-semibold text-primary shadow-sm hover:bg-primary hover:text-primary-foreground lg:hidden"
               onClick={() => setIsFilterOpen(!isFilterOpen)}
             >
               <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
@@ -181,10 +182,10 @@ export default function ClientSearchPage() {
 
           {/* 결과 요약 */}
           {stores.length > 0 && (
-            <div className="absolute top-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-2 rounded-lg shadow-sm border z-10">
-              <p className="text-sm text-gray-700">
+            <div className="absolute right-4 top-4 z-10 flex min-h-10 max-w-[calc(100%_-_11rem)] items-center rounded-md border bg-card px-3 py-2 shadow-sm">
+              <p className="text-sm text-foreground">
                 총{" "}
-                <span className="font-semibold text-[#FF5722]">
+                <span className="font-semibold text-primary">
                   {stores.length}
                 </span>
                 개의 가게 표시
@@ -206,18 +207,18 @@ export default function ClientSearchPage() {
           {loading && (
             <p
               role="status"
-              className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded bg-white px-4 py-2 text-sm text-gray-600 shadow"
+              className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded bg-white px-4 py-2 text-sm text-muted-foreground shadow"
             >
               검색 중...
             </p>
           )}
           {error && !loading && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center bg-gray-100">
+            <div className="absolute inset-0 z-40 flex items-center justify-center bg-muted">
               <div className="text-center">
                 <p className="text-red-500 mb-4">가게를 불러올 수 없습니다</p>
                 <button
                   onClick={() => window.location.reload()}
-                  className="px-4 py-2 bg-[#FF5722] text-white rounded-md hover:bg-[#E64A19] transition-colors"
+                  className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
                 >
                   다시 시도
                 </button>

@@ -342,6 +342,7 @@ function loadMap(initial: Record<string, any> = {}) {
   const movements: Coordinates[] = [];
   const searches: Coordinates[] = [];
   const toasts: unknown[] = [];
+  const toast = (message: unknown) => toasts.push(message);
   const timers = new Map<number, { callback: () => void; delay: number }>();
   const observers: Array<{ callback: () => void; disconnected: boolean }> = [];
   let nextTimer = 0;
@@ -362,7 +363,7 @@ function loadMap(initial: Record<string, any> = {}) {
     react: hooks.hooks,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "@/components/ui/button": { Button: "Button" },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/hooks/use-geolocation": {
       useGeolocation: () => geolocation,
     },
@@ -385,7 +386,6 @@ function loadMap(initial: Record<string, any> = {}) {
     ),
     "next/link": { default: "Link" },
   };
-  const toast = (message: unknown) => toasts.push(message);
   const geolocation = {
     getCurrentPosition() {
       const request = deferred<Coordinates>();

@@ -10,8 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Separator } from "@/components/ui/separator";
 import { CalendarDays, User, AlertCircle, ArrowLeft, Home, Map } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { ko } from "date-fns/locale";
+import { announcementDate } from "@/lib/announcement-date";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -38,22 +37,6 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
 
   const { announcement, loading, error, refetch } = useAnnouncement(paramsLoaded ? id : "");
 
-  const formatDate = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy년 MM월 dd일", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const formatDateTime = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy-MM-dd HH:mm", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
-
   const formatContent = (content: string) => {
     // 간단한 마크다운 스타일 지원
     return content
@@ -67,7 +50,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
 
   if (!paramsLoaded || loading) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <div className="mb-6">
             <Skeleton className="h-10 w-32 mb-4" />
@@ -100,7 +83,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
 
   if (error) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <div className="mb-6">
             <Button
@@ -108,7 +91,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
               onClick={() => router.back()}
               className="mb-4"
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4" />
               돌아가기
             </Button>
           </div>
@@ -130,7 +113,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
 
   if (!announcement) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <div className="mb-6">
             <Button
@@ -138,7 +121,7 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
               onClick={() => router.back()}
               className="mb-4"
             >
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4" />
               돌아가기
             </Button>
           </div>
@@ -161,34 +144,34 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#FF5722]/5 via-white to-orange-50">
-      <div className="container mx-auto px-4 py-8">
+    <div className="min-h-screen bg-muted/50">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           {/* 네비게이션 */}
           <div className="mb-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex gap-2">
+            <div className="flex flex-col items-start justify-between gap-3 md:flex-row md:items-center">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   variant="ghost"
                   onClick={() => router.back()}
-                  className="text-black hover:text-black hover:bg-gray-100"
+                  className="px-2 text-foreground hover:bg-muted"
                 >
-                  <ArrowLeft className="h-4 w-4 mr-2" />
+                  <ArrowLeft className="h-4 w-4" />
                   돌아가기
                 </Button>
-                <Button variant="ghost" asChild className="text-black hover:text-black hover:bg-gray-100">
+                <Button variant="ghost" asChild className="px-2 text-foreground hover:bg-muted">
                   <Link href="/map">
-                    <Home className="h-4 w-4 mr-2" />
+                    <Home className="h-4 w-4" />
                     지도로 돌아가기
                   </Link>
                 </Button>
               </div>
-              <nav className="text-sm text-muted-foreground">
-                <Link href="/map" className="hover:text-[#FF5722] transition-colors">
+              <nav className="min-w-0 text-sm leading-relaxed text-muted-foreground">
+                <Link href="/map" className="hover:text-primary transition-colors">
                   홈
                 </Link>
                 <span className="mx-2">/</span>
-                <Link href="/announcements" className="hover:text-[#FF5722] transition-colors">
+                <Link href="/announcements" className="hover:text-primary transition-colors">
                   공지사항
                 </Link>
                 <span className="mx-2">/</span>
@@ -200,16 +183,16 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
           </div>
 
           {/* 공지사항 상세 */}
-          <Card className="bg-white/80 backdrop-blur-sm border-l-4 border-l-[#FF5722] shadow-lg">
-            <CardHeader className="border-b border-[#FF5722]/10">
+          <Card className="border-border">
+            <CardHeader className="border-b border-primary/10">
               <div className="flex items-start justify-between">
-                <div className="flex-1">
-                  <div className="flex items-center gap-3 mb-4">
-                    <CardTitle className="text-3xl leading-tight text-black">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-3 flex flex-wrap items-start gap-2">
+                    <CardTitle className="min-w-[min(100%,12rem)] flex-1 text-xl text-foreground sm:text-2xl">
                       {announcement.title}
                     </CardTitle>
                     {announcement.is_important && (
-                      <Badge className="bg-gradient-to-r from-[#FF5722] to-red-600 text-white border-0">
+                      <Badge className="shrink-0 whitespace-nowrap bg-destructive text-destructive-foreground border-0">
                         중요
                       </Badge>
                     )}
@@ -219,15 +202,15 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
                       </Badge>
                     )}
                   </div>
-                  <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                     <div className="flex items-center gap-1">
-                      <User className="h-4 w-4 text-[#FF5722]" />
+                      <User className="h-4 w-4 text-primary" />
                       {announcement.profiles?.username || "관리자"}
                     </div>
                     {announcement.published_at && (
                       <div className="flex items-center gap-1">
-                        <CalendarDays className="h-4 w-4 text-orange-500" />
-                        {formatDate(announcement.published_at)}
+                        <CalendarDays className="h-4 w-4 text-primary" />
+                        {announcementDate(announcement.published_at, "ko")}
                       </div>
                     )}
                   </div>
@@ -245,24 +228,24 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
           </Card>
 
           {/* 하단 네비게이션 */}
-          <div className="mt-8 flex justify-between items-center">
+          <div className="mt-6 flex justify-between items-center">
             <Button 
               asChild 
               variant="outline"
-              className="border-[#FF5722] text-[#FF5722] hover:bg-[#FF5722] hover:text-white transition-colors"
+              className="border-primary text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
             >
               <Link href="/announcements">
-                <ArrowLeft className="h-4 w-4 mr-2" />
+                <ArrowLeft className="h-4 w-4" />
                 목록으로
               </Link>
             </Button>
             
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button 
                 onClick={refetch} 
                 variant="ghost" 
                 size="sm"
-                className="text-[#FF5722] hover:text-[#FF5722] hover:bg-[#FF5722]/10"
+                className="text-primary hover:text-primary hover:bg-primary/10"
               >
                 새로고침
               </Button>
@@ -270,13 +253,13 @@ export default function AnnouncementDetailPage({ params }: AnnouncementDetailPag
           </div>
 
           {/* 공지사항 메타 정보 */}
-          <Card className="mt-6 bg-gradient-to-r from-[#FF5722]/5 to-orange-100/50 border-[#FF5722]/20">
+          <Card className="mt-6 bg-primary/5 border-primary/20">
             <CardContent className="pt-6">
               <div className="text-sm text-muted-foreground">
                 {announcement.published_at && (
                   <div className="flex items-center gap-2">
-                    <CalendarDays className="h-4 w-4 text-[#FF5722]" />
-                    <strong>게시일:</strong> {formatDateTime(announcement.published_at)}
+                    <CalendarDays className="h-4 w-4 text-primary" />
+                    <strong>게시일:</strong> {announcementDate(announcement.published_at, "minute")}
                   </div>
                 )}
               </div>

@@ -273,7 +273,7 @@ function loadUi(
     "@/hooks/use-translation": {
       useTranslation: () => ({ t: translate, locale: "ko" }),
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/utils": utils,
     "@/lib/logger": { logger: { error: () => {} } },

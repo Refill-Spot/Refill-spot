@@ -9,7 +9,7 @@ import { create } from "zustand";
 import type { useStoreStore } from "../lib/store";
 import * as businessHours from "../lib/business-hours";
 import { getSafeReturnUrl } from "../lib/utils";
-import * as validations from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type StoreHook = typeof useStoreStore;
 type QueryResult = { data: any; error: unknown };
@@ -100,7 +100,7 @@ function loadModule(
   return exported;
 }
 
-function loadStore() {
+function loadStore(onLoadMapper?: () => void) {
   const plans: QueryPlan[] = [];
   const calls: QueryCall[] = [];
   const supabase = {
@@ -154,14 +154,15 @@ function loadStore() {
   };
   const { useStoreStore: store } = loadModule("lib/store.ts", {
     zustand: { create },
-    "@/lib/validations": validations,
+    "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/supabase/client": { supabaseBrowser: supabase },
     "@/lib/api-utils": {
       fetchAllStores: unexpected,
       fetchFilteredStores: unexpected,
     },
-    "@/lib/stores": {
-      mapStoreFromDb: (row: any) => ({ ...row }),
+    get "@/lib/stores"() {
+      onLoadMapper?.();
+      return { mapStoreFromDb: (row: any) => ({ ...row }) };
     },
   }) as { useStoreStore: StoreHook };
   return { store, plans, calls };
@@ -190,6 +191,34 @@ function savedStore(id: number, name = `Store ${id}`) {
     rating: {},
   };
 }
+
+test("empty favorites skip the mapper and a failed import can be retried", async () => {
+  let imports = 0;
+  const { store, plans } = loadStore(() => {
+    if (++imports === 1) {
+      throw new Error("Mapper unavailable");
+    }
+  });
+  store.getState().setFavoritesOwner("A");
+  plans.push({ table: "favorites", result: success([]) });
+  await store.getState().fetchFavorites("A");
+  assert.equal(imports, 0);
+
+  for (let i = 0; i < 2; i++) {
+    plans.push(
+      { table: "favorites", result: success([{ store_id: 1 }]) },
+      { table: "stores", result: success([savedStore(1)]) },
+    );
+  }
+  await store.getState().fetchFavorites("A");
+  assert.equal(favoriteState(store).loading, false);
+  assert.equal(favoriteState(store).error, "Mapper unavailable");
+  assert.deepEqual(favoriteState(store).ids, []);
+
+  await store.getState().fetchFavorites("A");
+  assert.equal(favoriteState(store).error, null);
+  assert.deepEqual(favoriteState(store).ids, [1]);
+});
 
 for (const staleOutcome of ["success", "error", "rejection"] as const) {
   for (const finishCurrentFirst of [false, true]) {
@@ -552,7 +581,7 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
     "@/hooks/use-pwa-detection": {
       usePWADetection: () => ({ navigateConditionally: () => {} }),
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/lib/store": {
       useStoreStore: Object.assign(() => store.getState(), {
         getState: store.getState,
@@ -848,7 +877,7 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
         }
       },
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast: () => {} }) },
+    "@/components/ui/use-toast": { toast: () => {} },
     "@/lib/logger": { authLogger: { error: () => {}, debug: () => {} } },
     "@/lib/store": { useStoreStore: store },
     "@/lib/supabase/client": { supabaseBrowser: supabase },
@@ -919,24 +948,28 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
   };
 }
 
-test("Google login from localhost requests a callback on the same port and preserves the original store", async () => {
-  const { store } = loadStore();
-  const destination = "/store/2087?tab=reviews";
-  const auth = loadAuth(
-    store,
-    `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
-  );
-  await auth.render().signInWithGoogle();
-  assert.equal(auth.oauthRequests.length, 1);
-  const [request] = auth.oauthRequests;
-  assert.equal(request.provider, "google");
-  const redirect = new URL(request.options.redirectTo);
-  assert.equal(
-    redirect.origin + redirect.pathname,
-    "http://localhost:3100/auth/callback",
-  );
-  assert.equal(redirect.searchParams.get("returnUrl"), destination);
-});
+for (const provider of ["google", "kakao"] as const) {
+  test(`${provider} login keeps the local callback port and original store`, async () => {
+    const { store } = loadStore();
+    const destination = "/store/2087?tab=reviews";
+    const auth = loadAuth(
+      store,
+      `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
+    );
+    const { signInWithGoogle, signInWithKakao } = auth.render();
+    const signIn = provider === "google" ? signInWithGoogle : signInWithKakao;
+    await signIn();
+    assert.equal(auth.oauthRequests.length, 1);
+    const [request] = auth.oauthRequests;
+    assert.equal(request.provider, provider);
+    const redirect = new URL(request.options.redirectTo);
+    assert.equal(
+      redirect.origin + redirect.pathname,
+      "http://localhost:3100/auth/callback",
+    );
+    assert.equal(redirect.searchParams.get("returnUrl"), destination);
+  });
+}
 
 test("AuthContext clears favorites before publishing changed/null user and before signout resolves", async () => {
   const { store } = loadStore();

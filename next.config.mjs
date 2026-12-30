@@ -50,6 +50,19 @@ const nextConfig = {
     // Both App Router entries render the same map. Share their modules
     // without changing either route, server output or development bundles.
     if (!isServer && !dev) {
+      // Every page already loads the root layout. Keep its shared modules in
+      // one chunk rather than repeating them in each page's client entry.
+      config.optimization.splitChunks.cacheGroups.layoutShared = {
+        name: "layout-shared",
+        chunks: /^app\/(?:layout|(?:.*\/)?page)$/,
+        test: (module, { chunkGraph }) =>
+          Array.from(chunkGraph.getModuleChunksIterable(module)).some(
+            (chunk) => chunk.name === "app/layout",
+          ),
+        minChunks: 2,
+        priority: 20,
+        enforce: true,
+      };
       config.optimization.splitChunks.cacheGroups.homeMap = {
         chunks: /^app\/(?:map\/)?page$/,
         // Keep dependencies used by other routes in Next's vendor chunks.

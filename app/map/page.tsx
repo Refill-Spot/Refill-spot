@@ -114,10 +114,14 @@ function HomeContent() {
   const activeQueryRef = useRef<StoreQuery | null>(null);
   const pendingRequestRef = useRef<{ cancel: () => void } | null>(null);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [filterUsesSheet, setFilterUsesSheet] = useState(false);
+  // 처음 열기 전에는 패널을 만들지 않고, 닫을 때는 애니메이션과 포커스 복귀를 유지한다.
+  const [filterUsesSheet, setFilterUsesSheet] = useState<boolean | null>(null);
   const [isResultsExpanded, setIsResultsExpanded] = useState(false);
   const [isMapExpanded, setIsMapExpanded] = useState(false);
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  // 두 레이아웃을 모두 사용한 뒤에는 각각의 스크롤과 사진 상태를 보존한다.
+  const [keepBothLists, setKeepBothLists] = useState(false);
+  const onLayoutChange = useCallback(() => setKeepBothLists(true), []);
+  const isDesktop = useMediaQuery("(min-width: 1024px)", onLayoutChange);
   const filterTriggerRef = useRef<HTMLElement | null>(null);
   const resultsToggleRef = useRef<HTMLButtonElement | null>(null);
   const mobileResultsRef = useRef<HTMLDivElement | null>(null);
@@ -1063,10 +1067,7 @@ function HomeContent() {
                 <h1 className="text-xl font-semibold tracking-tight">
                   무한리필 가게
                 </h1>
-                <p
-                  className="text-sm font-semibold text-primary"
-                  role="status"
-                >
+                <p className="text-sm font-semibold text-primary" role="status">
                   {loading
                     ? "불러오는 중"
                     : error
@@ -1084,7 +1085,7 @@ function HomeContent() {
                 필터
               </Button>
             </div>
-            {ResultsContent}
+            {(isDesktop || keepBothLists || loading || error) && ResultsContent}
           </aside>
 
           <div className="relative isolate min-w-0 flex-1">
@@ -1173,14 +1174,15 @@ function HomeContent() {
                 hidden={isMapExpanded && !isResultsExpanded}
               >
                 <div className="flex h-full min-h-0 flex-col">
-                  {ResultsContent}
+                  {(!isDesktop || keepBothLists || loading || error) &&
+                    ResultsContent}
                 </div>
               </div>
             </section>
           </div>
         </div>
 
-        {filterUsesSheet ? (
+        {filterUsesSheet === null ? null : filterUsesSheet ? (
           <Sheet open={isFilterOpen} onOpenChange={setIsFilterOpen}>
             <SheetContent
               side="left"

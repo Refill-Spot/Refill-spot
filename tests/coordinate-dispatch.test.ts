@@ -737,6 +737,8 @@ function loadMapPage(query = "lat=37&lng=127", providerFailure = false) {
       },
     },
     {
+      document: { activeElement: null },
+      HTMLElement: class {},
       setTimeout: () => 1,
       clearTimeout: () => {},
       fetch: async (url: string) => {
@@ -781,6 +783,7 @@ test("map page sends zero coordinates through the actual API URL and filter appl
   for (const coordinates of zeroPairs) {
     const harness = loadMapPage();
     await setImmediate();
+    harness.header().props.onFilterToggle();
     const panel = elements(harness.render()).find(
       (item) => item.type === "SearchFilters",
     );
@@ -811,6 +814,7 @@ test("map page sends zero coordinates through the actual API URL and filter appl
 test("map page falls back only for omitted coordinates, never explicit clearing or invalid coordinate pairs", async () => {
   const omitted = loadMapPage("lat=0&lng=0");
   await setImmediate();
+  omitted.header().props.onFilterToggle();
   elements(omitted.render())
     .find((item) => item.type === "SearchFilters")!
     .props.onApplyFilters({ categories: ["카페"], maxDistance: 2 }, "filters");
@@ -826,6 +830,7 @@ test("map page falls back only for omitted coordinates, never explicit clearing 
     await setImmediate();
     const originalCalls = harness.calls.length;
     const originalSaves = harness.saved.length;
+    harness.header().props.onFilterToggle();
     elements(harness.render())
       .find((item) => item.type === "SearchFilters")!
       .props.onApplyFilters(

@@ -161,7 +161,9 @@ const hongdae = "lat=37.557&lng=126.924&source=manual&searchLocation=홍대";
 function loadMapPage(
   query = `${hongdae}&categories=고기`,
   savedLocation: { lat: number; lng: number; source: string } | null = null,
+  desktop = true,
 ) {
+  let onLayoutChange: (() => void) | undefined;
   const harness = hookHarness();
   let searchParams = new URLSearchParams(query);
   const timers = new Map<number, { callback: () => void; delay: number }>();
@@ -209,7 +211,12 @@ function loadMapPage(
     },
     "@/components/ui/use-toast": { toast },
     "@/hooks/use-geolocation": { useGeolocation: () => ({}) },
-    "@/hooks/use-media-query": { useMediaQuery: () => true },
+    "@/hooks/use-media-query": {
+      useMediaQuery: (_query: string, onChange?: () => void) => {
+        onLayoutChange = onChange;
+        return desktop;
+      },
+    },
     "@/lib/location-storage": {
       getUserLocation: () => savedLocation,
       isLocationValid: () => savedLocation !== null,
@@ -335,6 +342,10 @@ function loadMapPage(
     element,
     button,
     snapshot,
+    switchLayout: () => {
+      desktop = !desktop;
+      onLayoutChange?.();
+    },
     cleanup: harness.cleanup,
     setQuery: (query: string) => {
       searchParams = new URLSearchParams(query);
@@ -650,6 +661,7 @@ test("more belongs to the directly applied query, not stale URL filters", async 
   const page = loadMapPage();
   page.requests[0].succeed(rows(2), true);
   await page.flush();
+  page.element("Header").props.onFilterToggle();
   page.element("SearchFilters").props.onApplyFilters(
     {
       latitude: 37.56,
@@ -689,6 +701,7 @@ test("applying or resetting panel filters reuses the saved center; explicit same
     page.toasts.at(-1)?.description,
     "이전에 설정한 위치 주변의 가게를 표시합니다.",
   );
+  page.element("Header").props.onFilterToggle();
   const panel = () => page.element("SearchFilters").props;
   assert.equal(panel().locationSource, "manual");
   const mapLocation = page.element("KakaoMap").props.userLocation;
@@ -895,4 +908,29 @@ test("a change made before the previous URL change lands builds on it", async ()
   assert.equal(last().categories, "한식,고기");
   page.cleanup();
   await setImmediate();
+});
+
+test("map mounts one results list and opens the correct filter without refetching on resize", async () => {
+  for (const desktop of [false, true]) {
+    const page = loadMapPage("", null, desktop);
+    page.requests[0].succeed(rows(2));
+    const nodes = async (type: string) =>
+      elements(await page.flush()).filter((item) => item.type === type);
+    assert.equal((await nodes("StoreList")).length, 1);
+    assert.equal((await nodes("SearchFilters")).length, 0);
+    page.element("Header").props.onFilterToggle();
+    const first = desktop ? "Sheet" : "Drawer";
+    const second = desktop ? "Drawer" : "Sheet";
+    assert.equal(page.element(first).props.open, true);
+    assert.equal((await nodes("SearchFilters")).length, 1);
+    page.switchLayout();
+    assert.equal((await nodes("StoreList")).length, 2);
+    assert.equal(page.element(first).props.open, true);
+    page.element(first).props.onOpenChange(false);
+    assert.equal(page.element(first).props.open, false);
+    page.element("Header").props.onFilterToggle();
+    assert.equal(page.element(second).props.open, true);
+    assert.equal(page.requests.length, 1);
+    page.cleanup();
+  }
 });

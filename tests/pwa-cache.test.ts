@@ -454,7 +454,26 @@ test("Serwist next config retains registration, build checks and existing webpac
   assert.equal(webpack.optimization.splitChunks.cacheGroups.custom, true);
   assert.equal(webpack.optimization.splitChunks.cacheGroups.default, false);
   assert.equal(webpack.optimization.splitChunks.cacheGroups.vendors, false);
-  const { homeMap } = webpack.optimization.splitChunks.cacheGroups;
+  const { homeMap, layoutShared } =
+    webpack.optimization.splitChunks.cacheGroups;
+  assert.equal(layoutShared.minChunks, 2);
+  assert.equal(layoutShared.chunks.test("app/layout"), true);
+  assert.equal(layoutShared.chunks.test("app/page"), true);
+  assert.equal(layoutShared.chunks.test("app/store/[id]/page"), true);
+  assert.equal(layoutShared.chunks.test("app/api/stores/route"), false);
+  const entryContext = (...names: string[]) => ({
+    chunkGraph: {
+      getModuleChunksIterable: () => new Set(names.map((name) => ({ name }))),
+    },
+  });
+  assert.equal(
+    layoutShared.test({}, entryContext("app/layout", "app/page")),
+    true,
+  );
+  assert.equal(
+    layoutShared.test({}, entryContext("app/page", "app/map/page")),
+    false,
+  );
   assert.equal(homeMap.minChunks, 2);
   const chunkContext = (count: number) => ({
     chunkGraph: { getNumberOfModuleChunks: () => count },
@@ -472,11 +491,12 @@ test("Serwist next config retains registration, build checks and existing webpac
     { isServer: true, dev: false },
     { isServer: false, dev: true },
   ]) {
-    assert.equal(
-      config.webpack({ optimization: {} }, options).optimization.splitChunks
-        .cacheGroups.homeMap,
-      undefined,
-    );
+    const groups: Record<string, unknown> = config.webpack(
+      { optimization: {} },
+      options,
+    ).optimization.splitChunks.cacheGroups;
+    assert.equal(groups.homeMap, undefined);
+    assert.equal(groups.layoutShared, undefined);
   }
 });
 

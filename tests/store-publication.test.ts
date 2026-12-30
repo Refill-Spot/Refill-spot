@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
+import * as favoriteQuery from "../lib/favorite-query";
 import * as reviewImages from "../lib/review-images";
 import * as reviewSummary from "../lib/review-summary";
 import * as storeReviewSummary from "../lib/store-review-summary";
@@ -187,6 +188,7 @@ function loadRoute(path: string, options: Options = {}) {
   };
   const dependencies: Record<string, unknown> = {
     "@/lib/api-response": apiResponse,
+    "@/lib/favorite-query": favoriteQuery,
     "@/lib/review-images": reviewImages,
     "@/lib/review-summary": reviewSummary,
     "@/lib/store-review-summary": storeReviewSummary,

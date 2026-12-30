@@ -323,3 +323,59 @@ test("empty and full batches work, invalid or oversized arrays fail", () => {
     );
   }
 });
+
+test("favorite cards use only the caller's published rows, preserving hidden saves and other owners", () => {
+  // The base favorites SELECT/DELETE policies are managed outside the migrations.
+  // Model them only inside this disposable transaction.
+  const a = sql("select md5('1')::uuid");
+  const b = sql("select md5('2')::uuid");
+  const visible = `
+    select f.id, f.store_id
+    from public.favorites f join public.stores s on s.id = f.store_id
+    order by f.id desc`;
+  const cards = `
+    with page as (${visible} limit 2)
+    select p.id, r.store_id, r.review_count, r.avg_rating
+    from page p join ${rpc}(array(select store_id from page)) r on r.store_id = p.store_id
+    order by p.id desc;`;
+
+  assert.equal(
+    sql(`
+    begin;
+    insert into public.favorites (id, user_id, store_id)
+      values (10,'${a}',1), (11,'${a}',2), (12,'${a}',5), (13,'${a}',3), (14,'${b}',4);
+    alter table public.favorites enable row level security;
+    grant select, delete on public.favorites to authenticated;
+    grant select on public.favorites to anon;
+    create policy favorites_read on public.favorites for select to authenticated
+      using (user_id = current_setting('test.favorite_owner')::uuid);
+    create policy favorites_delete on public.favorites for delete to authenticated
+      using (user_id = current_setting('test.favorite_owner')::uuid);
+    set local role anon;
+    select count(*) from public.favorites;
+    set local role authenticated;
+    set local test.favorite_owner = '${a}';
+    ${cards}
+    select * from (${visible}) v where id < 11;
+    delete from public.favorites where id = 14 returning id;
+    delete from public.favorites where id = 11 returning id;
+    set local test.favorite_owner = '${b}';
+    ${cards}
+    reset role;
+    select id from public.favorites order by id;
+    rollback;
+  `),
+    [
+      "0",
+      "12|5|10001|4.6",
+      "11|2|0|",
+      "10|1",
+      "11",
+      "14|4|1001|1.1",
+      "10",
+      "12",
+      "13",
+      "14",
+    ].join("\n"),
+  );
+});

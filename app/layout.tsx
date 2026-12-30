@@ -1,6 +1,9 @@
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toaster";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { HOME_DESCRIPTION, HOME_TITLE } from "@/lib/seo";
+import { SITE_ORIGIN } from "@/lib/site-url";
+import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Script from "next/script";
 import { ReactNode } from "react";
@@ -8,10 +11,10 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"] });
 
-export const metadata = {
-  title: "Refill-spot - 무한리필 가게 찾기",
-  description: "주변의 무한리필 가게를 쉽게 찾아보세요",
-  generator: "v0.dev",
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE_ORIGIN),
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
 };
 
 interface RootLayoutProps {

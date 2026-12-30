@@ -10,3 +10,5 @@ Disallow: /profile
 Disallow: /favorites
 Disallow: /my-reviews
 Disallow: /unauthorized
+
+Sitemap: https://refill.doranbox.com/sitemap.xml

@@ -7,6 +7,7 @@ import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
 import * as reviewImages from "../lib/review-images";
 import * as reviewSummary from "../lib/review-summary";
+import * as storeReviewSummary from "../lib/store-review-summary";
 import * as storeVisibility from "../lib/store-visibility";
 import * as validations from "../lib/validations";
 
@@ -69,6 +70,7 @@ function loadRoute(path: string, options: Options = {}) {
     clients: 0,
     auth: 0,
     queries: [] as Query[],
+    summaryIds: [] as number[],
     mutations: [] as { table: string; operation: string }[],
     errors: [] as unknown[][],
   };
@@ -125,6 +127,16 @@ function loadRoute(path: string, options: Options = {}) {
         };
       },
     },
+    rpc(name: string, args: { p_store_ids: number[] }) {
+      calls.summaryIds.push(...args.p_store_ids);
+      assert.equal(name, "get_store_review_summaries");
+      return {
+        abortSignal: async () => ({
+          data: [{ store_id: VISIBLE_ID, review_count: 0, avg_rating: null }],
+          error: null,
+        }),
+      };
+    },
     from(table: string) {
       const query: Query = { table, operation: "select", filters: [] };
       calls.queries.push(query);
@@ -177,6 +189,7 @@ function loadRoute(path: string, options: Options = {}) {
     "@/lib/api-response": apiResponse,
     "@/lib/review-images": reviewImages,
     "@/lib/review-summary": reviewSummary,
+    "@/lib/store-review-summary": storeReviewSummary,
     "@/lib/store-visibility": storeVisibility,
     "@/lib/validations": validations,
     "@/lib/stores": {
@@ -262,6 +275,10 @@ test("store detail returns 404 for an RLS-hidden row and 200 for a published row
       String(id),
     );
     assert.equal(response.status, status, String(id));
+    assert.deepEqual(
+      route.calls.summaryIds,
+      status === 404 ? [] : [VISIBLE_ID],
+    );
     if (status === 404) {
       assert.equal(body.error.code, "store_not_found");
       assert.ok(route.calls.queries.every((query) => query.table === "stores"));

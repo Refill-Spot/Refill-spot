@@ -1,5 +1,5 @@
 import { errorResponse } from "@/lib/api-response";
-import { summarizeReviews } from "@/lib/review-summary";
+import { getStoreReviewSummaries } from "@/lib/store-review-summary";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { storeQuerySchema } from "@/lib/validations";
@@ -8,11 +8,6 @@ import { NextRequest, NextResponse } from "next/server";
 
 interface DbStore extends StoreFromDb {
   distance_km: number;
-}
-
-interface ReviewData {
-  store_id: number;
-  rating: number;
 }
 
 export async function GET(request: NextRequest) {
@@ -71,46 +66,20 @@ export async function GET(request: NextRequest) {
     }
 
     const paginatedStores = (stores as DbStore[]).slice(0, limit);
-    const groupedReviews = new Map<number, ReviewData[]>();
-    let reviewStats: unknown = [];
-    let reviewStatsError: unknown = null;
-
-    // 현재 페이지에 포함된 가게의 자체 리뷰만 조회합니다.
-    if (paginatedStores.length > 0) {
-      const result = await supabase
-        .from("reviews")
-        .select("store_id, rating")
-        .in(
-          "store_id",
-          paginatedStores.map((store) => store.id),
-        );
-      reviewStats = result.data;
-      reviewStatsError = result.error;
-      if (reviewStatsError) {
-        console.error("리뷰 통계 조회 오류:", reviewStatsError);
-      }
-      if (Array.isArray(reviewStats)) {
-        for (const review of reviewStats as ReviewData[]) {
-          if (!review || typeof review.store_id !== "number") {
-            continue;
-          }
-          const reviews = groupedReviews.get(review.store_id) || [];
-          reviews.push(review);
-          groupedReviews.set(review.store_id, reviews);
-        }
-      }
-    }
-
-    const formattedStores = paginatedStores.map((store) => ({
-      ...mapStoreFromDb(
+    const summaries = await getStoreReviewSummaries(
+      supabase,
+      paginatedStores.map((store) => store.id),
+      request.signal,
+    );
+    const formattedStores = paginatedStores.map((store) => {
+      const summary = summaries.get(store.id);
+      return mapStoreFromDb(
         store,
         Number.isFinite(store.distance_km) ? String(store.distance_km) : null,
-      ),
-      ...summarizeReviews(
-        Array.isArray(reviewStats) ? groupedReviews.get(store.id) || [] : null,
-        reviewStatsError,
-      ),
-    }));
+        summary?.avgRating,
+        summary?.reviewCount,
+      );
+    });
 
     return NextResponse.json(
       {

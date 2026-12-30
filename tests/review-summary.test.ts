@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summarizeReviews } from "../lib/review-summary";
+import { summarizeReviews, summarizeReviewTotals } from "../lib/review-summary";
 
 test("review summary averages valid ratings and rounds to one decimal", () => {
   assert.deepEqual(
@@ -74,4 +74,23 @@ test("recomputing after create and delete updates both aggregate fields", () => 
     reviewCount: 1,
   });
   assert.deepEqual(summarizeReviews([]), { reviewCount: 0 });
+});
+
+test("RPC totals match local rounding and distinguish invalid, empty and absent results", () => {
+  assert.deepEqual(
+    summarizeReviewTotals(3, 8),
+    summarizeReviews([{ rating: 1 }, { rating: 2 }, { rating: 5 }]),
+  );
+  assert.deepEqual(summarizeReviewTotals(0, null), { reviewCount: 0 });
+  for (const [n, sum] of [
+    [null, null],
+    [1, null],
+    [0, 3],
+    [2, 1],
+    [1, 6],
+    [1, NaN],
+    [1.5, 4],
+  ] as const) {
+    assert.deepEqual(summarizeReviewTotals(n, sum), {});
+  }
 });

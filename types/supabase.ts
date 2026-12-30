@@ -511,6 +511,18 @@ export interface Database {
         Returns: ManagedImageDeletionAcknowledgement[];
       };
       // These recommendation contracts come from app/api/stores/route.ts.
+      get_store_page_with_reviews: {
+        Args: StorePageArgs & {
+          user_lat?: number;
+          user_lng?: number;
+          radius_km?: number;
+        };
+        Returns: {
+          store: Omit<RecommendedStoreRow, "geom">;
+          review_count: number | null;
+          rating_sum: number | null;
+        }[];
+      };
       get_stores_within_radius: {
         Args: {
           user_lat: number;

@@ -1,8 +1,8 @@
 import { errorResponse } from "@/lib/api-response";
 import { summarizeReviews } from "@/lib/review-summary";
+import { storeQuerySchema } from "@/lib/store-query";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { storeQuerySchema } from "@/lib/validations";
 import { StoreFromDb } from "@/types/store";
 import { NextRequest, NextResponse } from "next/server";
 

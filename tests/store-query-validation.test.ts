@@ -8,6 +8,7 @@ import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
 import * as distance from "../lib/distance";
 import * as reviewSummary from "../lib/review-summary";
+import { storeQuerySchema } from "../lib/store-query";
 import * as validations from "../lib/validations";
 
 type Handler = (request: NextRequest) => Promise<NextResponse>;
@@ -102,7 +103,10 @@ function loadRoute(
     "@/lib/api-response": apiResponse,
     "@/lib/distance": distance,
     "@/lib/review-summary": reviewSummary,
-    "@/lib/validations": validations,
+    "@/lib/store-query": { storeQuerySchema },
+    ...(path === "app/api/stores/filter/route.ts"
+      ? { "@/lib/validations": validations }
+      : {}),
     "@/lib/supabase/server": {
       createServerSupabaseClient: async () => {
         calls.clients += 1;

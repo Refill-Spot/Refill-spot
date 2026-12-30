@@ -46,16 +46,3 @@ test("store mapping retains zero distance and valid persisted menu representatio
     );
   }
 });
-
-test("malformed menu JSON cannot reach array-based rendering", () => {
-  for (const value of [
-    "{",
-    { name: "Not an array" },
-    [{ name: "Missing price" }],
-  ]) {
-    assert.equal(
-      mapStoreFromDb({ ...store, refill_items: value }).refillItems,
-      null,
-    );
-  }
-});

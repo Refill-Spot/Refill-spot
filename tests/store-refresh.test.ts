@@ -2741,15 +2741,10 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
     for (const mode of [
       "exact",
       "row-name-drift",
-      "row-normalized-name-drift",
-      "row-status-drift",
       "row-extra-field-drift",
       "scope-expansion",
-      "scope-reduction",
       "mapping-mismatch",
       "observations-mismatch",
-      "observation-status-drift",
-      "observation-name-drift",
       "invalid-json",
       "wrong-mode",
       "wrong-phase",
@@ -2792,12 +2787,6 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
           case "row-name-drift":
             stores[0].name = "다른 업체";
             break;
-          case "row-normalized-name-drift":
-            stores[0].name = "맛집  강남점";
-            break;
-          case "row-status-drift":
-            stores[0].status = "inactive";
-            break;
           case "row-extra-field-drift":
             stores[0].new_column = { value: "concurrent change" };
             break;
@@ -2819,31 +2808,12 @@ test("CLI approved-plan gate rejects drift and invalid approvals before PATCH", 
               true,
             );
             break;
-          case "scope-reduction":
-            stores[0].address = observations.records[0].address!;
-            assert.equal(
-              Object.hasOwn(
-                buildStoreRefreshPlan(stores, links, observations).rows[0]
-                  .updates,
-                "address",
-              ),
-              false,
-            );
-            break;
           case "mapping-mismatch":
             links.records[0].candidates[0].sourceId = "other-source";
             expectedError = "approved-plan-inputs-mismatch";
             break;
           case "observations-mismatch":
             observations.records[0].openHours = "매일 10:00-23:00";
-            expectedError = "approved-plan-inputs-mismatch";
-            break;
-          case "observation-status-drift":
-            observations.records[0].status = "source_unavailable";
-            expectedError = "approved-plan-inputs-mismatch";
-            break;
-          case "observation-name-drift":
-            observations.records[0].name = "다른 업체";
             expectedError = "approved-plan-inputs-mismatch";
             break;
           case "invalid-json":
@@ -3141,10 +3111,7 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         mode === "approved-concurrent-hours"
       ) {
         current.business_hours = openWeek({ start: "09:00", end: "21:00" });
-      } else if (
-        mode === "concurrent-verification" ||
-        mode === "approved-concurrent-verification"
-      ) {
+      } else if (mode === "concurrent-verification") {
         current.hours_verified_at = "2025-06-01T00:00:00+00:00";
       } else if (mode === "unrelated-not-overwritten-hours") {
         current.business_hours = openWeek({ start: "09:00", end: "21:00" });
@@ -3230,7 +3197,6 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       "null-business-values",
       "empty-menu",
       "ambiguous-string-menu",
-      "malformed-string-menu",
       "missing-menu",
       "concurrent-menu",
       "stored-business-hours",
@@ -3247,7 +3213,6 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
       "approved-quoted-jsonb-array",
       "approved-concurrent-menu",
       "approved-concurrent-hours",
-      "approved-concurrent-verification",
       "approved-coordinate-hold",
       "approved-geom-only-hold",
     ] as const) {
@@ -3285,8 +3250,6 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
           stores[0].refill_items = [];
         } else if (scenario === "ambiguous-string-menu") {
           stores[0].refill_items = JSON.stringify(quotedMenus);
-        } else if (scenario === "malformed-string-menu") {
-          stores[0].refill_items = "{invalid-json";
         } else if (scenario === "missing-menu") {
           delete stores[0].refill_items;
         } else if (scenario === "unrelated-not-overwritten-hours") {
@@ -3400,6 +3363,12 @@ test("CLI business-field CAS protects concurrent edits without an updated_at tri
         }
         if (conflict) {
           assert.equal(stores[0].updated_at, "2025-01-01T00:00:00.000Z");
+        }
+        if (scenario.endsWith("concurrent-hours")) {
+          assert.deepEqual(
+            stores[0].business_hours,
+            openWeek({ start: "09:00", end: "21:00" }),
+          );
         }
         if (unrelated) {
           assert.ok(

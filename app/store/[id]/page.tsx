@@ -44,6 +44,7 @@ import type { LocationResult } from "@/lib/location-search";
 import { FormattedReview, Store } from "@/types/store";
 import { MenuItem } from "@/types/menu";
 import { useAuth } from "@/contexts/AuthContext";
+import { useReviewEntry } from "@/hooks/use-reviews";
 import { useFavorites } from "@/hooks/use-favorites";
 import {
   ArrowLeft,
@@ -78,9 +79,6 @@ function StoreDetail({ storeId }: { storeId: string }) {
   const [store, setStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAllHours, setShowAllHours] = useState(false);
-  // 열린 편집기는 목록 재조회와 독립적으로 처음 확인한 리뷰를 유지합니다.
-  const [dialogReview, setDialogReview] = useState<FormattedReview | null>();
-  const [deletingOwnReview, setDeletingOwnReview] = useState(false);
   const [refreshReviews, setRefreshReviews] = useState(0);
   const [summaryRetry, setSummaryRetry] = useState(0);
   const [summaryPending, setSummaryPending] = useState(true);
@@ -97,40 +95,26 @@ function StoreDetail({ storeId }: { storeId: string }) {
   // 계정이 바뀌면 이전 사용자의 편집 상태를 자식에게 전달하지 않습니다.
   if (reviewOwner !== owner) {
     setReviewOwner(owner);
-    setDeletingOwnReview(false);
     setMyReview(undefined);
-    setDialogReview(undefined);
   }
 
-  const handleReviewChanged = (deletedReviewId?: number) => {
-    if (deletedReviewId !== undefined) {
-      setDialogReview((current) =>
-        current?.id === deletedReviewId ? undefined : current,
-      );
-    }
+  const handleReviewChanged = () => {
     setSummaryPending(true);
-    setStore((current) =>
-      current && { ...current, reviewCount: undefined, avgRating: undefined },
+    setStore(
+      (current) =>
+        current && { ...current, reviewCount: undefined, avgRating: undefined },
     );
     setMyReview(undefined);
     setRefreshReviews((previous) => previous + 1);
   };
 
-  const handleWriteReview = () => {
-    if (deletingOwnReview) {
-      return;
-    }
-    // 가게마다 리뷰를 하나만 저장하므로, 기존 리뷰를 모르고 쓰면 덮어쓰게 됩니다.
-    if (authLoading || (user && myReview === undefined)) {
-      toast({
-        title: "내 리뷰를 아직 확인하지 못했습니다",
-        description: "기존 리뷰를 덮어쓰지 않도록 확인이 끝날 때까지 작성을 제한합니다.",
-        variant: "destructive",
-      });
-      return;
-    }
-    setDialogReview(myReview ?? null);
-  };
+  const { entry, pending, begin, close } = useReviewEntry(
+    Number(storeId),
+    owner,
+    authLoading,
+    handleReviewChanged,
+  );
+  const locked = authLoading || !!entry || !!pending;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -706,12 +690,21 @@ function StoreDetail({ storeId }: { storeId: string }) {
                   <Button
                     size="sm"
                     className="h-10 gap-2"
-                    onClick={handleWriteReview}
-                    disabled={deletingOwnReview}
+                    onClick={() => begin("dialog")}
+                    disabled={locked}
                   >
                     <Star className="h-4 w-4" aria-hidden="true" />
-                    {myReview ? "리뷰 수정" : "리뷰 작성"}
+                    {pending === "read"
+                      ? "내 리뷰 확인 중…"
+                      : myReview
+                        ? "리뷰 수정"
+                        : "리뷰 작성"}
                   </Button>
+                  {pending === "read" && (
+                    <Button size="sm" variant="outline" onClick={close}>
+                      조회 취소
+                    </Button>
+                  )}
                 </div>
               </div>
               <address className="flex items-start gap-2 text-sm not-italic text-muted-foreground">
@@ -1094,8 +1087,15 @@ function StoreDetail({ storeId }: { storeId: string }) {
                 refreshVersion={refreshReviews}
                 reviewCount={store.reviewCount}
                 avgRating={store.avgRating}
-                deletingOwnReview={deletingOwnReview}
-                onOwnDeletePendingChange={setDeletingOwnReview}
+                showWriteForm={entry?.surface === "inline"}
+                original={
+                  entry?.surface === "inline" ? entry.original : undefined
+                }
+                onShowWriteFormChange={(show) =>
+                  show ? begin("inline") : close()
+                }
+                entryLocked={locked}
+                onDeleteOwn={(row) => begin("inline", row)}
                 onReviewChanged={handleReviewChanged}
                 onMyReviewChange={setMyReview}
               />
@@ -1333,16 +1333,17 @@ function StoreDetail({ storeId }: { storeId: string }) {
         <ReviewWriteDialog
           key={owner ?? "guest"}
           refillItems={refillItems}
-          open={dialogReview !== undefined}
-          deletingOwnReview={deletingOwnReview}
+          open={entry?.surface === "dialog"}
           onOpenChange={(open) => {
             if (!open) {
-              setDialogReview(undefined);
+              close();
             }
           }}
           storeId={store.id}
           storeName={store.name}
-          existingReview={dialogReview === undefined ? myReview : dialogReview}
+          existingReview={
+            entry?.surface === "dialog" ? entry.original : undefined
+          }
           onReviewSubmitted={handleReviewChanged}
         />
       )}

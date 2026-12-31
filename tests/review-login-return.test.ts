@@ -41,6 +41,8 @@ function loadUi(surface: Surface, authenticated = false) {
   const props: Record<string, any> = {
     storeId: STORE_ID,
     storeName: "Test store",
+    original: null,
+    existingReview: null,
     ...(surface === "dialog"
       ? { open: true, refillItems: null, onOpenChange: () => {} }
       : { showWriteForm: true, refreshVersion: 0, reviewCount: 0 }),
@@ -116,7 +118,12 @@ function loadUi(surface: Surface, authenticated = false) {
       useTranslation: () => ({ t: (key: string) => key, locale: "ko" }),
     },
     "@/hooks/use-reviews": {
-      useReviewWriteSignal: () => ({ current: null }),
+      useReviewWriter: () => ({
+        canWrite: true,
+        conflict: false,
+        writeSignal: { current: null },
+        save: unexpected,
+      }),
       useReviews: () => ({
         writeSignal: { current: null },
         reviews: [],
@@ -126,9 +133,6 @@ function loadUi(surface: Surface, authenticated = false) {
         myReview: null,
         liking: new Set(),
         actions: {
-          submitReview: unexpected,
-          updateReview: unexpected,
-          deleteReview: unexpected,
           toggleLike: unexpected,
           reportReview: unexpected,
           fetchReviews: unexpected,
@@ -136,6 +140,9 @@ function loadUi(surface: Surface, authenticated = false) {
       }),
     },
     "@/components/ui/use-toast": { toast: unexpected },
+    "@/components/review-write-dialog": {
+      ReviewConflictNotice: "ReviewConflictNotice",
+    },
     "@/lib/image-upload": { uploadReviewImages: unexpected },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/utils": utils,

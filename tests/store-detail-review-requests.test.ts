@@ -110,13 +110,19 @@ function setup() {
   const errors: string[] = [];
   const state = {
     id: "12",
+    guest: false,
+    authLoading: false,
     owner: "reporter",
+    ownsReview: true,
+    ownDelay: null as Promise<void> | null,
+    ownResponse: null as Response | null,
+    writes: [] as RequestInit[],
     count: 1 as number | undefined,
     rating: 4,
     visible: true,
     liked: false,
     failLike: false,
-    failAdminDelete: false,
+    deleteFailure: null as 409 | 500 | "network" | null,
     adminDeleteDelay: null as Promise<void> | null,
     failList: false,
     failDetail: false,
@@ -132,6 +138,7 @@ function setup() {
     content: "Test review",
     image_urls: ["https://media.example.test/existing.png"],
     created_at: "2026-01-01T00:00:00Z",
+    updated_at: version,
     profiles: { username: "Reviewer" },
   };
   // Exercise both GET handlers with a local Supabase double, including the visibility check.
@@ -146,7 +153,14 @@ function setup() {
         eq() {
           return this;
         },
-        maybeSingle: () => ({ data: { id: Number(state.id) } }),
+        maybeSingle: () => ({
+          data:
+            table === "stores"
+              ? { id: Number(state.id) }
+              : state.ownsReview && state.owner === row.user_id
+                ? { ...row, profiles: undefined }
+                : null,
+        }),
         order: () => ({ data: state.visible ? [row] : [] }),
         in: () => ({
           data: state.liked ? [{ review_id: 9, user_id: "reporter" }] : [],
@@ -159,6 +173,7 @@ function setup() {
     "next/image": { default: "NextImage" },
     "@/lib/supabase/server": { createRouteHandlerSupabaseClient: () => client },
     "@/lib/review-contract": reviewContract,
+    "./review-contract": reviewContract,
     "@/lib/store-visibility": { storeVisibility },
     "@/lib/review-images": {},
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
@@ -168,9 +183,9 @@ function setup() {
     },
     "@/contexts/AuthContext": {
       useAuth: () => ({
-        user: { id: state.owner },
-        profile: { is_admin: true },
-        loading: false,
+        user: state.guest ? null : { id: state.owner },
+        profile: state.guest ? null : { is_admin: true },
+        loading: state.authLoading,
       }),
     },
     "@/hooks/use-favorites": {
@@ -218,8 +233,8 @@ function setup() {
         if (name === "react") {
           return host.react;
         }
-        if (name === "@/hooks/use-reviews" && host === dialog) {
-          return load("hooks/use-reviews.ts", dialog);
+        if (name === "@/hooks/use-reviews" && host !== list) {
+          return load("hooks/use-reviews.ts", host);
         }
         return modules[name] ?? new Proxy({}, { get: (_, key) => String(key) });
       },
@@ -227,17 +242,19 @@ function setup() {
     return exports;
   }
   const reviews = load("app/api/stores/[id]/reviews/route.ts");
+  const own = load("app/api/stores/[id]/reviews/me/route.ts");
+  modules["@/lib/own-review"] = load("lib/own-review.ts");
   modules["@/hooks/use-reviews"] = load("hooks/use-reviews.ts", list);
-  modules["@/components/store-reviews"] = load(
-    "components/store-reviews.tsx",
-    list,
-  );
-  const { StoreReviews } = modules["@/components/store-reviews"];
   modules["@/components/review-write-dialog"] = load(
     "components/review-write-dialog.tsx",
     dialog,
   );
   const { ReviewWriteDialog } = modules["@/components/review-write-dialog"];
+  modules["@/components/store-reviews"] = load(
+    "components/store-reviews.tsx",
+    list,
+  );
+  const { StoreReviews } = modules["@/components/store-reviews"];
   const Page = load("app/store/[id]/page.tsx").default;
   async function request(url: string, init: RequestInit = {}) {
     calls.push(url);
@@ -254,14 +271,42 @@ function setup() {
     }
     if (url === "/api/admin/reviews/9" && init.method === "DELETE") {
       await state.adminDeleteDelay;
-      if (state.failAdminDelete) {
+      if (state.deleteFailure) {
         return Response.json({ success: true }, { status: 500 });
       }
       state.visible = false;
       state.count = 0;
       return Response.json({ success: true });
     }
+    if (url === `/api/stores/${id}/reviews/me`) {
+      assert.equal(init.cache, "no-store");
+      const response =
+        state.ownResponse ??
+        (await own.GET({}, { params: Promise.resolve({ id }) }));
+      await state.ownDelay;
+      return response;
+    }
+    if (url === `/api/stores/${id}/reviews` && init.method === "DELETE") {
+      state.writes.push(init);
+      await state.adminDeleteDelay;
+      if (state.deleteFailure === "network") {
+        throw new Error("offline");
+      }
+      if (state.deleteFailure) {
+        return Response.json(
+          { error: "failed" },
+          { status: state.deleteFailure },
+        );
+      }
+      if (!init.signal?.aborted) {
+        state.ownsReview = false;
+        state.visible = false;
+        state.count = 0;
+      }
+      return Response.json({ success: true });
+    }
     if (url === `/api/stores/${id}/reviews` && init.method === "POST") {
+      state.writes.push(init);
       // Simulate a transport that delivers the old result despite cancellation.
       await state.saveDelay;
       return Response.json({ success: true });
@@ -355,6 +400,7 @@ function setup() {
   }
   return {
     state,
+    row,
     calls,
     reads,
     render,
@@ -382,6 +428,8 @@ function setup() {
 
 const detailUrl = "/api/stores/12?includeReviews=false";
 const listUrl = "/api/stores/12/reviews";
+const ownUrl = listUrl + "/me";
+const version = "2026-01-01T00:00:00.123456+00:00";
 const summaryRpc = "get_store_review_summaries";
 const expectedReads = [
   "stores",
@@ -391,18 +439,24 @@ const expectedReads = [
   "review_likes",
 ].sort();
 
-test("one detail, one summary and one body list even with the editor open", async () => {
+test("detail uses five reads, then the editor adds one GET and exactly two reads", async () => {
   const ui = setup();
   await ui.settle();
   assert.equal(ui.form().open, false);
+  assert.deepEqual(ui.calls, [detailUrl, listUrl]);
+  assert.deepEqual(ui.reads.sort(), expectedReads);
+  ui.clickPage("리뷰 수정");
   ui.clickPage("리뷰 수정");
   await ui.settle();
   assert.equal(ui.form().open, true);
   assert.equal(ui.form().refillItems[0].name, "Tea");
   ui.form().onOpenChange(false);
   await ui.settle();
-  assert.deepEqual(ui.calls, [detailUrl, listUrl]);
-  assert.deepEqual(ui.reads.sort(), expectedReads);
+  assert.deepEqual(ui.calls, [detailUrl, listUrl, ownUrl]);
+  assert.deepEqual(
+    ui.reads.sort(),
+    [...expectedReads, "stores", "reviews"].sort(),
+  );
 });
 
 test("editor save revalidates both resources once and preserves filters and sort", async () => {
@@ -426,6 +480,7 @@ test("editor save revalidates both resources once and preserves filters and sort
 
 test("moderator removal of the last review reloads once and clears the score", async () => {
   const ui = setup();
+  ui.state.owner = "moderator";
   await ui.settle();
   ui.clear();
   ui.click("삭제");
@@ -434,7 +489,7 @@ test("moderator removal of the last review reloads once and clears the score", a
   assert.deepEqual(ui.reads.sort(), expectedReads);
   assert.match(ui.detail(), /자체 리뷰 0개/);
   assert.match(ui.section(), /no_reviews/);
-  assert.equal(ui.form().existingReview, null);
+  assert.equal(ui.form().existingReview, undefined);
 });
 
 test("RPC totals survive truncated results and missing profile rows", async () => {
@@ -448,7 +503,9 @@ test("RPC totals survive truncated results and missing profile rows", async () =
     assert.match(ui.section(), /불러온 리뷰 1건 기준/);
     ui.clickPage("리뷰 작성");
     await ui.settle();
-    assert.equal(ui.form().open, false);
+    assert.equal(ui.form().open, true);
+    assert.equal(ui.form().existingReview, null);
+    ui.form().onOpenChange(false);
     ui.state.visible = false;
     ui.form().onReviewSubmitted();
     await ui.settle();
@@ -488,6 +545,8 @@ test("list failure and retry keep the summary and never resubmit a write", async
   ui.click("다시 시도");
   await ui.settle();
   assert.deepEqual(ui.calls, [listUrl]);
+  ui.clickPage("리뷰 수정");
+  await ui.settle();
   assert.equal(ui.form().existingReview.id, 9);
 });
 
@@ -534,7 +593,7 @@ test("account and store changes cancel old reads and isolate drafts and likes", 
   assert.equal(delayed.aborted, true);
   assert.deepEqual(ui.calls, [listUrl]);
   assert.equal(ui.form().open, false);
-  assert.equal(ui.form().existingReview, null);
+  assert.equal(ui.form().existingReview, undefined);
   release();
   await ui.settle();
   assert.equal(ui.liked(), false);
@@ -568,7 +627,7 @@ test("a delayed like refresh cannot restore a review deleted in the meantime", a
   assert.equal(delayed.aborted, true);
   release();
   await ui.settle();
-  assert.equal(ui.form().existingReview, null);
+  assert.equal(ui.form().existingReview, undefined);
   assert.match(ui.section(), /no_reviews/);
   assert.doesNotMatch(ui.section(), /Test review/);
 });
@@ -605,7 +664,7 @@ test("a delayed save from the previous account leaves the new draft alone", asyn
 test("moderator deleting their own last review clears the inline editor", async () => {
   const ui = setup();
   await ui.settle();
-  assert.equal(ui.form().existingReview.imageUrls.length, 1);
+  assert.equal(ui.form().existingReview, undefined);
   assert.equal(
     ui.inline("NextImage")[0].props.src,
     "https://media.example.test/existing.png",
@@ -639,11 +698,11 @@ test("a pending self-delete blocks both edit entry and a duplicate deletion", as
   ui.click("삭제");
   await ui.settle();
   assert.equal(ui.form().open, false);
-  assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
+  assert.deepEqual(ui.calls, [ownUrl, listUrl]);
   release();
   await ui.settle();
-  assert.deepEqual(ui.calls, ["/api/admin/reviews/9", detailUrl, listUrl]);
-  assert.equal(ui.form().existingReview, null);
+  assert.deepEqual(ui.calls, [ownUrl, listUrl, detailUrl, listUrl]);
+  assert.equal(ui.form().existingReview, undefined);
   assert.equal(ui.form().open, false);
   ui.clickPage("리뷰 작성");
   await ui.settle();
@@ -651,7 +710,7 @@ test("a pending self-delete blocks both edit entry and a duplicate deletion", as
   assert.equal(ui.editor("Textarea").value, "");
 });
 
-test("an overlapping editor is cleared only after confirmed self-deletion", async () => {
+test("a synchronously queued edit cannot overlap self-deletion, even on failure", async () => {
   for (const fail of [true, false]) {
     const ui = setup();
     await ui.settle();
@@ -659,28 +718,38 @@ test("an overlapping editor is cleared only after confirmed self-deletion", asyn
     ui.state.adminDeleteDelay = new Promise<void>((resolve) => {
       release = resolve;
     });
-    ui.state.failAdminDelete = fail;
+    ui.state.deleteFailure = fail ? 500 : null;
     ui.clear();
     ui.click("삭제");
-    // Simulate an edit click already queued before the button became disabled.
     ui.clickPage("리뷰 수정");
     await ui.settle();
-    await ui.editor("form").onSubmit({ preventDefault() {} });
-    assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
+    assert.equal(ui.form().open, false);
+    assert.deepEqual(ui.calls, [ownUrl, listUrl]);
+    assert.equal(ui.state.writes[0].method, "DELETE");
+    assert.deepEqual(JSON.parse(String(ui.state.writes[0].body)), {
+      reviewId: 9,
+      updatedAt: version,
+    });
+    assert.equal(
+      new Headers(ui.state.writes[0].headers).get("X-Review-Require-Version"),
+      "1",
+    );
     release();
     await ui.settle();
     if (fail) {
+      assert.deepEqual(ui.calls, [ownUrl, listUrl]);
+      ui.clickPage("리뷰 수정");
+      await ui.settle();
       assert.equal(ui.form().open, true);
       assert.equal(ui.editor("Textarea").value, "Test review");
       assert.equal(ui.form().existingReview.imageUrls.length, 1);
-      assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
       await ui.editor("form").onSubmit({ preventDefault() {} });
-      assert.deepEqual(ui.calls, ["/api/admin/reviews/9", listUrl]);
+      assert.deepEqual(ui.calls, [ownUrl, listUrl, ownUrl, listUrl]);
     } else {
       assert.equal(ui.form().open, false);
-      assert.equal(ui.form().existingReview, null);
+      assert.equal(ui.form().existingReview, undefined);
       assert.equal(ui.editor("Textarea").value, "");
-      assert.deepEqual(ui.calls, ["/api/admin/reviews/9", detailUrl, listUrl]);
+      assert.deepEqual(ui.calls, [ownUrl, listUrl, detailUrl, listUrl]);
     }
   }
 });
@@ -707,16 +776,54 @@ test("an old account's pending self-delete cannot lock or close the new editor",
   assert.deepEqual(ui.calls, []);
 });
 
-test("a failed moderator deletion cannot clear the editor or revalidate", async () => {
+test("a failed self-deletion cannot clear the review or revalidate", async () => {
+  for (const failure of [500, "network"] as const) {
+    const ui = setup();
+    await ui.settle();
+    ui.state.deleteFailure = failure;
+    ui.clear();
+    ui.click("삭제");
+    await ui.settle();
+    assert.deepEqual(ui.calls, [ownUrl, listUrl]);
+    assert.deepEqual(ui.reads, ["stores", "reviews"]);
+    assert.equal(ui.form().existingReview, undefined);
+    assert.match(ui.section(), /Test review/);
+  }
+});
+
+test("a moderator's own DELETE conflict refreshes once without retrying or resetting filters", async () => {
   const ui = setup();
   await ui.settle();
-  ui.state.failAdminDelete = true;
+  ui.click("필터 열기");
+  ui.render();
+  ui.click("3점");
+  ui.click("평점 높은순");
+  await ui.settle();
   ui.clear();
+  let release!: () => void;
+  ui.state.adminDeleteDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  ui.state.deleteFailure = 409;
   ui.click("삭제");
   await ui.settle();
-  assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
-  assert.equal(ui.form().existingReview.id, 9);
-  assert.match(ui.section(), /Test review/);
+  assert.deepEqual(ui.calls, [ownUrl, listUrl]);
+  ui.row.updated_at = "2026-02-01T00:00:00Z";
+  ui.row.content = "Edited elsewhere";
+  ui.state.rating = 3;
+  release();
+  await ui.settle();
+  assert.deepEqual(ui.calls, [ownUrl, listUrl, detailUrl, listUrl]);
+  assert.deepEqual(
+    ui.reads.sort(),
+    [...expectedReads, "stores", "reviews"].sort(),
+  );
+  assert.equal(ui.state.writes.length, 1);
+  assert.equal(ui.state.writes[0].method, "DELETE");
+  assert.match(ui.section(), /Edited elsewhere/);
+  assert.match(ui.section(), /필터 결과 1건/);
+  assert.match(ui.section(), /높은평점/);
+  assert.match(ui.detail(), /3\.0자체 리뷰 평점/);
 });
 
 test("deleting another user's review preserves an inline draft", async () => {
@@ -775,5 +882,251 @@ test("non-array menu data cannot break detail or trigger a menu fetch", async ()
   ui.clickPage("리뷰 수정");
   await ui.settle();
   assert.equal(ui.form().open, true);
+  assert.deepEqual(ui.calls, [detailUrl, listUrl, ownUrl]);
+});
+
+test("editing is independent of the public limit, a missing profile, failed list or summary", async () => {
+  for (const count of [1001, 10001, undefined]) {
+    const ui = setup();
+    ui.state.visible = false;
+    ui.state.failList = count === undefined;
+    ui.state.count = count;
+    await ui.settle();
+    ui.clear();
+    ui.clickPage("리뷰 작성");
+    await ui.settle();
+    assert.deepEqual(ui.calls, [ownUrl]);
+    assert.deepEqual(ui.reads, ["stores", "reviews"]);
+    assert.equal(ui.form().existingReview.updatedAt, version);
+    assert.equal(ui.editor("Textarea").value, "Test review");
+    assert.equal(ui.form().existingReview.imageUrls.length, 1);
+  }
+});
+
+test("a failed, malformed or foreign snapshot cannot open an editor and can be retried", async () => {
+  const ui = setup();
+  await ui.settle();
+  for (const response of [
+    ...[401, 404, 500].map((status) => new Response(null, { status })),
+    Response.json({}),
+    Response.json({ review: { id: 9 } }),
+    Response.json({ review: null, error: "failed" }),
+    Response.json({
+      review: {
+        id: 9,
+        userId: "other",
+        user: { id: "other" },
+        updatedAt: version,
+        createdAt: version,
+        rating: 4,
+        content: "foreign",
+        imageUrls: [],
+        keywords: [],
+        menus: [],
+        atmosphere: [],
+        detailedRatings: {},
+      },
+    }),
+    new Response("malformed"),
+  ]) {
+    ui.state.ownResponse = response;
+    ui.clickPage("리뷰 수정");
+    await ui.settle();
+    assert.equal(ui.form().open, false);
+    assert.equal(ui.state.writes.length, 0);
+  }
+  ui.state.ownResponse = null;
+  ui.clickPage("리뷰 수정");
+  await ui.settle();
+  assert.equal(ui.form().existingReview.id, 9);
+});
+
+test("an old lookup cannot reopen or replace a draft after A → B → A, navigation or cancellation", async () => {
+  for (const change of ["account", "store", "auth", "cancel"]) {
+    const ui = setup();
+    await ui.settle();
+    let release!: () => void;
+    ui.state.ownDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    ui.clickPage("리뷰 수정");
+    await ui.settle();
+    const signal = ui.state.signals.at(-1)!;
+    ui.state.ownDelay = null;
+    if (change === "account") {
+      ui.state.owner = "other";
+      await ui.settle();
+      ui.state.owner = "reporter";
+    } else if (change === "store") {
+      ui.state.id = "13";
+    } else if (change === "auth") {
+      ui.state.authLoading = true;
+      await ui.settle();
+      ui.state.authLoading = false;
+    } else {
+      ui.clickPage("조회 취소");
+    }
+    await ui.settle();
+    assert.equal(signal.aborted, true);
+    ui.clickPage("리뷰 수정");
+    await ui.settle();
+    ui.editor("Textarea").onChange({ target: { value: "new draft" } });
+    release();
+    await ui.settle();
+    assert.equal(ui.editor("Textarea").value, "new draft");
+    assert.equal(ui.form().open, true);
+  }
+});
+
+test("a moderator's stale confirmation never deletes an updated or replacement review", async () => {
+  for (const change of ["id", "version", "missing"]) {
+    const ui = setup();
+    await ui.settle();
+    ui.clear();
+    if (change === "id") {
+      ui.row.id++;
+    }
+    if (change === "version") {
+      ui.row.updated_at = "2026-02-01T00:00:00Z";
+    }
+    if (change === "missing") {
+      ui.state.ownsReview = false;
+      ui.state.visible = false;
+      ui.state.count = 0;
+    }
+    ui.row.content = "New version";
+    ui.state.rating = 4.5;
+    ui.click("삭제");
+    await ui.settle();
+    assert.deepEqual(ui.calls, [ownUrl, detailUrl, listUrl]);
+    assert.deepEqual(ui.state.writes, []);
+    assert.deepEqual(
+      ui.reads.sort(),
+      [...expectedReads, "stores", "reviews"].sort(),
+    );
+    if (change === "missing") {
+      assert.match(ui.section(), /no_reviews/);
+      assert.match(ui.detail(), /자체 리뷰 0개/);
+    } else {
+      assert.match(ui.section(), /New version/);
+      assert.match(ui.detail(), /4\.5자체 리뷰 평점/);
+    }
+  }
+});
+
+test("inline first review waits for /me, keeps an existing review, and excludes dialog entry", async () => {
+  const ui = setup();
+  ui.state.visible = false;
+  ui.state.count = 0;
+  await ui.settle();
+  ui.clear();
+  ui.click("write_first_review");
+  ui.clickPage("리뷰 작성");
+  await ui.settle();
+  assert.deepEqual(ui.calls, [ownUrl]);
+  assert.equal(ui.form().open, false);
+  assert.equal(ui.inline("Textarea")[0].props.value, "Test review");
+  await ui.inline("form")[0].props.onSubmit({ preventDefault() {} });
+  assert.equal(JSON.parse(String(ui.state.writes[0].body)).intent, "update");
+  await ui.settle();
+  assert.deepEqual(ui.calls, [ownUrl, listUrl, detailUrl, listUrl]);
+});
+
+for (const surface of ["dialog", "inline"] as const) {
+  test(`${surface}: same-account auth refresh preserves the editor and its starting version`, async () => {
+    const ui = setup();
+    const dialog = surface === "dialog";
+    ui.state.visible = dialog;
+    ui.state.count = dialog ? 1 : 0;
+    await ui.settle();
+    if (dialog) {
+      ui.clickPage("리뷰 수정");
+    } else {
+      ui.click("write_first_review");
+    }
+    await ui.settle();
+    const field = (type: string) =>
+      dialog ? ui.editor(type) : ui.inline(type)[0].props;
+    field("Textarea").onChange({ target: { value: "Keep this draft" } });
+    ui.clear();
+    ui.state.authLoading = true;
+    await ui.settle();
+    assert.equal(ui.form().open, dialog);
+    assert.equal(field("Textarea").value, "Keep this draft");
+    await field("form").onSubmit({ preventDefault() {} });
+    ui.clickPage(dialog ? "리뷰 수정" : "리뷰 작성");
+    assert.deepEqual(ui.calls, []);
+    ui.row.updated_at = "2026-02-01T00:00:00Z";
+    ui.state.authLoading = false;
+    await ui.settle();
+    assert.equal(field("Textarea").value, "Keep this draft");
+    assert.deepEqual(ui.calls, [listUrl]);
+    assert.deepEqual(ui.reads, ["stores", "reviews", "review_likes"]);
+    assert.equal(ui.state.writes.length, 0);
+    await field("form").onSubmit({ preventDefault() {} });
+    const body = JSON.parse(String(ui.state.writes[0].body));
+    assert.equal(body.updatedAt, version);
+    assert.equal(body.content, "Keep this draft");
+  });
+}
+
+test("auth refresh ignores delayed save and self-delete responses for the same owner", async () => {
+  for (const action of ["save", "delete"]) {
+    const ui = setup();
+    await ui.settle();
+    let release!: () => void;
+    const delay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let pending: Promise<void> | undefined;
+    if (action === "save") {
+      ui.clickPage("리뷰 수정");
+      await ui.settle();
+      ui.editor("Textarea").onChange({ target: { value: "Still editing" } });
+      await ui.settle();
+      ui.state.saveDelay = delay;
+      pending = ui.editor("form").onSubmit({ preventDefault() {} });
+    } else {
+      ui.state.adminDeleteDelay = delay;
+      ui.state.deleteFailure = 409;
+      ui.click("삭제");
+    }
+    await ui.settle();
+    assert.equal(ui.state.writes.length, 1);
+    ui.state.authLoading = true;
+    await ui.settle();
+    assert.equal(ui.state.writes[0].signal?.aborted, true);
+    ui.state.authLoading = false;
+    await ui.settle();
+    ui.clear();
+    release();
+    await pending;
+    await ui.settle();
+    assert.deepEqual(ui.calls, []);
+    if (action === "save") {
+      assert.equal(ui.form().open, true);
+      assert.equal(ui.editor("Textarea").value, "Still editing");
+    } else {
+      ui.clickPage("리뷰 수정");
+      await ui.settle();
+      assert.equal(ui.form().open, true);
+    }
+  }
+});
+
+test("auth hydration and guest review entry never request a personal snapshot", async () => {
+  const ui = setup();
+  ui.state.authLoading = true;
+  ui.state.guest = true;
+  await ui.settle();
+  ui.clickPage("리뷰 작성");
+  await ui.settle();
+  assert.equal(ui.form().open, false);
+  ui.state.authLoading = false;
+  await ui.settle();
+  ui.clickPage("리뷰 작성");
+  await ui.settle();
+  assert.equal(ui.form().open, true);
   assert.deepEqual(ui.calls, [detailUrl, listUrl]);
+  assert.deepEqual(ui.state.writes, []);
 });

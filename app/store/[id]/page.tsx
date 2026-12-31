@@ -67,15 +67,24 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 export default function StorePage() {
-  const params = useParams();
+  const { id } = useParams();
+  return <StoreDetail key={String(id)} storeId={String(id)} />;
+}
+
+function StoreDetail({ storeId }: { storeId: string }) {
   const router = useRouter();
   const { user, profile, loading: authLoading, signOut } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const [store, setStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(true);
   const [showAllHours, setShowAllHours] = useState(false);
-  const [showReviewDialog, setShowReviewDialog] = useState(false);
+  // 열린 편집기는 목록 재조회와 독립적으로 처음 확인한 리뷰를 유지합니다.
+  const [dialogReview, setDialogReview] = useState<FormattedReview | null>();
   const [refreshReviews, setRefreshReviews] = useState(0);
+  const [summaryRetry, setSummaryRetry] = useState(0);
+  const [summaryPending, setSummaryPending] = useState(true);
+  const owner = user?.id ?? null;
+  const [reviewOwner, setReviewOwner] = useState(owner);
   // undefined는 내 리뷰가 있는지 아직 모르는 상태입니다.
   const [myReview, setMyReview] = useState<FormattedReview | null>();
   const [showAllMenus, setShowAllMenus] = useState(false);
@@ -84,38 +93,55 @@ export default function StorePage() {
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const photoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
+  // 계정이 바뀌면 이전 사용자의 편집 상태를 자식에게 전달하지 않습니다.
+  if (reviewOwner !== owner) {
+    setReviewOwner(owner);
+    setMyReview(undefined);
+    setDialogReview(undefined);
+  }
+
   const handleReviewChanged = () => {
+    setSummaryPending(true);
+    setStore((current) =>
+      current && { ...current, reviewCount: undefined, avgRating: undefined },
+    );
     setMyReview(undefined);
     setRefreshReviews((previous) => previous + 1);
   };
 
   const handleWriteReview = () => {
     // 가게마다 리뷰를 하나만 저장하므로, 기존 리뷰를 모르고 쓰면 덮어쓰게 됩니다.
-    if (user && myReview === undefined) {
+    if (authLoading || (user && myReview === undefined)) {
       toast({
         title: "내 리뷰를 아직 확인하지 못했습니다",
-        description: "아래 리뷰 목록을 불러온 뒤 다시 눌러주세요.",
+        description: "기존 리뷰를 덮어쓰지 않도록 확인이 끝날 때까지 작성을 제한합니다.",
         variant: "destructive",
       });
       return;
     }
-    setShowReviewDialog(true);
+    setDialogReview(myReview ?? null);
   };
 
   useEffect(() => {
     const controller = new AbortController();
     const fetchStore = async () => {
       try {
-        const response = await fetch(`/api/stores/${params.id}`, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
+        const response = await fetch(
+          `/api/stores/${storeId}?includeReviews=false`,
+          { cache: "no-store", signal: controller.signal },
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
         if (response.ok) {
           const data = await response.json();
           if (!controller.signal.aborted) {
             setStore(data.data);
           }
         } else {
+          if (response.status === 404) {
+            setStore(null);
+          }
           toast({
             title: "오류",
             description: "가게 정보를 불러올 수 없습니다.",
@@ -135,16 +161,15 @@ export default function StorePage() {
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
+          setSummaryPending(false);
         }
       }
     };
 
-    if (params.id) {
-      fetchStore();
-    }
+    void fetchStore();
 
     return () => controller.abort();
-  }, [params.id, refreshReviews]);
+  }, [storeId, refreshReviews, summaryRetry]);
 
   const handleViewInNaverMap = () => {
     if (!store) {
@@ -318,6 +343,7 @@ export default function StorePage() {
     );
   }
 
+  const refillItems = Array.isArray(store.refillItems) ? store.refillItems : [];
   const photos =
     store.imageUrls?.map((url) => url.trim()).filter(Boolean) || [];
   const distance = store.distance?.trim();
@@ -618,7 +644,21 @@ export default function StorePage() {
                       <span className="text-muted-foreground">
                         {store.reviewCount === 0
                           ? "아직 작성된 자체 리뷰가 없습니다"
-                          : "자체 리뷰 평점 정보 없음"}
+                          : summaryPending
+                            ? "자체 리뷰 집계 중"
+                            : "자체 리뷰 평점 정보 없음"}
+                        {!summaryPending && store.reviewCount === undefined && (
+                          <button
+                            type="button"
+                            className="ml-2 underline"
+                            onClick={() => {
+                              setSummaryPending(true);
+                              setSummaryRetry((value) => value + 1);
+                            }}
+                          >
+                            집계 다시 시도
+                          </button>
+                        )}
                       </span>
                     )}
                     {distanceLabel && (
@@ -716,10 +756,10 @@ export default function StorePage() {
               </CardHeader>
               <CardContent>
                 <div id="store-menu-list" className="divide-y divide-border">
-                  {store.refillItems && store.refillItems.length > 0 ? (
-                    [...store.refillItems]
+                  {refillItems.length > 0 ? (
+                    [...refillItems]
                       .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
-                      .slice(0, showAllMenus ? store.refillItems.length : 3)
+                      .slice(0, showAllMenus ? refillItems.length : 3)
                       .map((item: MenuItem, index: number) => (
                         <div
                           key={index}
@@ -756,7 +796,7 @@ export default function StorePage() {
                     </p>
                   )}
                 </div>
-                {store.refillItems && store.refillItems.length > 3 && (
+                {refillItems.length > 3 && (
                   <div className="mt-4 text-center">
                     <Button
                       variant="outline"
@@ -1039,7 +1079,10 @@ export default function StorePage() {
               <StoreReviews
                 storeId={store.id}
                 storeName={store.name}
-                key={refreshReviews}
+                key={owner ?? "guest"}
+                refreshVersion={refreshReviews}
+                reviewCount={store.reviewCount}
+                avgRating={store.avgRating}
                 onReviewChanged={handleReviewChanged}
                 onMyReviewChange={setMyReview}
               />
@@ -1275,11 +1318,17 @@ export default function StorePage() {
       {/* 리뷰 작성 다이얼로그 */}
       {store && (
         <ReviewWriteDialog
-          open={showReviewDialog}
-          onOpenChange={setShowReviewDialog}
+          key={owner ?? "guest"}
+          refillItems={refillItems}
+          open={dialogReview !== undefined}
+          onOpenChange={(open) => {
+            if (!open) {
+              setDialogReview(undefined);
+            }
+          }}
           storeId={store.id}
           storeName={store.name}
-          existingReview={myReview}
+          existingReview={dialogReview === undefined ? myReview : dialogReview}
           onReviewSubmitted={handleReviewChanged}
         />
       )}

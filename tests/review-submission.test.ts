@@ -115,11 +115,13 @@ function loadUi(
   let dirty = false;
   let changed = 0;
   let storeReads = 0;
+  let reviewReads = 0;
   let previewId = 0;
   const props: Record<string, any> =
     surface === "dialog"
       ? {
           open: true,
+          refillItems: storeMenus.map((name) => ({ name })),
           storeId: STORE_ID,
           storeName: "Test store",
           existingReview: editing ? userReview : null,
@@ -135,12 +137,18 @@ function loadUi(
           storeId: STORE_ID,
           storeName: "Test store",
           showWriteForm: true,
+          refreshVersion: 0,
+          reviewCount: editing ? 1 : 0,
+          avgRating: editing ? 3 : undefined,
           onShowWriteFormChange: (open: boolean) => {
             closed.push(open);
             props.showWriteForm = open;
           },
           onReviewChanged: () => {
             changed++;
+            props.refreshVersion++;
+            props.reviewCount = persistedReview ? 1 : 0;
+            props.avgRating = persistedReview?.rating;
           },
           onMyReviewChange: (value: unknown) => reportedReviews.push(value),
         };
@@ -214,7 +222,7 @@ function loadUi(
     return outcome;
   }
   const fetch = async (url: string, options: Record<string, any> = {}) => {
-    if (url === `/api/stores/${STORE_ID}` && !options.method) {
+    if (url.split("?")[0] === `/api/stores/${STORE_ID}` && !options.method) {
       storeReads++;
       return reply(200, {
         success: true,
@@ -222,6 +230,7 @@ function loadUi(
       });
     }
     if (url === `/api/stores/${STORE_ID}/reviews` && !options.method) {
+      reviewReads++;
       return planned(
         reviewPlans,
         reply(200, { reviews: persistedReview ? [persistedReview] : [] }),
@@ -260,7 +269,7 @@ function loadUi(
     },
   };
   const dependencies: Record<string, unknown> = {
-    react,
+    react: { ...react, useLayoutEffect: react.useEffect },
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "next/image": { default: "Image" },
     "next/link": { default: "Link" },
@@ -279,6 +288,7 @@ function loadUi(
     "@/lib/logger": { logger: { error: () => {} } },
   };
   const globals = {
+    AbortController,
     Error,
     FormData: MockFormData,
     URL: {
@@ -345,9 +355,7 @@ function loadUi(
     });
     return exports;
   }
-  if (surface === "inline") {
-    dependencies["@/hooks/use-reviews"] = load("hooks/use-reviews.ts");
-  }
+  dependencies["@/hooks/use-reviews"] = load("hooks/use-reviews.ts");
   dependencies["@/lib/image-upload"] = load("lib/image-upload.ts");
   const Component =
     surface === "dialog"
@@ -456,6 +464,11 @@ function loadUi(
     closed,
     listenerCalls,
     listeners,
+    unmount() {
+      for (const effect of effects) {
+        effect.cleanup?.();
+      }
+    },
     render,
     form,
     content,
@@ -468,6 +481,11 @@ function loadUi(
     },
     changed: () => changed,
     storeReads: () => storeReads,
+    reviewReads: () => reviewReads,
+    setMenus: (items: unknown) => {
+      props.refillItems = items;
+      render();
+    },
     submit: () => form().props.onSubmit({ preventDefault() {} }),
     key: (key: string) => {
       for (const listener of listeners) {
@@ -778,6 +796,56 @@ test("a typed facility keyword is saved and Enter does not submit the review", a
   assert.deepEqual(ui.saves[0].body.keywords, ["무료주차", "셀프바"]);
 });
 
+for (const surface of ["dialog", "inline"] as const) {
+  test(`${surface}: leaving during upload cancels the subsequent review POST`, async () => {
+    const ui = loadUi(surface, true);
+    await ui.flush();
+    const upload = deferred<Reply>();
+    ui.uploadPlans.push(upload.promise);
+    ui.fill();
+    const pending = ui.submit();
+    await ui.flush();
+    assert.equal(ui.uploads.length, 1);
+    ui.unmount();
+    upload.resolve(reply(200, { imageUrls: [UPLOADED_URL] }));
+    await pending;
+    assert.equal(ui.saves.length, 0);
+    assert.equal(ui.changed(), 0);
+    assert.equal(ui.closed.length, 0);
+    assert.equal(ui.toasts.length, 0);
+  });
+
+  test(`${surface}: stale save results cannot close or refresh a new session`, async () => {
+    for (const editing of [false, true]) {
+      for (const result of [reply(201, { success: true }), reply(409, {})]) {
+        const ui = loadUi(surface, editing);
+        await ui.flush();
+        const save = deferred<Reply>();
+        ui.savePlans.push(save.promise);
+        ui.fill(false);
+        const pending = ui.submit();
+        assert.equal(ui.saves.length, 1);
+        ui.unmount();
+        save.resolve(result);
+        await pending;
+        assert.equal(ui.changed(), 0);
+        assert.equal(ui.closed.length, 0);
+        assert.equal(ui.toasts.length, 0);
+      }
+    }
+  });
+}
+
+test("unexpected menu metadata behaves like an empty list", async () => {
+  const ui = loadUi("dialog");
+  await ui.flush();
+  for (const items of [null, {}, "invalid", { length: 2 }]) {
+    ui.setMenus(items);
+    assert.match(text(ui.form()), /등록된 메뉴가 없습니다/);
+    assert.equal(ui.storeReads(), 0);
+  }
+});
+
 test("dialog store menus are stable across draft edits without repeated effects or resets", async () => {
   const ui = loadUi("dialog");
   await ui.flush();
@@ -787,10 +855,49 @@ test("dialog store menus are stable across draft edits without repeated effects 
     ui.render();
   }
   await ui.flush();
-  assert.equal(ui.storeReads(), 1);
+  assert.equal(ui.storeReads(), 0);
   assert.deepEqual(ui.draft(), before);
   assert.equal(before.content, DRAFT);
   assert.deepEqual(before.menus, ["삼겹살"]);
+});
+
+test("dialog sorts the supplied menus without mutating them or clearing a draft", async () => {
+  const ui = loadUi("dialog");
+  ui.fill(false);
+  const before = ui.draft();
+  const items = Object.freeze([
+    { name: "목살" },
+    { name: "  " },
+    { name: "삼겹살", order: 1 },
+    { name: "목살", order: 2 },
+  ]);
+  ui.setMenus(items);
+  assert.deepEqual(
+    elements(ui.form())
+      .filter((item) => item.type === "Checkbox")
+      .map((item) => item.props.id),
+    ["삼겹살", "목살"],
+  );
+  assert.deepEqual(ui.draft(), before);
+  assert.equal(ui.storeReads(), 0);
+});
+
+test("inline mutations reload once on success and never on failure", async () => {
+  for (const editing of [false, true]) {
+    const ui = loadUi("inline", editing);
+    await ui.flush();
+    ui.fill(false);
+    ui.savePlans.push(reply(500, { error: "failure" }));
+    await ui.submit();
+    await ui.flush();
+    assert.equal(ui.reviewReads(), 1);
+    await ui.submit();
+    await ui.flush();
+    await ui.flush();
+    assert.equal(ui.reviewReads(), 2);
+    assert.equal(ui.changed(), 1);
+    assert.equal(ui.reportedReviews.at(-1).rating, 4);
+  }
 });
 
 test("a store without menus never offers unrelated ones and can be reviewed without choosing", async () => {
@@ -970,6 +1077,25 @@ for (const surface of ["dialog", "inline"] as const) {
   });
 }
 
+test("a completed deletion cannot refresh a different session", async () => {
+  const ui = loadUi("inline", true);
+  await ui.flush();
+  const removal = deferred<Reply>();
+  ui.savePlans.push(removal.promise);
+  const pending = elements(ui.form())
+    .find(
+      (element) => element.type === "Button" && text(element) === "delete_review",
+    )!
+    .props.onClick();
+  assert.equal(ui.saves[0].method, "DELETE");
+  ui.unmount();
+  removal.resolve(reply(200, { success: true }));
+  await pending;
+  assert.equal(ui.changed(), 0);
+  assert.equal(ui.closed.length, 0);
+  assert.equal(ui.toasts.length, 0);
+});
+
 test("inline deletion requires HTTP and body success and displays the route's error", async () => {
   for (const outcome of [
     reply(500, { success: true }),
@@ -998,6 +1124,7 @@ test("inline deletion requires HTTP and body success and displays the route's er
     await ui.flush();
     assertFailure(ui, before);
     assert.equal(ui.saves[0].method, "DELETE");
+    assert.equal(ui.reviewReads(), 1);
     assert.equal(ui.toasts.length, 1);
     if (outcome.payload?.error) {
       assert.equal(ui.toasts[0].description, outcome.payload.error);
@@ -1027,6 +1154,7 @@ test("inline deletion reports persisted success with a separate deferred-file-cl
     .props.onClick();
   await ui.flush();
   assert.equal(ui.saves[0].method, "DELETE");
+  assert.equal(ui.reviewReads(), 2);
   assert.equal(ui.changed(), 1);
   assert.deepEqual(ui.closed, [false]);
   assert.equal(ui.toasts.length, 1);
@@ -1140,7 +1268,7 @@ test("dialog caller object-identity changes do not reset an edited or failed dra
   await ui.flush();
   ui.replaceExistingReview({});
   assertFailure(ui, before);
-  assert.equal(ui.storeReads(), 1);
+  assert.equal(ui.storeReads(), 0);
 });
 
 test("dialog metadata arriving after editing starts is not replaced by uninitialized defaults", async () => {

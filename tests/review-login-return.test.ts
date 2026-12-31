@@ -30,7 +30,7 @@ function elements(tree: unknown): Element[] {
 }
 
 // Execute the real components with isolated providers and the production redirect validator.
-// Only the existing menu metadata GET is allowed; no authentication or mutation can run.
+// The parent supplies the menus. Opening the login prompt must not issue requests.
 function loadUi(surface: Surface, authenticated = false) {
   const states: any[] = [];
   const refs: Array<{ current: any }> = [];
@@ -42,8 +42,8 @@ function loadUi(surface: Surface, authenticated = false) {
     storeId: STORE_ID,
     storeName: "Test store",
     ...(surface === "dialog"
-      ? { open: true, onOpenChange: () => {} }
-      : { showWriteForm: true }),
+      ? { open: true, refillItems: null, onOpenChange: () => {} }
+      : { showWriteForm: true, refreshVersion: 0, reviewCount: 0 }),
   };
   let tree: Element;
   let stateIndex = 0;
@@ -116,14 +116,15 @@ function loadUi(surface: Surface, authenticated = false) {
       useTranslation: () => ({ t: (key: string) => key, locale: "ko" }),
     },
     "@/hooks/use-reviews": {
+      useReviewWriteSignal: () => ({ current: null }),
       useReviews: () => ({
+        writeSignal: { current: null },
         reviews: [],
         loading: false,
         loadFailed: false,
         submitting: false,
         myReview: null,
-        averageRating: 0,
-        totalReviews: 0,
+        liking: new Set(),
         actions: {
           submitReview: unexpected,
           updateReview: unexpected,
@@ -143,11 +144,7 @@ function loadUi(surface: Surface, authenticated = false) {
     exports: {},
     URL,
     console: { log: () => {}, error: () => {} },
-    fetch: async (url: string, options?: unknown) => {
-      assert.equal(url, `/api/stores/${STORE_ID}`);
-      assert.equal(options, undefined);
-      return { ok: true, json: async () => ({ success: true, data: {} }) };
-    },
+    fetch: unexpected,
     require(name: string) {
       if (Object.hasOwn(dependencies, name)) {
         return dependencies[name];

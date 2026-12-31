@@ -207,7 +207,10 @@ function loadStore(providerError?: Error) {
     },
     "@/lib/coordinate-input": { parseCoordinates },
     "@/lib/stores": { getStoreById: forbidden, mapStoreFromDb: forbidden },
-    "@/lib/supabase/client": { supabaseBrowser: { from: forbidden } },
+    "@/lib/favorites-client": {
+      getFavoritePage: forbidden,
+      deleteFavorite: forbidden,
+    },
   });
   return { store, calls };
 }

@@ -1,7 +1,14 @@
 "use client";
 
 import { fetchAllStores, fetchFilteredStores } from "@/lib/api-utils";
-import { supabaseBrowser } from "@/lib/supabase/client";
+import {
+  beginFavoriteChange,
+  deleteFavorite,
+  getFavoritePage,
+  invalidateFavorites,
+  setFavoriteIdsOwner,
+  setSaved,
+} from "@/lib/favorites-client";
 import { parseCoordinates } from "@/lib/coordinate-input";
 import { Store } from "@/types/store";
 import { create } from "zustand";
@@ -31,18 +38,28 @@ interface StoreState {
   favoritesLoading: boolean;
   favoritesLoaded: boolean;
   favoritesError: string | null;
+  favoritesNextCursor: number | null;
 
   // 액션
   fetchStores: () => Promise<void>;
   fetchFilteredStores: () => Promise<void>;
   updateFilters: (newFilters: StoreState["filters"]) => void;
   resetFilters: () => void;
-  toggleFavorite: (storeId: number, userId: string) => Promise<void>;
-  fetchFavorites: (userId: string) => Promise<void>;
+  removeFavorite: (storeId: number, userId: string) => Promise<boolean>;
+  onHeartChange: (userId: string, storeId: number, saved: boolean) => void;
+  fetchFavorites: (
+    userId: string,
+    mode?: "initial" | "more" | "retry",
+  ) => Promise<void>;
   setFavoritesOwner: (userId: string | null) => void;
 }
 
-let favoritesAbortController: AbortController | null = null;
+let currentPage: {
+  controller: AbortController;
+  before: number | null;
+  previousCursor: number | null;
+  promise: Promise<void>;
+} | null = null;
 
 // 스토어 생성
 export const useStoreStore = create<StoreState>((set, get) => ({
@@ -62,13 +79,15 @@ export const useStoreStore = create<StoreState>((set, get) => ({
   favoritesLoading: false,
   favoritesLoaded: false,
   favoritesError: null,
+  favoritesNextCursor: null,
 
   setFavoritesOwner: (userId) => {
     if (get().favoritesOwnerId === userId) {
       return;
     }
-    favoritesAbortController?.abort();
-    favoritesAbortController = null;
+    currentPage?.controller.abort();
+    currentPage = null;
+    setFavoriteIdsOwner(userId);
     set((state) => ({
       favorites: [],
       favoritesOwnerId: userId,
@@ -77,6 +96,7 @@ export const useStoreStore = create<StoreState>((set, get) => ({
       favoritesLoading: false,
       favoritesLoaded: false,
       favoritesError: null,
+      favoritesNextCursor: null,
     }));
   },
 
@@ -131,80 +151,80 @@ export const useStoreStore = create<StoreState>((set, get) => ({
     get().fetchStores();
   },
 
-  // 즐겨찾기 추가/삭제
-  toggleFavorite: async (storeId, userId) => {
-    const ownerVersion = get().favoritesOwnerVersion;
-    const isCurrentOwner = () =>
-      get().favoritesOwnerId === userId &&
-      get().favoritesOwnerVersion === ownerVersion;
-
-    try {
-      if (!isCurrentOwner()) {
-        throw new Error("로그인이 필요합니다.");
-      }
-
-      // 현재 즐겨찾기 상태 확인
-      const { data, error: favoriteError } = await supabaseBrowser
-        .from("favorites")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("store_id", storeId)
-        .maybeSingle();
-
-      if (favoriteError) {
-        throw favoriteError;
-      }
-      if (!isCurrentOwner()) {
-        throw new Error("사용자가 변경되었습니다.");
-      }
-
-      if (data) {
-        // 즐겨찾기 삭제
-        const { error } = await supabaseBrowser
-          .from("favorites")
-          .delete()
-          .eq("user_id", userId)
-          .eq("store_id", storeId);
-
-        if (error) {
-          throw error;
-        }
-      } else {
-        // 즐겨찾기 추가 (비공개 가게는 RLS 정책이 거부합니다)
-        const { error } = await supabaseBrowser.from("favorites").insert({
-          user_id: userId,
-          store_id: storeId,
-        });
-
-        if (error) {
-          throw error;
-        }
-      }
-
-      // 즐겨찾기 목록 갱신
-      if (!isCurrentOwner()) {
-        throw new Error("사용자가 변경되었습니다.");
-      }
-      await get().fetchFavorites(userId);
-      if (!isCurrentOwner()) {
-        throw new Error("사용자가 변경되었습니다.");
-      }
-    } catch (err) {
-      console.error("즐겨찾기 토글 오류:", err);
-      throw err;
-    }
-  },
-
-  // 즐겨찾기 목록 가져오기
-  fetchFavorites: async (userId) => {
-    // 인증 컨텍스트가 정한 소유자만 요청할 수 있으며 오래된 호출은 소유자를 바꾸지 않는다.
+  // A successful write from the map or detail page can overtake a card read.
+  // Replace only a pending request. A normal toggle needs no extra card query.
+  onHeartChange: (userId, storeId, saved) => {
     if (get().favoritesOwnerId !== userId) {
       return;
     }
-    favoritesAbortController?.abort();
+    if (!saved) {
+      set((state) => ({
+        favorites: state.favorites.filter((store) => store.id !== storeId),
+      }));
+    }
+    if (currentPage) {
+      void get().fetchFavorites(userId, "retry");
+    }
+  },
+
+  // A stale card can only be removed, never re-added by a toggle.
+  removeFavorite: async (storeId, userId) => {
+    const { favoritesOwnerId, favoritesOwnerVersion } = get();
+    if (favoritesOwnerId !== userId) {
+      throw new Error("로그인이 필요합니다.");
+    }
+    const change = beginFavoriteChange(userId, storeId);
+    if (!change) {
+      return false;
+    }
+    try {
+      await deleteFavorite(storeId, userId);
+      if (
+        !change.active() ||
+        get().favoritesOwnerVersion !== favoritesOwnerVersion
+      ) {
+        throw new Error("사용자가 변경되었습니다.");
+      }
+      // Cancelling an initial reload must preserve the cursor of the visible cards.
+      const cursor = currentPage?.previousCursor ?? get().favoritesNextCursor;
+      currentPage?.controller.abort();
+      currentPage = null;
+      invalidateFavorites();
+      setSaved(userId, storeId, false);
+      set((state) => ({
+        favorites: state.favorites.filter((store) => store.id !== storeId),
+        favoritesRequestId: state.favoritesRequestId + 1,
+        favoritesNextCursor: cursor,
+        favoritesLoading: false,
+      }));
+      return true;
+    } finally {
+      change.finish();
+    }
+  },
+
+  fetchFavorites: (userId, mode = "initial") => {
+    const state = get();
+    const before = mode === "more" ? state.favoritesNextCursor : null;
+    if (
+      state.favoritesOwnerId !== userId ||
+      (mode === "more" && before === null)
+    ) {
+      return Promise.resolve();
+    }
+    if (currentPage?.before === before && mode !== "retry") {
+      return currentPage.promise;
+    }
+    currentPage?.controller.abort();
     const controller = new AbortController();
-    favoritesAbortController = controller;
-    const requestId = get().favoritesRequestId + 1;
+    const requestId = state.favoritesRequestId + 1;
+    const request = {
+      controller,
+      before,
+      previousCursor: currentPage?.previousCursor ?? state.favoritesNextCursor,
+      promise: Promise.resolve(),
+    };
+    currentPage = request;
     const isCurrent = () =>
       get().favoritesOwnerId === userId &&
       get().favoritesRequestId === requestId &&
@@ -213,78 +233,48 @@ export const useStoreStore = create<StoreState>((set, get) => ({
       favoritesRequestId: requestId,
       favoritesLoading: true,
       favoritesError: null,
+      ...(before === null ? { favoritesNextCursor: null } : {}),
     });
-
-    try {
-      // 즐겨찾기 ID 목록 가져오기
-      const { data: favoriteData, error: favoriteError } = await supabaseBrowser
-        .from("favorites")
-        .select("store_id")
-        .eq("user_id", userId)
-        .abortSignal(controller.signal);
-
-      if (!isCurrent()) {
-        return;
-      }
-      if (favoriteError) {
-        throw favoriteError;
-      }
-      if (!favoriteData) {
-        throw new Error("즐겨찾기 목록을 확인할 수 없습니다.");
-      }
-
-      const storeIds = favoriteData.map((item) => item.store_id);
-      if (storeIds.length > 0) {
-        const storesQuery = supabaseBrowser
-          .from("stores")
-          .select(
-            `
-            *,
-            categories:store_categories(
-              category:categories(name)
-            )
-          `,
-          )
-          .in("id", storeIds)
-          .abortSignal(controller.signal);
-        // 매장 변환에 쓰는 검증 코드는 즐겨찾기가 있을 때만 조회와 함께 불러온다.
-        const [{ data: storesData, error: storesError }, { mapStoreFromDb }] =
-          await Promise.all([storesQuery, import("@/lib/stores")]);
-
+    request.promise = (async () => {
+      try {
+        const { data, nextCursor } = await getFavoritePage(
+          "cards",
+          userId,
+          before,
+          controller.signal,
+        );
         if (!isCurrent()) {
           return;
         }
-        if (storesError) {
-          throw storesError;
+        const stores = new Map<number, Store>();
+        if (before !== null) {
+          for (const store of get().favorites) {
+            stores.set(store.id, store);
+          }
         }
-        if (!storesData) {
-          throw new Error("즐겨찾기 가게 정보를 확인할 수 없습니다.");
+        for (const store of data) {
+          stores.set(store.id, store);
         }
-
-        // 비공개 가게는 RLS가 제외하므로 즐겨찾기 행은 보존한 채 목록에서만 빠집니다.
-        const formattedStores = storesData.map((store) =>
-          mapStoreFromDb(store),
-        );
-
         set({
-          favorites: formattedStores,
+          favorites: [...stores.values()],
+          favoritesNextCursor: nextCursor,
           favoritesLoading: false,
           favoritesLoaded: true,
         });
-      } else {
-        set({ favorites: [], favoritesLoading: false, favoritesLoaded: true });
+      } catch (err) {
+        if (isCurrent()) {
+          set({
+            favoritesError:
+              err instanceof Error ? err.message : "즐겨찾기 로드 오류",
+            favoritesLoading: false,
+          });
+        }
+      } finally {
+        if (currentPage === request) {
+          currentPage = null;
+        }
       }
-    } catch (err) {
-      if (!isCurrent()) {
-        return;
-      }
-      console.error("즐겨찾기 로드 오류:", err);
-      const errMsg = err instanceof Error ? err.message : String(err);
-      set({ favoritesError: errMsg, favoritesLoading: false });
-    } finally {
-      if (favoritesAbortController === controller) {
-        favoritesAbortController = null;
-      }
-    }
+    })();
+    return request.promise;
   },
 }));

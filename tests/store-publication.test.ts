@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
+import * as reviewContract from "../lib/review-contract";
 import * as apiResponse from "../lib/api-response";
 import * as favoriteQuery from "../lib/favorite-query";
 import * as reviewImages from "../lib/review-images";
@@ -192,6 +193,7 @@ function loadRoute(path: string, options: Options = {}) {
     "@/lib/review-images": reviewImages,
     "@/lib/review-summary": reviewSummary,
     "@/lib/store-review-summary": storeReviewSummary,
+    "@/lib/review-contract": reviewContract,
     "@/lib/store-visibility": storeVisibility,
     "@/lib/validations": validations,
     "@/lib/stores": {

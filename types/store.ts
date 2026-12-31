@@ -73,6 +73,7 @@ export interface FormattedReview {
   rating: number;
   content: string;
   createdAt: string; // ISO 8601 날짜 문자열
+  updatedAt?: string; // 편집 시작 시 받은 원본 버전 (소수점 이하 정밀도 유지)
   imageUrls?: string[]; // 리뷰 이미지 URL 배열
   keywords?: string[]; // 키워드 배열
   atmosphere?: string[]; // 분위기 키워드 배열

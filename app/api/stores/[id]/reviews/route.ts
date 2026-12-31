@@ -1,6 +1,12 @@
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { storeVisibility } from "@/lib/store-visibility";
 import {
+  matchesReviewVersion,
+  parseReviewStoreId as parseStoreId,
+  parseReviewWrite,
+  readReviewVersion,
+} from "@/lib/review-contract";
+import {
   getReviewImageCleanup,
   REVIEW_IMAGES_BUCKET,
   validateReviewImageUrls,
@@ -8,9 +14,11 @@ import {
 } from "@/lib/review-images";
 import { NextRequest, NextResponse } from "next/server";
 
-function parseStoreId(id: string): number | null {
-  const value = Number(id);
-  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(value) ? value : null;
+function reviewConflict() {
+  return NextResponse.json(
+    { error: "리뷰가 변경되었습니다. 새로고침 후 다시 시도해주세요." },
+    { status: 409 },
+  );
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -63,6 +71,13 @@ export async function POST(
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
       return NextResponse.json(
         { error: "올바른 리뷰 요청이 필요합니다." },
+        { status: 400 },
+      );
+    }
+    const write = parseReviewWrite(payload as Record<string, unknown>);
+    if (!write) {
+      return NextResponse.json(
+        { error: "리뷰 작성 방식 또는 원본 버전이 올바르지 않습니다." },
         { status: 400 },
       );
     }
@@ -152,6 +167,15 @@ export async function POST(
       throw checkError;
     }
 
+    // Compare the editor's version before validating uploads. The same id
+    // and unmodified timestamp are checked again by the mutation below.
+    if (
+      (write.intent === "create" && existingReview) ||
+      (write.intent === "update" && !matchesReviewVersion(existingReview, write))
+    ) {
+      return reviewConflict();
+    }
+
     const storage = supabase.storage.from(REVIEW_IMAGES_BUCKET);
     const { data: bucketUrl } = storage.getPublicUrl("");
     const validatedImages = validateReviewImageUrls(
@@ -224,10 +248,7 @@ export async function POST(
     if (existingReview) {
       const previousUpdateTime = Date.parse(existingReview.updated_at);
       if (!Number.isFinite(previousUpdateTime)) {
-        return NextResponse.json(
-          { error: "리뷰가 변경되었습니다. 새로고침 후 다시 시도해주세요." },
-          { status: 409 },
-        );
+        return reviewConflict();
       }
       // 기존 리뷰 업데이트
       const { data, error } = await supabase
@@ -271,10 +292,7 @@ export async function POST(
         throw error;
       }
       if (!data) {
-        return NextResponse.json(
-          { error: "리뷰가 변경되었습니다. 새로고침 후 다시 시도해주세요." },
-          { status: 409 },
-        );
+        return reviewConflict();
       }
 
       reviewResponse = {
@@ -511,6 +529,33 @@ export async function DELETE(
 
     const userId = user.id;
 
+    // A legacy client may set Content-Type even without a body. Versioned
+    // clients send X-Review-Require-Version: 1 independently of the JSON,
+    // so losing the body cannot silently delete a replacement review.
+    const rawBody = await request.text();
+    const contentLength = request.headers.get("content-length");
+    const requiresVersion =
+      request.headers.has("x-review-require-version") ||
+      request.headers.has("transfer-encoding") ||
+      (contentLength !== null && contentLength !== "0");
+    let expected: ReturnType<typeof readReviewVersion> = null;
+    if (rawBody.length > 0 || requiresVersion) {
+      try {
+        expected = readReviewVersion(JSON.parse(rawBody));
+      } catch {
+        return NextResponse.json(
+          { error: "올바른 JSON 요청이 필요합니다." },
+          { status: 400 },
+        );
+      }
+      if (!expected) {
+        return NextResponse.json(
+          { error: "리뷰 원본 버전이 올바르지 않습니다." },
+          { status: 400 },
+        );
+      }
+    }
+
     const { data: existingReview, error: checkError } = await supabase
       .from("reviews")
       .select("id, updated_at, image_urls")
@@ -520,6 +565,9 @@ export async function DELETE(
 
     if (checkError) {
       throw checkError;
+    }
+    if (expected && !matchesReviewVersion(existingReview, expected)) {
+      return reviewConflict();
     }
     if (!existingReview) {
       return NextResponse.json({
@@ -547,10 +595,7 @@ export async function DELETE(
       throw deleteError;
     }
     if (!deletedReview) {
-      return NextResponse.json(
-        { error: "리뷰가 변경되었습니다. 새로고침 후 다시 시도해주세요." },
-        { status: 409 },
-      );
+      return reviewConflict();
     }
 
     return NextResponse.json({

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
+import * as reviewContract from "../lib/review-contract";
 import * as reviewImages from "../lib/review-images";
 import * as storeVisibility from "../lib/store-visibility";
 
@@ -70,6 +71,7 @@ type Handler = (
   context: { params: Promise<{ id: string }> },
 ) => Promise<NextResponse>;
 type Options = {
+  own?: boolean;
   user?: { id: string } | null;
   authError?: unknown;
   throwAuth?: boolean;
@@ -104,17 +106,19 @@ const REVIEW: Review = {
   image_urls: [IMAGE_A],
   profiles: { username: "review author", avatar_url: null },
 };
-const routePath = "app/api/stores/[id]/reviews/route.ts";
-const compiledRoute = ts.transpileModule(
-  readFileSync(resolve(routePath), "utf8"),
-  {
-    fileName: routePath,
+function compileRoute(path: string) {
+  return ts.transpileModule(readFileSync(resolve(path), "utf8"), {
+    fileName: path,
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
     },
-  },
-).outputText;
+  }).outputText;
+}
+const compiledRoute = compileRoute("app/api/stores/[id]/reviews/route.ts");
+const compiledOwnRoute = compileRoute(
+  "app/api/stores/[id]/reviews/me/route.ts",
+);
 
 // Execute production handlers with mocked request identity, DB and Storage.
 // No credentials, network requests, DB writes or Storage writes are involved.
@@ -266,6 +270,7 @@ function loadRoute(options: Options = {}) {
   const dependencies: Record<string, unknown> = {
     "next/server": { NextRequest, NextResponse },
     "@/lib/review-images": reviewImages,
+    "@/lib/review-contract": reviewContract,
     "@/lib/store-visibility": storeVisibility,
     "@/lib/supabase/server": {
       createRouteHandlerSupabaseClient: (request: NextRequest) => {
@@ -275,7 +280,7 @@ function loadRoute(options: Options = {}) {
     },
   };
   const handlers: Partial<Record<Method, Handler>> = {};
-  runInNewContext(compiledRoute, {
+  runInNewContext(options.own ? compiledOwnRoute : compiledRoute, {
     exports: handlers,
     console: {
       error: (...args: unknown[]) => calls.errors.push(args),
@@ -293,17 +298,20 @@ function loadRoute(options: Options = {}) {
       body: unknown = PAYLOAD,
       id = "42",
       rawBody?: string,
+      headers: HeadersInit = {},
     ) => {
+      const hasBody =
+        method === "POST" || (method === "DELETE" && rawBody !== undefined);
+      const requestHeaders = new Headers(headers);
+      if (hasBody) {
+        requestHeaders.set("content-type", "application/json");
+      }
       const request = new NextRequest(
-        `https://refill.example/api/stores/${id}/reviews`,
+        `https://refill.example/api/stores/${id}/reviews${options.own ? `/me?userId=${OTHER_USER_ID}` : ""}`,
         {
           method,
-          ...(method === "POST"
-            ? {
-                headers: { "content-type": "application/json" },
-                body: rawBody ?? JSON.stringify(body),
-              }
-            : {}),
+          headers: requestHeaders,
+          ...(hasBody ? { body: rawBody ?? JSON.stringify(body) } : {}),
         },
       );
       const handler = handlers[method];
@@ -322,6 +330,440 @@ function assertNoMutation(calls: ReturnType<typeof loadRoute>["calls"]) {
     false,
   );
   assert.deepEqual(calls.removed, []);
+}
+
+const version = { reviewId: REVIEW.id, updatedAt: REVIEW.updated_at };
+const create = { ...PAYLOAD, intent: "create" };
+const edit = { ...PAYLOAD, intent: "update", ...version };
+
+test("GET me validates the store, then authenticates before checking visibility", async () => {
+  for (const id of ["0", "01", "42x", "2147483648"]) {
+    const { calls, invoke } = loadRoute({ own: true });
+    const { response } = await invoke("GET", undefined, id);
+    assert.equal(response.status, 400);
+    assert.equal(calls.clientRequests.length, 0);
+  }
+  for (const options of [{ user: null }, { authError: { code: "auth" } }]) {
+    const { calls, invoke } = loadRoute({ own: true, ...options });
+    const { response } = await invoke("GET");
+    assert.equal(response.status, 401);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(calls.auth, 1);
+    assert.deepEqual(calls.queries, []);
+  }
+  for (const [options, status] of [
+    [{ store: null }, 404],
+    [{ storeError: { code: "timeout" } }, 500],
+  ] as const) {
+    const { calls, invoke } = loadRoute({ own: true, ...options });
+    const { response } = await invoke("GET");
+    assert.equal(response.status, status);
+    assert.deepEqual(calls.events, ["select:stores"]);
+  }
+});
+
+test("GET me reads one authenticated snapshot without profiles, likes or list limits", async () => {
+  const existing = {
+    ...REVIEW,
+    id: 10001,
+    profiles: null,
+    updated_at: "2026-12-31T00:00:00.123456+00:00",
+    detailed_ratings: { taste: 4.5 },
+    menus: ["Tea"],
+    keywords: ["quiet"],
+    atmosphere: ["calm"],
+  };
+  const { calls, invoke } = loadRoute({
+    own: true,
+    existing,
+    getReviews: Array(1000).fill({ ...REVIEW, user_id: OTHER_USER_ID }),
+  });
+  const { response, body } = await invoke("GET");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual(calls.events, ["select:stores", "select:reviews"]);
+  const lookup = calls.queries[1];
+  assert.deepEqual(lookup.filters, [
+    ["store_id", 42],
+    ["user_id", USER_ID],
+  ]);
+  assert.doesNotMatch(lookup.selection!, /profiles|likes|\*/);
+  assert.equal(lookup.limit, undefined);
+  assert.deepEqual(body.review, {
+    id: existing.id,
+    userId: USER_ID,
+    user: { id: USER_ID, username: "사용자", avatar_url: null },
+    createdAt: existing.created_at,
+    updatedAt: existing.updated_at,
+    content: existing.content,
+    rating: existing.rating,
+    imageUrls: existing.image_urls,
+    keywords: existing.keywords,
+    atmosphere: existing.atmosphere,
+    menus: existing.menus,
+    detailedRatings: existing.detailed_ratings,
+  });
+  assertNoMutation(calls);
+});
+
+test("GET me returns null only on absence; an ambiguous or unusable snapshot fails closed", async () => {
+  const empty = await loadRoute({ own: true, existing: null }).invoke("GET");
+  assert.equal(empty.response.status, 200);
+  assert.deepEqual(empty.body, { review: null });
+  for (const options of [
+    { existing: null, existingError: { code: "42501", message: "private" } },
+    { existingError: { code: "PGRST116" } },
+    { existing: { ...REVIEW, updated_at: "" } },
+    { existing: { ...REVIEW, user_id: OTHER_USER_ID } },
+    { throwAuth: true },
+  ]) {
+    const { response, body } = await loadRoute({
+      own: true,
+      ...options,
+    }).invoke("GET");
+    assert.equal(response.status, 500);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Object.keys(body), ["error"]);
+    assert.doesNotMatch(body.error, /private|42501|PGRST116/);
+  }
+});
+
+test("explicit create never overwrites an existing review and preserves the ten-minute limit", async () => {
+  const duplicate = loadRoute();
+  assert.equal((await duplicate.invoke("POST", create)).response.status, 409);
+  assertNoMutation(duplicate.calls);
+  assert.deepEqual(duplicate.calls.buckets, []);
+
+  const recent = [{ created_at: new Date().toISOString() }];
+  const blocked = loadRoute({ existing: null, recent });
+  const limited = await blocked.invoke("POST", create);
+  assert.equal(limited.response.status, 429);
+  assert.equal(limited.body.remainingTime, 10);
+  assertNoMutation(blocked.calls);
+
+  const ok = loadRoute({
+    existing: null,
+    recent: [{ created_at: new Date(Date.now() - 600_000).toISOString() }],
+  });
+  assert.equal((await ok.invoke("POST", create)).response.status, 200);
+  assert.equal(ok.calls.queries.at(-1)?.operation, "insert");
+  const racing = loadRoute({
+    existing: null,
+    mutationError: { code: "23505" },
+  });
+  assert.equal((await racing.invoke("POST", create)).response.status, 409);
+  assert.equal(racing.calls.queries.at(-1)?.operation, "insert");
+});
+
+test("review ID or version aliases never fall back to automatic saving", async () => {
+  for (const key of [
+    "id",
+    "ID",
+    "review_id",
+    "reviewID",
+    "review-id",
+    "updated_at",
+  ]) {
+    for (const existing of [null, { ...REVIEW, id: REVIEW.id + 1 }]) {
+      const { calls, invoke } = loadRoute({ existing });
+      const { response, body } = await invoke("POST", {
+        ...PAYLOAD,
+        [key]: REVIEW.id,
+      });
+      assert.equal(response.status, 400, key);
+      assert.deepEqual(Object.keys(body), ["error"]);
+      assert.deepEqual(calls.queries, []);
+      assert.deepEqual(calls.buckets, []);
+    }
+  }
+});
+
+test("conflicting ID aliases fail even alongside a valid operation or snapshot", async () => {
+  for (const alias of [
+    { id: null },
+    { id: REVIEW.id + 1 },
+    { review_id: REVIEW.id },
+  ]) {
+    const { calls, invoke } = loadRoute();
+    for (const payload of [create, edit]) {
+      const result = await invoke("POST", { ...payload, ...alias });
+      assert.equal(result.response.status, 400);
+    }
+    const del = await invoke(
+      "DELETE",
+      undefined,
+      "42",
+      JSON.stringify({ ...version, ...alias }),
+    );
+    assert.equal(del.response.status, 400);
+    assert.deepEqual(calls.queries, []);
+    assertNoMutation(calls);
+  }
+});
+
+test("legacy bodyless DELETE tolerates a default JSON header and stays idempotent", async () => {
+  const cases: Record<string, string>[] = [
+    { "Content-Type": "application/json" },
+    {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": "0",
+    },
+  ];
+  for (const existing of [REVIEW, null]) {
+    for (const headers of cases) {
+      const { calls, invoke } = loadRoute({ existing });
+      const { response, body } = await invoke(
+        "DELETE",
+        undefined,
+        "42",
+        undefined,
+        headers,
+      );
+      assert.equal(response.status, 200);
+      assert.equal(body.success, true);
+      const deletes = calls.queries.filter(
+        (query) => query.operation === "delete",
+      );
+      assert.equal(deletes.length, existing ? 1 : 0);
+      if (existing) {
+        assert.deepEqual(Object.fromEntries(deletes[0].filters), {
+          id: REVIEW.id,
+          user_id: USER_ID,
+          store_id: 42,
+          updated_at: REVIEW.updated_at,
+        });
+      }
+    }
+  }
+});
+
+const requireVersion = { "X-Review-Require-Version": "1" };
+
+test("DELETE never downgrades a missing versioned body to a legacy delete", async () => {
+  const cases: Record<string, string>[] = [
+    requireVersion,
+    {
+      ...requireVersion,
+      "Content-Type": "application/json",
+      "Content-Length": "0",
+    },
+    { "X-Review-Require-Version": "" },
+    { "Content-Length": "65" },
+    { "Transfer-Encoding": "chunked" },
+  ];
+  for (const headers of cases) {
+    const { calls, invoke } = loadRoute({
+      existing: { ...REVIEW, id: REVIEW.id + 1 },
+    });
+    const { response, body } = await invoke(
+      "DELETE",
+      undefined,
+      "42",
+      undefined,
+      headers,
+    );
+    assert.equal(response.status, 400);
+    assert.deepEqual(Object.keys(body), ["error"]);
+    assert.deepEqual(calls.queries, []);
+    assert.deepEqual(calls.buckets, []);
+  }
+  const unauthenticated = loadRoute({ user: null });
+  const result = await unauthenticated.invoke(
+    "DELETE",
+    undefined,
+    "42",
+    undefined,
+    requireVersion,
+  );
+  assert.equal(result.response.status, 401);
+  assert.deepEqual(unauthenticated.calls.queries, []);
+});
+
+test("marked DELETE still checks the original ID and timestamp before and during deletion", async () => {
+  for (const [options, status] of [
+    [{}, 200],
+    [{ existing: null }, 409],
+    [{ existing: { ...REVIEW, id: REVIEW.id + 1 } }, 409],
+    [
+      { existing: { ...REVIEW, updated_at: "2020-01-02T00:00:00.000001Z" } },
+      409,
+    ],
+    [{ mutationData: null }, 409],
+  ] as const) {
+    const { calls, invoke } = loadRoute(options);
+    const { response, body } = await invoke(
+      "DELETE",
+      undefined,
+      "42",
+      JSON.stringify(version),
+      requireVersion,
+    );
+    assert.equal(response.status, status);
+    if (status === 409) {
+      assert.deepEqual(Object.keys(body), ["error"]);
+      if ("existing" in options) {
+        assertNoMutation(calls);
+      }
+    } else {
+      assert.equal(body.success, true);
+      assert.deepEqual(Object.fromEntries(calls.queries.at(-1)!.filters), {
+        id: REVIEW.id,
+        store_id: 42,
+        user_id: USER_ID,
+        updated_at: REVIEW.updated_at,
+      });
+    }
+  }
+});
+
+test("partial or contradictory preconditions never select the legacy POST or DELETE", async () => {
+  for (const invalid of [
+    { reviewId: 0 },
+    { reviewId: 1.5 },
+    { reviewId: "12" },
+    { reviewId: 2147483648 },
+    { reviewId: null },
+    { updatedAt: null },
+    { updatedAt: "" },
+    { updatedAt: "2026" },
+    { updatedAt: "now" },
+    { updatedAt: "2026-01-01T00:00:00" },
+    { updatedAt: "2026-01-01T00:00:00.1234567Z" },
+  ]) {
+    const { calls, invoke } = loadRoute();
+    const post = await invoke("POST", { ...edit, ...invalid });
+    const del = await invoke(
+      "DELETE",
+      undefined,
+      "42",
+      JSON.stringify({ ...version, ...invalid }),
+    );
+    assert.equal(post.response.status, 400);
+    assert.equal(del.response.status, 400);
+    assert.deepEqual(calls.queries, []);
+  }
+  for (const fields of [
+    version,
+    { updatedAt: REVIEW.updated_at },
+    { reviewId: REVIEW.id },
+    { intent: "update" },
+    { intent: "create", ...version },
+    { intent: null },
+    { intent: "legacy" },
+    { intent: "delete" },
+  ]) {
+    const { calls, invoke } = loadRoute();
+    assert.equal(
+      (await invoke("POST", { ...PAYLOAD, ...fields })).response.status,
+      400,
+    );
+    assert.deepEqual(calls.queries, []);
+  }
+  for (const raw of ["{", "", " ", "[]", "null", "{}", '{"reviewId":12}']) {
+    // A zero-byte unmarked request is the legacy contract. All supplied
+    // JSON must pass version validation even without the extra header.
+    const cases = raw === "" ? [requireVersion] : [requireVersion, undefined];
+    for (const headers of cases) {
+      const { calls, invoke } = loadRoute();
+      const result = await invoke("DELETE", undefined, "42", raw, headers);
+      assert.equal(result.response.status, 400);
+      assert.deepEqual(calls.queries, []);
+    }
+  }
+  const unauthenticated = loadRoute({ user: null });
+  assert.equal(
+    (await unauthenticated.invoke("DELETE", undefined, "42", "{")).response
+      .status,
+    401,
+  );
+});
+
+for (const method of ["POST", "DELETE"] as const) {
+  test(
+    method +
+      " rejects stale edits, deletions and recreated rows before touching storage",
+    async () => {
+      for (const existing of [
+        null,
+        { ...REVIEW, id: REVIEW.id + 1 },
+        { ...REVIEW, updated_at: "2020-01-02T00:00:00.000001Z" },
+      ]) {
+        const { calls, invoke } = loadRoute({ existing });
+        const { response, body } =
+          method === "POST"
+            ? await invoke("POST", edit)
+            : await invoke("DELETE", undefined, "42", JSON.stringify(version));
+        assert.equal(response.status, 409);
+        assert.deepEqual(Object.keys(body), ["error"]);
+        assertNoMutation(calls);
+        assert.deepEqual(calls.buckets, []);
+        assert.equal(
+          calls.queries.some((q) => q.selection === "created_at"),
+          false,
+        );
+      }
+    },
+  );
+
+  test(
+    method +
+      " checks the exact snapshot again at write time and rejects zero affected rows",
+    async () => {
+      const updatedAt = "2026-01-02T00:00:00.123456+00:00";
+      for (const conflict of [false, true]) {
+        const { calls, invoke } = loadRoute({
+          existing: {
+            ...REVIEW,
+            updated_at: updatedAt,
+            detailed_ratings: { taste: 5 },
+          },
+          recent: [{ created_at: new Date().toISOString() }],
+          ...(conflict ? { mutationData: null } : {}),
+        });
+        const { response, body } =
+          method === "POST"
+            ? await invoke("POST", {
+                ...edit,
+                updatedAt,
+                imageUrls: undefined,
+                detailedRatings: { price: 4 },
+              })
+            : await invoke(
+                "DELETE",
+                undefined,
+                "42",
+                JSON.stringify({ ...version, updatedAt }),
+              );
+        assert.equal(response.status, conflict ? 409 : 200);
+        assert.equal(body.success, conflict ? undefined : true);
+        if (conflict) {
+          assert.deepEqual(Object.keys(body), ["error"]);
+        }
+        assert.deepEqual(calls.removed, []);
+        const mutation = calls.queries.at(-1)!;
+        assert.equal(
+          mutation.operation,
+          method === "POST" ? "update" : "delete",
+        );
+        assert.deepEqual(Object.fromEntries(mutation.filters), {
+          id: REVIEW.id,
+          updated_at: updatedAt,
+          store_id: 42,
+          user_id: USER_ID,
+        });
+        if (method === "POST") {
+          assert.deepEqual(mutation.values?.image_urls, [IMAGE_A]);
+          assert.deepEqual(mutation.values?.detailed_ratings, {
+            taste: 5,
+            price: 4,
+          });
+          for (const key of ["keywords", "menus", "atmosphere"]) {
+            assert.equal(Object.hasOwn(mutation.values!, key), false);
+          }
+        }
+      }
+    },
+  );
 }
 
 test("only literal generated paths in the configured bucket and own directory are authorized", () => {

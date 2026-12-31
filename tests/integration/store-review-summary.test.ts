@@ -159,6 +159,77 @@ after(() => {
   }
 });
 
+test("own review lookup finds the 1001st and 10001st authors without profiles or profile grants", () => {
+  for (const [store, n] of [
+    [4, 1001],
+    [5, 10001],
+  ]) {
+    const result = sql(`
+      begin;
+      delete from public.profiles where id = md5('${n}')::uuid;
+      set local role authenticated;
+      select count(*) from (
+        select user_id from public.reviews where store_id = ${store}
+        order by id limit 1000
+      ) page where user_id = md5('${n}')::uuid;
+      select count(*) from public.reviews
+        where store_id = ${store} and user_id = md5('${n}')::uuid limit 1000;
+      rollback;
+    `);
+    assert.equal(result, "0\n1");
+  }
+});
+
+test("owner-only conditional writes reject stale versions and a replacement review with the same timestamp", () => {
+  // Model the external write policies only for this rolled-back fixture.
+  const owner = "md5('1')::uuid";
+  const original = "'2026-01-01T00:00:00.123456Z'";
+  const edited = "'2026-01-01T00:00:00.123457Z'";
+  const key = `store_id = 1 and user_id = ${owner}`;
+  const exact = `id = current_setting('test.review_id')::int and ${key}`;
+  const result = sql(`
+    begin;
+    grant update, delete, insert on public.reviews to authenticated;
+    grant usage on sequence public.reviews_id_seq to authenticated;
+    create policy own_update on public.reviews for update to authenticated
+      using (user_id = current_setting('test.owner')::uuid)
+      with check (user_id = current_setting('test.owner')::uuid);
+    create policy own_delete on public.reviews for delete to authenticated
+      using (user_id = current_setting('test.owner')::uuid);
+    create policy own_insert on public.reviews for insert to authenticated
+      with check (user_id = current_setting('test.owner')::uuid and
+        exists (select 1 from public.stores s where s.id = store_id and s.publication_status = 'published'));
+    update public.reviews set updated_at = ${original} where ${key};
+    do $$ begin
+      perform set_config('test.review_id', (select id::text from public.reviews where ${key}), true);
+      perform set_config('test.owner', md5('2'), true);
+    end $$;
+    set local role authenticated;
+    update public.reviews set content = 'wrong owner' where ${exact} returning content;
+    delete from public.reviews where ${exact} returning content;
+    do $$ begin perform set_config('test.owner', md5('1'), true); end $$;
+    update public.reviews set content = 'winner', updated_at = ${edited}
+      where ${exact} and updated_at = ${original} returning content;
+    update public.reviews set content = 'stale'
+      where ${exact} and updated_at = ${original} returning content;
+    delete from public.reviews where ${exact} and updated_at = ${original} returning content;
+    delete from public.reviews where ${exact} and updated_at = ${edited} returning 'deleted';
+    insert into public.reviews (store_id,user_id,rating,content,updated_at)
+      values (1,${owner},4,'replacement',${edited});
+    update public.reviews set content = 'stale'
+      where ${exact} and updated_at = ${edited} returning content;
+    delete from public.reviews where ${exact} and updated_at = ${edited} returning content;
+    select content from public.reviews where ${key};
+    rollback;
+  `);
+  assert.equal(result, "winner\ndeleted\nreplacement");
+  failsWith(
+    `insert into public.reviews (store_id,user_id,rating,content)
+      values (1,${owner},4,'duplicate')`,
+    "23505",
+  );
+});
+
 test("the index migration reuses an existing covering index", () => {
   const indexes = `select indexdef from pg_indexes
     where schemaname = 'public' and tablename = 'reviews' order by indexname`;

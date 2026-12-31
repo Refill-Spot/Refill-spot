@@ -5,6 +5,7 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { NextResponse } from "next/server";
 import ts from "typescript";
+import * as reviewContract from "../lib/review-contract";
 import { storeVisibility } from "../lib/store-visibility";
 import * as utils from "../lib/utils";
 import { invoke } from "./api-route-fixture";
@@ -157,6 +158,7 @@ function setup() {
     "next/server": { NextResponse },
     "next/image": { default: "NextImage" },
     "@/lib/supabase/server": { createRouteHandlerSupabaseClient: () => client },
+    "@/lib/review-contract": reviewContract,
     "@/lib/store-visibility": { storeVisibility },
     "@/lib/review-images": {},
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },

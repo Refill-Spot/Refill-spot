@@ -62,9 +62,14 @@ import Image from "next/image";
 interface StoreReviewsProps {
   storeId: number;
   storeName?: string;
+  refreshVersion: number;
+  reviewCount?: number;
+  avgRating?: number;
   showWriteForm?: boolean;
   onShowWriteFormChange?: (show: boolean) => void;
-  onReviewChanged?: () => void;
+  deletingOwnReview: boolean;
+  onOwnDeletePendingChange: (pending: boolean) => void;
+  onReviewChanged: (deletedReviewId?: number) => void;
   /** 확인된 내 리뷰. 조회에 실패하면 undefined, 없으면 null입니다. */
   onMyReviewChange?: (review: FormattedReview | null | undefined) => void;
 }
@@ -72,8 +77,13 @@ interface StoreReviewsProps {
 export function StoreReviews({
   storeId,
   storeName,
+  refreshVersion,
+  reviewCount,
+  avgRating,
   showWriteForm: externalShowWriteForm,
   onShowWriteFormChange,
+  deletingOwnReview,
+  onOwnDeletePendingChange,
   onReviewChanged,
   onMyReviewChange,
 }: StoreReviewsProps) {
@@ -148,8 +158,8 @@ export function StoreReviews({
     loadFailed,
     submitting,
     myReview,
-    averageRating,
-    totalReviews,
+    writeSignal,
+    liking,
     actions: {
       submitReview,
       updateReview,
@@ -158,14 +168,20 @@ export function StoreReviews({
       reportReview,
       fetchReviews,
     },
-  } = useReviews({ storeId });
-  const reviewBusy = savingReview || submitting || uploadingImages;
+  } = useReviews({ storeId, refreshVersion });
+  const loadedCount = allReviews.length;
+  // 본문은 프로필 조인과 행 제한으로 일부만 도착할 수 있습니다.
+  const incomplete = reviewCount !== loadedCount;
+  const unknownReview = loadFailed || (!myReview && incomplete);
+  const canSave = !loading && !unknownReview;
+  const reviewBusy =
+    savingReview || submitting || uploadingImages || deletingOwnReview;
 
   useEffect(() => {
     if (!loading) {
-      onMyReviewChange?.(loadFailed ? undefined : myReview);
+      onMyReviewChange?.(unknownReview ? undefined : myReview);
     }
-  }, [loading, loadFailed, myReview, onMyReviewChange]);
+  }, [loading, unknownReview, myReview, onMyReviewChange]);
 
   // 필터링된 리뷰 계산
   const filteredReviews = allReviews
@@ -214,6 +230,10 @@ export function StoreReviews({
         filteredReviews.length
       : 0;
 
+  const filtered = ratingFilter !== "all" || showOnlyWithImages;
+  const displayedAverage = filtered ? filterAverageRating : avgRating;
+  const displayedCount = filtered ? filteredCount : reviewCount;
+
   // 활성 필터 수 계산
   const activeFiltersCount = [
     ratingFilter !== "all",
@@ -235,9 +255,11 @@ export function StoreReviews({
     }
   }, [activeFiltersCount, showFilters]);
 
-  // 현재 사용자의 리뷰가 있는지 확인
+  // 좋아요로 같은 리뷰를 다시 읽을 때 편집 중인 초안을 덮어쓰지 않습니다.
+  const initializedReviewId = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (myReview) {
+    if (myReview && initializedReviewId.current !== myReview.id) {
+      initializedReviewId.current = myReview.id;
       setUserReview({
         rating: myReview.rating,
         content: myReview.content,
@@ -252,10 +274,13 @@ export function StoreReviews({
   }, [myReview]);
 
   // 이미지 업로드 핸들러
-  const uploadImages = async (files: File[]): Promise<string[]> => {
+  const uploadImages = async (
+    files: File[],
+    signal: AbortSignal,
+  ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current);
+      return await uploadReviewImages(files, uploadedImages.current, signal);
     } finally {
       setUploadingImages(false);
     }
@@ -265,7 +290,14 @@ export function StoreReviews({
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (submissionInFlight.current || submitting || uploadingImages) {
+    const signal = writeSignal.current;
+    if (
+      !signal ||
+      signal.aborted ||
+      !canSave ||
+      submissionInFlight.current ||
+      reviewBusy
+    ) {
       return;
     }
 
@@ -294,7 +326,10 @@ export function StoreReviews({
       // 새로 선택된 이미지가 있으면 업로드
       let finalImageUrls = [...userReview.imageUrls];
       if (selectedImages.length > 0) {
-        const uploadedUrls = await uploadImages(selectedImages);
+        const uploadedUrls = await uploadImages(selectedImages, signal);
+        if (signal.aborted) {
+          return;
+        }
         finalImageUrls = [...finalImageUrls, ...uploadedUrls];
       }
 
@@ -307,7 +342,7 @@ export function StoreReviews({
         ? await updateReview(reviewData)
         : await submitReview(reviewData);
 
-      if (!success) {
+      if (!success || signal.aborted) {
         return;
       }
 
@@ -326,8 +361,11 @@ export function StoreReviews({
         // 미리보기를 업데이트된 이미지로 설정
         setImagePreviewUrls(finalImageUrls);
       }
-      onReviewChanged?.();
+      onReviewChanged();
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       console.error("리뷰 저장 오류:", error);
       toast({
         title: "저장 실패",
@@ -343,19 +381,26 @@ export function StoreReviews({
     }
   };
 
+  const clearDeletedReview = () => {
+    initializedReviewId.current = undefined;
+    uploadedImages.current.clear();
+    setUserReview({ rating: 0, content: "", imageUrls: [] });
+    setSelectedImages([]);
+    setImagePreviewUrls([]);
+    setShowWriteForm(false);
+  };
+
   // 리뷰 삭제 핸들러
   const handleDeleteReview = async () => {
-    if (!user || !myReview) {
+    if (!user || !myReview || !canSave || reviewBusy) {
       return;
     }
 
+    const signal = writeSignal.current;
     const success = await deleteReview();
-    if (success) {
-      setUserReview({ rating: 0, content: "", imageUrls: [] });
-      setSelectedImages([]);
-      setImagePreviewUrls([]);
-      setShowWriteForm(false);
-      onReviewChanged?.();
+    if (success && signal && !signal.aborted) {
+      clearDeletedReview();
+      onReviewChanged();
     }
   };
 
@@ -370,26 +415,46 @@ export function StoreReviews({
       return;
     }
 
+    const signal = writeSignal.current;
+    if (!signal || signal.aborted) {
+      return;
+    }
+    const deletingMine = myReview?.id === reviewId;
+    if (deletingMine) {
+      if (submissionInFlight.current || reviewBusy) {
+        return;
+      }
+      submissionInFlight.current = true;
+      onOwnDeletePendingChange(true);
+    }
     try {
       const response = await fetch(`/api/admin/reviews/${reviewId}`, {
         method: "DELETE",
+        signal,
       });
 
       const data = await response.json();
 
-      if (!data.success) {
-        throw new Error(data.error?.message || "리뷰 삭제에 실패했습니다.");
+      if (signal.aborted) {
+        return;
+      }
+      if (!response.ok || data?.success !== true) {
+        throw new Error(data?.error?.message || "리뷰 삭제에 실패했습니다.");
       }
 
+      if (deletingMine) {
+        clearDeletedReview();
+      }
       toast({
         title: "리뷰 삭제 완료",
         description: "리뷰가 성공적으로 삭제되었습니다.",
       });
 
-      // 리뷰 목록 새로고침
-      await fetchReviews();
-      onReviewChanged?.();
+      onReviewChanged(reviewId);
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       console.error("관리자 리뷰 삭제 오류:", error);
       toast({
         title: "삭제 실패",
@@ -399,6 +464,11 @@ export function StoreReviews({
             : "리뷰 삭제 중 오류가 발생했습니다.",
         variant: "destructive",
       });
+    } finally {
+      if (deletingMine && !signal.aborted) {
+        submissionInFlight.current = false;
+        onOwnDeletePendingChange(false);
+      }
     }
   };
 
@@ -606,7 +676,7 @@ export function StoreReviews({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xl font-bold">
           {t("reviews")}
-          {!loadFailed && ` (${totalReviews})`}
+          {reviewCount !== undefined && ` (${reviewCount})`}
         </h3>
       </div>
 
@@ -755,7 +825,7 @@ export function StoreReviews({
                 <Button
                   type="submit"
                   className="flex-1 bg-primary hover:bg-primary/90"
-                  disabled={savingReview || submitting || uploadingImages}
+                  disabled={!canSave || reviewBusy}
                 >
                   {savingReview || submitting || uploadingImages
                     ? uploadingImages
@@ -770,7 +840,7 @@ export function StoreReviews({
                     type="button"
                     variant="outline"
                     onClick={handleDeleteReview}
-                    disabled={savingReview || submitting || uploadingImages}
+                    disabled={!canSave || reviewBusy}
                     className="text-red-600 hover:text-red-700"
                   >
                     {t("delete_review")}
@@ -1055,7 +1125,9 @@ export function StoreReviews({
                       <div className="flex justify-between items-center">
                         <span className="text-sm text-muted-foreground">전체 리뷰</span>
                         <span className="font-semibold text-foreground">
-                          {totalReviews}건
+                          {reviewCount === undefined
+                            ? "정보 없음"
+                            : `${reviewCount}건`}
                         </span>
                       </div>
                       <div className="flex justify-between items-center">
@@ -1135,36 +1207,37 @@ export function StoreReviews({
                 {/* 왼쪽: 전체 평점 */}
                 <div className="flex flex-col items-center justify-center">
                   <div className="mb-2 text-2xl font-bold tabular-nums text-foreground">
-                    {(ratingFilter === "all"
-                      ? averageRating
-                      : filterAverageRating
-                    ).toFixed(1)}
+                    {displayedAverage === undefined
+                      ? "평점 정보 없음"
+                      : displayedAverage.toFixed(1)}
                   </div>
                   <div className="flex justify-center mb-3">
-                    {renderStars(
-                      ratingFilter === "all"
-                        ? averageRating
-                        : filterAverageRating,
-                      5,
-                      "lg",
-                    )}
+                    {displayedAverage !== undefined &&
+                      renderStars(displayedAverage, 5, "lg")}
                   </div>
                   <div className="font-medium text-center text-foreground">
-                    <span className="text-primary">
-                      {ratingFilter === "all" ? totalReviews : filteredCount}건
-                    </span>
-                    의 리뷰가 작성되었어요.
+                    {displayedCount !== undefined && (
+                      <span className="text-primary">
+                        {filtered ? "필터 결과 " : "전체 리뷰 "}
+                        {displayedCount}건
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 {/* 오른쪽: 평점 분포 */}
                 <div className="space-y-3">
+                  {incomplete && (
+                    <p className="text-sm text-muted-foreground">
+                      별점 분포와 필터는 불러온 리뷰 {loadedCount}건 기준입니다.
+                    </p>
+                  )}
                   {[5, 4, 3, 2, 1].map((rating) => {
                     const count = allReviews.filter(
                       (r) => Math.floor(r.rating) === rating,
                     ).length;
                     const percentage =
-                      totalReviews > 0 ? (count / totalReviews) * 100 : 0;
+                      loadedCount > 0 ? (count / loadedCount) * 100 : 0;
                     const label =
                       rating === 5
                         ? "최고예요"
@@ -1701,7 +1774,8 @@ export function StoreReviews({
                         e.stopPropagation();
                         toggleLike(review.id);
                       }}
-                      disabled={submitting}
+                      aria-pressed={review.isLikedByUser}
+                      disabled={submitting || liking.has(review.id)}
                       className={`flex min-h-9 items-center gap-1 text-sm transition-colors ${
                         review.isLikedByUser
                           ? "text-primary"
@@ -1736,6 +1810,7 @@ export function StoreReviews({
                     {/* 관리자 삭제 버튼 */}
                     {profile?.is_admin && (
                       <button
+                        disabled={myReview?.id === review.id && reviewBusy}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -1761,7 +1836,7 @@ export function StoreReviews({
           </div>
         ) : (
           <div className="text-center py-6 bg-muted/50 rounded-lg">
-            {totalReviews > 0 ? (
+            {loadedCount > 0 ? (
               // 필터링으로 인해 결과가 없는 경우
               <>
                 <p className="text-muted-foreground mb-2">
@@ -1778,6 +1853,12 @@ export function StoreReviews({
                   필터 초기화
                 </Button>
               </>
+            ) : reviewCount !== 0 ? (
+              <p className="text-muted-foreground">
+                {reviewCount === undefined
+                  ? "전체 리뷰 수를 확인할 수 없습니다."
+                  : "표시할 수 있는 리뷰 본문이 없습니다."}
+              </p>
             ) : (
               // 전체 리뷰가 없는 경우
               <>

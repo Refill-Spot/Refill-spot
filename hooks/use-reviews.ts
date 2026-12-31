@@ -1,4 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+} from "react";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
@@ -7,6 +13,7 @@ import { logger } from "@/lib/logger";
 
 interface UseReviewsProps {
   storeId: number;
+  refreshVersion: number;
 }
 
 interface ReviewFormData {
@@ -29,34 +36,71 @@ function imageCleanupNotice(
   return "";
 }
 
-export const useReviews = ({ storeId }: UseReviewsProps) => {
+// 같은 계정으로 돌아오더라도 이전 화면에서 시작한 저장을 이어가지 않습니다.
+export function useReviewWriteSignal(storeId: number, userId?: string) {
+  const signal = useRef<AbortSignal | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    signal.current = controller.signal;
+    return () => controller.abort();
+  }, [storeId, userId]);
+  return signal;
+}
+
+export const useReviews = ({ storeId, refreshVersion }: UseReviewsProps) => {
   const [reviews, setReviews] = useState<FormattedReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const writeSignal = useReviewWriteSignal(storeId, user?.id);
+  const activeRead = useRef<AbortController | null>(null);
+  const pendingLikes = useRef(new Map<number, AbortController>());
+  const [liking, setLiking] = useState<ReadonlySet<number>>(new Set());
   const { t } = useTranslation();
 
   // 리뷰 목록 조회
   const fetchReviews = useCallback(async () => {
-    if (!storeId) return;
+    if (!storeId) {
+      return;
+    }
 
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
     setLoading(true);
     try {
-      const response = await fetch(`/api/stores/${storeId}/reviews`);
+      const response = await fetch(`/api/stores/${storeId}/reviews`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) {
+        return;
+      }
       if (response.ok) {
         const data = await response.json();
-        setReviews(data.reviews || []);
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (!Array.isArray(data.reviews)) {
+          throw new Error("Invalid reviews");
+        }
+        setReviews(data.reviews);
         setLoadFailed(false);
       } else {
         logger.error("리뷰 조회 실패:", response.statusText);
         setLoadFailed(true);
       }
     } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
       logger.error("리뷰 조회 오류:", error);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [storeId]);
 
@@ -72,10 +116,15 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
 
+      const signal = writeSignal.current;
+      if (!signal || signal.aborted) {
+        return false;
+      }
       setSubmitting(true);
       try {
         const response = await fetch(`/api/stores/${storeId}/reviews`, {
           method: "POST",
+          signal,
           headers: {
             "Content-Type": "application/json",
           },
@@ -83,6 +132,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         });
 
         const data = await response.json();
+        if (signal.aborted) {
+          return false;
+        }
         if (response.ok && data?.success === true) {
           // 성공 메시지 표시
           toast({
@@ -91,8 +143,6 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
               "소중한 리뷰를 남겨주셔서 감사합니다." + imageCleanupNotice(data),
           });
 
-          // 리뷰 목록 새로고침
-          await fetchReviews();
           return true;
         } else {
           toast({
@@ -106,6 +156,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
           return false;
         }
       } catch (error) {
+        if (signal.aborted) {
+          return false;
+        }
         logger.error("리뷰 제출 오류:", error);
         toast({
           title: "리뷰 등록 실패",
@@ -117,7 +170,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         setSubmitting(false);
       }
     },
-    [user, storeId, fetchReviews],
+    [user, storeId, writeSignal],
   );
 
   // 리뷰 수정
@@ -132,10 +185,15 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
 
+      const signal = writeSignal.current;
+      if (!signal || signal.aborted) {
+        return false;
+      }
       setSubmitting(true);
       try {
         const response = await fetch(`/api/stores/${storeId}/reviews`, {
           method: "POST", // API는 POST로 수정도 처리
+          signal,
           headers: {
             "Content-Type": "application/json",
           },
@@ -143,6 +201,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         });
 
         const data = await response.json();
+        if (signal.aborted) {
+          return false;
+        }
         if (response.ok && data?.success === true) {
           toast({
             title: "리뷰가 수정되었습니다",
@@ -151,8 +212,6 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
               imageCleanupNotice(data),
           });
 
-          // 리뷰 목록 새로고침
-          await fetchReviews();
           return true;
         } else {
           toast({
@@ -166,6 +225,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
           return false;
         }
       } catch (error) {
+        if (signal.aborted) {
+          return false;
+        }
         logger.error("리뷰 수정 오류:", error);
         toast({
           title: "리뷰 수정 실패",
@@ -177,7 +239,7 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         setSubmitting(false);
       }
     },
-    [user, storeId, fetchReviews],
+    [user, storeId, writeSignal],
   );
 
   // 리뷰 삭제
@@ -191,13 +253,21 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
       return false;
     }
 
+    const signal = writeSignal.current;
+    if (!signal || signal.aborted) {
+      return false;
+    }
     setSubmitting(true);
     try {
       const response = await fetch(`/api/stores/${storeId}/reviews`, {
         method: "DELETE",
+        signal,
       });
 
       const data = await response.json();
+      if (signal.aborted) {
+        return false;
+      }
       if (response.ok && data?.success === true) {
         toast({
           title: "리뷰가 삭제되었습니다",
@@ -205,8 +275,6 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
             "리뷰가 성공적으로 삭제되었습니다." + imageCleanupNotice(data),
         });
 
-        // 리뷰 목록 새로고침
-        await fetchReviews();
         return true;
       } else {
         toast({
@@ -220,6 +288,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
     } catch (error) {
+      if (signal.aborted) {
+        return false;
+      }
       logger.error("리뷰 삭제 오류:", error);
       toast({
         title: "리뷰 삭제 실패",
@@ -230,32 +301,15 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
     } finally {
       setSubmitting(false);
     }
-  }, [user, storeId, fetchReviews]);
+  }, [user, storeId, writeSignal]);
 
   // 내 리뷰 찾기
   const findMyReview = useCallback(() => {
-    if (!user) return null;
+    if (!user) {
+      return null;
+    }
     return reviews.find((review) => review.user.id === user.id) || null;
   }, [reviews, user]);
-
-  // 평균 평점 계산
-  const averageRating = useCallback(() => {
-    if (reviews.length === 0) return 0;
-    const total = reviews.reduce((sum, review) => sum + review.rating, 0);
-    return Math.round((total / reviews.length) * 10) / 10;
-  }, [reviews]);
-
-  // 평점별 분포 계산
-  const getRatingDistribution = useCallback(() => {
-    const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-    reviews.forEach((review) => {
-      const rating = Math.floor(review.rating);
-      if (rating >= 1 && rating <= 5) {
-        distribution[rating as keyof typeof distribution]++;
-      }
-    });
-    return distribution;
-  }, [reviews]);
 
   // 리뷰 좋아요 토글
   const toggleLike = useCallback(
@@ -269,23 +323,40 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
 
+      const pending = pendingLikes.current;
+      if (pending.has(reviewId)) {
+        return false;
+      }
+      const controller = new AbortController();
+      pending.set(reviewId, controller);
+      setLiking(new Set(pending.keys()));
       try {
         const response = await fetch(`/api/reviews/${reviewId}/like`, {
           method: "POST",
+          signal: controller.signal,
         });
 
+        if (controller.signal.aborted) {
+          return false;
+        }
         if (response.ok) {
           const data = await response.json();
+          if (controller.signal.aborted) {
+            return false;
+          }
           toast({
             title: data.liked ? t("review_liked") : t("review_unliked"),
             description: data.message,
           });
 
           // 리뷰 목록 새로고침
-          fetchReviews();
+          await fetchReviews();
           return true;
         } else {
           const errorData = await response.json();
+          if (controller.signal.aborted) {
+            return false;
+          }
           toast({
             title: "오류 발생",
             description:
@@ -295,6 +366,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
           return false;
         }
       } catch (error) {
+        if (controller.signal.aborted) {
+          return false;
+        }
         logger.error("좋아요 처리 오류:", error);
         toast({
           title: t("network_error"),
@@ -302,6 +376,11 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
           variant: "destructive",
         });
         return false;
+      } finally {
+        if (!controller.signal.aborted) {
+          pending.delete(reviewId);
+          setLiking(new Set(pending.keys()));
+        }
       }
     },
     [user, fetchReviews, t],
@@ -359,8 +438,22 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
 
   // 컴포넌트 마운트 시 리뷰 조회
   useEffect(() => {
-    fetchReviews();
-  }, [fetchReviews]);
+    if (authLoading) {
+      return;
+    }
+    void fetchReviews();
+    return () => activeRead.current?.abort();
+  }, [authLoading, fetchReviews, refreshVersion, user?.id]);
+
+  useEffect(() => {
+    const pending = pendingLikes.current;
+    return () => {
+      for (const controller of pending.values()) {
+        controller.abort();
+      }
+      pending.clear();
+    };
+  }, [storeId, user?.id]);
 
   return {
     reviews,
@@ -368,9 +461,8 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
     loadFailed,
     submitting,
     myReview: findMyReview(),
-    averageRating: averageRating(),
-    ratingDistribution: getRatingDistribution(),
-    totalReviews: reviews.length,
+    writeSignal,
+    liking,
     actions: {
       fetchReviews,
       submitReview,

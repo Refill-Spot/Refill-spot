@@ -54,10 +54,12 @@ export async function shrinkImageForUpload(file: File): Promise<File> {
 export async function uploadReviewImages(
   files: File[],
   uploaded: Map<File, string>,
+  signal: AbortSignal,
 ): Promise<string[]> {
   const batches: Array<{ original: File; upload: File }[]> = [];
   let batchBytes = 0;
   for (const original of files) {
+    signal.throwIfAborted();
     if (uploaded.has(original)) {
       continue;
     }
@@ -73,14 +75,17 @@ export async function uploadReviewImages(
   }
 
   for (const batch of batches) {
+    signal.throwIfAborted();
     const formData = new FormData();
     batch.forEach(({ upload }) => formData.append("images", upload));
     const response = await fetch("/api/reviews/images/upload", {
       method: "POST",
+      signal,
       body: formData,
     });
     // 배포 환경이 직접 거절한 응답은 JSON이 아닐 수 있습니다.
     const data = await response.json().catch(() => null);
+    signal.throwIfAborted();
     if (!response.ok) {
       throw new Error(
         typeof data?.error === "string"

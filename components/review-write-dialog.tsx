@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { useReviewWriteSignal } from "@/hooks/use-reviews";
 import { useTranslation } from "@/hooks/use-translation";
 import { uploadReviewImages } from "@/lib/image-upload";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
@@ -26,12 +27,15 @@ import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { Store } from "@/types/store";
 
 interface ReviewWriteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   storeId: number;
   storeName: string;
+  refillItems: Store["refillItems"];
+  deletingOwnReview: boolean;
   existingReview?: {
     id: number;
     rating: number;
@@ -50,10 +54,13 @@ export function ReviewWriteDialog({
   onOpenChange,
   storeId,
   storeName,
+  refillItems,
+  deletingOwnReview,
   existingReview = null,
   onReviewSubmitted,
 }: ReviewWriteDialogProps) {
   const { user } = useAuth();
+  const writeSignal = useReviewWriteSignal(storeId, user?.id);
   const { t } = useTranslation();
   const router = useRouter();
   const [loginHref, setLoginHref] = useState(
@@ -100,7 +107,7 @@ export function ReviewWriteDialog({
   );
   const [submitting, setSubmitting] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
-  const reviewBusy = submitting || uploadingImages;
+  const reviewBusy = submitting || uploadingImages || deletingOwnReview;
 
   // 새로운 상태 추가
   const [selectedKeywords, setSelectedKeywords] = useState<string[]>([]);
@@ -112,7 +119,14 @@ export function ReviewWriteDialog({
   });
   const [selectedMenus, setSelectedMenus] = useState<string[]>([]);
   const [customMenu, setCustomMenu] = useState<string>("");
-  const [storeMenus, setStoreMenus] = useState<string[]>([]);
+  const storeMenus = [
+    ...new Set(
+      (Array.isArray(refillItems) ? refillItems : [])
+        .filter((item) => typeof item?.name === "string" && item.name.trim())
+        .sort((a, b) => (a.order || 999) - (b.order || 999))
+        .map((item) => item.name),
+    ),
+  ];
   const [customMenuList, setCustomMenuList] = useState<string[]>([]);
   const [customKeyword, setCustomKeyword] = useState("");
   // 등록된 메뉴가 없는 가게는 고를 메뉴가 없으므로 필수로 받지 않습니다.
@@ -242,39 +256,6 @@ export function ReviewWriteDialog({
     }
   }, [open]);
 
-  // 가게 메뉴 정보 불러오기
-  useEffect(() => {
-    let cancelled = false;
-    const fetchStoreMenus = async () => {
-      let menus: string[] = [];
-      try {
-        const response = await fetch(`/api/stores/${storeId}`);
-        const data = response.ok ? await response.json() : null;
-        const refillItems = data?.success ? data.data?.refillItems : null;
-        if (Array.isArray(refillItems)) {
-          const names = refillItems
-            .filter(
-              (item) => typeof item?.name === "string" && item.name.trim(),
-            )
-            // order가 없는 메뉴는 맨 뒤에 둡니다.
-            .sort((a, b) => (a.order || 999) - (b.order || 999))
-            .map((item): string => item.name);
-          menus = [...new Set(names)];
-        }
-      } catch (error) {
-        console.error("메뉴 정보 로딩 실패:", error);
-      }
-      if (!cancelled) {
-        setStoreMenus(menus);
-      }
-    };
-
-    fetchStoreMenus();
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId]);
-
   // 키워드 토글 함수
   const toggleKeyword = (
     keyword: string,
@@ -368,10 +349,13 @@ export function ReviewWriteDialog({
   };
 
   // 이미지 업로드
-  const uploadImages = async (files: File[]): Promise<string[]> => {
+  const uploadImages = async (
+    files: File[],
+    signal: AbortSignal,
+  ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current);
+      return await uploadReviewImages(files, uploadedImages.current, signal);
     } finally {
       setUploadingImages(false);
     }
@@ -381,7 +365,8 @@ export function ReviewWriteDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (submissionInFlight.current || submitting || uploadingImages) {
+    const signal = writeSignal.current;
+    if (!signal || signal.aborted || submissionInFlight.current || reviewBusy) {
       return;
     }
 
@@ -420,7 +405,10 @@ export function ReviewWriteDialog({
       let finalImageUrls = [...review.imageUrls];
       const files = [...selectedImages, ...selectedMenuImages];
       if (files.length > 0) {
-        const uploadedUrls = await uploadImages(files);
+        const uploadedUrls = await uploadImages(files, signal);
+        if (signal.aborted) {
+          return;
+        }
         finalImageUrls = [...finalImageUrls, ...uploadedUrls];
       }
 
@@ -433,6 +421,7 @@ export function ReviewWriteDialog({
       });
       const response = await fetch(`/api/stores/${storeId}/reviews`, {
         method: "POST",
+        signal,
         headers: {
           "Content-Type": "application/json",
         },
@@ -468,6 +457,9 @@ export function ReviewWriteDialog({
       });
 
       const data = await response.json();
+      if (signal.aborted) {
+        return;
+      }
 
       if (!response.ok || data?.success !== true) {
         throw new Error(data?.error || "리뷰 저장에 실패했습니다.");
@@ -509,6 +501,9 @@ export function ReviewWriteDialog({
         onReviewSubmitted();
       }
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       console.error("리뷰 저장 오류:", error);
       toast({
         title: "저장 실패",
@@ -1320,8 +1315,7 @@ export function ReviewWriteDialog({
               type="submit"
               className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={
-                submitting ||
-                uploadingImages ||
+                reviewBusy ||
                 menuMissing ||
                 review.rating === 0
               }

@@ -92,6 +92,7 @@ function loadUi(
   const savePlans: Outcome[] = [];
   const reportedReviews: any[] = [];
   const uploads: File[][] = [];
+  const uploadSignals: (AbortSignal | undefined)[] = [];
   const saves: Array<{ url: string; method: string; body: any }> = [];
   const toasts: Array<Record<string, any>> = [];
   const closed: boolean[] = [];
@@ -121,6 +122,7 @@ function loadUi(
     surface === "dialog"
       ? {
           open: true,
+          deletingOwnReview: false,
           refillItems: storeMenus.map((name) => ({ name })),
           storeId: STORE_ID,
           storeName: "Test store",
@@ -137,6 +139,7 @@ function loadUi(
           storeId: STORE_ID,
           storeName: "Test store",
           showWriteForm: true,
+          deletingOwnReview: false,
           refreshVersion: 0,
           reviewCount: editing ? 1 : 0,
           avgRating: editing ? 3 : undefined,
@@ -240,6 +243,7 @@ function loadUi(
       assert.equal(options.method, "POST");
       assert.ok(options.body instanceof MockFormData);
       uploads.push([...options.body.files]);
+      uploadSignals.push(options.signal as AbortSignal | undefined);
       return planned(
         uploadPlans,
         reply(200, { imageUrls: options.body.files.map(() => UPLOADED_URL) }),
@@ -456,6 +460,7 @@ function loadUi(
   render();
   return {
     uploads,
+    uploadSignals,
     saves,
     uploadPlans,
     savePlans,
@@ -813,6 +818,46 @@ for (const surface of ["dialog", "inline"] as const) {
     assert.equal(ui.changed(), 0);
     assert.equal(ui.closed.length, 0);
     assert.equal(ui.toasts.length, 0);
+  });
+
+  test(`${surface}: leaving while preparing images prevents the first upload`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill();
+    const pending = ui.submit();
+    ui.unmount();
+    await pending;
+    assert.equal(ui.uploads.length, 0);
+    assert.equal(ui.saves.length, 0);
+    assert.equal(ui.toasts.length, 0);
+  });
+
+  test(`${surface}: cancellation stops later batches even if the first upload resolves`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill(false);
+    const files = ["one", "two"].map((name) => ({
+      name: name + ".jpg",
+      type: "image/jpeg",
+      size: 3 * 1024 * 1024,
+    }));
+    elements(ui.form())
+      .find((el) => el.type === "Input" && el.props.type === "file")!
+      .props.onChange({ target: { files } });
+    ui.render();
+    const first = deferred<Reply>();
+    ui.uploadPlans.push(first.promise);
+    const pending = ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.uploads, [[files[0]]]);
+    ui.unmount();
+    first.resolve(reply(200, { imageUrls: [UPLOADED_URL] }));
+    await pending;
+    assert.equal(ui.uploads.length, 1);
+    assert.equal(ui.uploadSignals[0]?.aborted, true);
+    assert.equal(ui.saves.length, 0);
+    assert.equal(ui.toasts.length, 0);
+    assert.equal(ui.changed(), 0);
   });
 
   test(`${surface}: stale save results cannot close or refresh a new session`, async () => {

@@ -67,7 +67,9 @@ interface StoreReviewsProps {
   avgRating?: number;
   showWriteForm?: boolean;
   onShowWriteFormChange?: (show: boolean) => void;
-  onReviewChanged: () => void;
+  deletingOwnReview: boolean;
+  onOwnDeletePendingChange: (pending: boolean) => void;
+  onReviewChanged: (deletedReviewId?: number) => void;
   /** 확인된 내 리뷰. 조회에 실패하면 undefined, 없으면 null입니다. */
   onMyReviewChange?: (review: FormattedReview | null | undefined) => void;
 }
@@ -80,6 +82,8 @@ export function StoreReviews({
   avgRating,
   showWriteForm: externalShowWriteForm,
   onShowWriteFormChange,
+  deletingOwnReview,
+  onOwnDeletePendingChange,
   onReviewChanged,
   onMyReviewChange,
 }: StoreReviewsProps) {
@@ -170,7 +174,8 @@ export function StoreReviews({
   const incomplete = reviewCount !== loadedCount;
   const unknownReview = loadFailed || (!myReview && incomplete);
   const canSave = !loading && !unknownReview;
-  const reviewBusy = savingReview || submitting || uploadingImages;
+  const reviewBusy =
+    savingReview || submitting || uploadingImages || deletingOwnReview;
 
   useEffect(() => {
     if (!loading) {
@@ -269,10 +274,13 @@ export function StoreReviews({
   }, [myReview]);
 
   // 이미지 업로드 핸들러
-  const uploadImages = async (files: File[]): Promise<string[]> => {
+  const uploadImages = async (
+    files: File[],
+    signal: AbortSignal,
+  ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current);
+      return await uploadReviewImages(files, uploadedImages.current, signal);
     } finally {
       setUploadingImages(false);
     }
@@ -288,8 +296,7 @@ export function StoreReviews({
       signal.aborted ||
       !canSave ||
       submissionInFlight.current ||
-      submitting ||
-      uploadingImages
+      reviewBusy
     ) {
       return;
     }
@@ -319,7 +326,7 @@ export function StoreReviews({
       // 새로 선택된 이미지가 있으면 업로드
       let finalImageUrls = [...userReview.imageUrls];
       if (selectedImages.length > 0) {
-        const uploadedUrls = await uploadImages(selectedImages);
+        const uploadedUrls = await uploadImages(selectedImages, signal);
         if (signal.aborted) {
           return;
         }
@@ -385,7 +392,7 @@ export function StoreReviews({
 
   // 리뷰 삭제 핸들러
   const handleDeleteReview = async () => {
-    if (!user || !myReview || !canSave) {
+    if (!user || !myReview || !canSave || reviewBusy) {
       return;
     }
 
@@ -412,6 +419,14 @@ export function StoreReviews({
     if (!signal || signal.aborted) {
       return;
     }
+    const deletingMine = myReview?.id === reviewId;
+    if (deletingMine) {
+      if (submissionInFlight.current || reviewBusy) {
+        return;
+      }
+      submissionInFlight.current = true;
+      onOwnDeletePendingChange(true);
+    }
     try {
       const response = await fetch(`/api/admin/reviews/${reviewId}`, {
         method: "DELETE",
@@ -427,7 +442,7 @@ export function StoreReviews({
         throw new Error(data?.error?.message || "리뷰 삭제에 실패했습니다.");
       }
 
-      if (myReview?.id === reviewId) {
+      if (deletingMine) {
         clearDeletedReview();
       }
       toast({
@@ -435,7 +450,7 @@ export function StoreReviews({
         description: "리뷰가 성공적으로 삭제되었습니다.",
       });
 
-      onReviewChanged();
+      onReviewChanged(reviewId);
     } catch (error) {
       if (signal.aborted) {
         return;
@@ -449,6 +464,11 @@ export function StoreReviews({
             : "리뷰 삭제 중 오류가 발생했습니다.",
         variant: "destructive",
       });
+    } finally {
+      if (deletingMine && !signal.aborted) {
+        submissionInFlight.current = false;
+        onOwnDeletePendingChange(false);
+      }
     }
   };
 
@@ -1790,6 +1810,7 @@ export function StoreReviews({
                     {/* 관리자 삭제 버튼 */}
                     {profile?.is_admin && (
                       <button
+                        disabled={myReview?.id === review.id && reviewBusy}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();

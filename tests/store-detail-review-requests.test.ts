@@ -116,6 +116,7 @@ function setup() {
     liked: false,
     failLike: false,
     failAdminDelete: false,
+    adminDeleteDelay: null as Promise<void> | null,
     failList: false,
     failDetail: false,
     menus: [{ name: "Tea" }] as unknown,
@@ -250,6 +251,7 @@ function setup() {
       return Response.json({ liked: state.liked });
     }
     if (url === "/api/admin/reviews/9" && init.method === "DELETE") {
+      await state.adminDeleteDelay;
       if (state.failAdminDelete) {
         return Response.json({ success: true }, { status: 500 });
       }
@@ -619,6 +621,88 @@ test("moderator deleting their own last review clears the inline editor", async 
     stars.some((el) => el.props.className?.includes("fill-yellow-400")),
     false,
   );
+});
+
+test("a pending self-delete blocks both edit entry and a duplicate deletion", async () => {
+  const ui = setup();
+  await ui.settle();
+  let release!: () => void;
+  ui.state.adminDeleteDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  ui.clear();
+  ui.click("삭제");
+  await ui.settle();
+  ui.clickPage("리뷰 수정");
+  ui.click("삭제");
+  await ui.settle();
+  assert.equal(ui.form().open, false);
+  assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
+  release();
+  await ui.settle();
+  assert.deepEqual(ui.calls, ["/api/admin/reviews/9", detailUrl, listUrl]);
+  assert.equal(ui.form().existingReview, null);
+  assert.equal(ui.form().open, false);
+  ui.clickPage("리뷰 작성");
+  await ui.settle();
+  assert.equal(ui.form().open, true);
+  assert.equal(ui.editor("Textarea").value, "");
+});
+
+test("an overlapping editor is cleared only after confirmed self-deletion", async () => {
+  for (const fail of [true, false]) {
+    const ui = setup();
+    await ui.settle();
+    let release!: () => void;
+    ui.state.adminDeleteDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    ui.state.failAdminDelete = fail;
+    ui.clear();
+    ui.click("삭제");
+    // Simulate an edit click already queued before the button became disabled.
+    ui.clickPage("리뷰 수정");
+    await ui.settle();
+    await ui.editor("form").onSubmit({ preventDefault() {} });
+    assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
+    release();
+    await ui.settle();
+    if (fail) {
+      assert.equal(ui.form().open, true);
+      assert.equal(ui.editor("Textarea").value, "Test review");
+      assert.equal(ui.form().existingReview.imageUrls.length, 1);
+      assert.deepEqual(ui.calls, ["/api/admin/reviews/9"]);
+      await ui.editor("form").onSubmit({ preventDefault() {} });
+      assert.deepEqual(ui.calls, ["/api/admin/reviews/9", listUrl]);
+    } else {
+      assert.equal(ui.form().open, false);
+      assert.equal(ui.form().existingReview, null);
+      assert.equal(ui.editor("Textarea").value, "");
+      assert.deepEqual(ui.calls, ["/api/admin/reviews/9", detailUrl, listUrl]);
+    }
+  }
+});
+
+test("an old account's pending self-delete cannot lock or close the new editor", async () => {
+  const ui = setup();
+  await ui.settle();
+  let release!: () => void;
+  ui.state.adminDeleteDelay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  ui.click("삭제");
+  await ui.settle();
+  ui.state.owner = "second";
+  await ui.settle();
+  ui.clickPage("리뷰 작성");
+  await ui.settle();
+  ui.editor("Textarea").onChange({ target: { value: "second draft" } });
+  ui.clear();
+  release();
+  await ui.settle();
+  assert.equal(ui.form().open, true);
+  assert.equal(ui.editor("Textarea").value, "second draft");
+  assert.deepEqual(ui.calls, []);
 });
 
 test("a failed moderator deletion cannot clear the editor or revalidate", async () => {

@@ -35,6 +35,7 @@ interface ReviewWriteDialogProps {
   storeId: number;
   storeName: string;
   refillItems: Store["refillItems"];
+  deletingOwnReview: boolean;
   existingReview?: {
     id: number;
     rating: number;
@@ -54,6 +55,7 @@ export function ReviewWriteDialog({
   storeId,
   storeName,
   refillItems,
+  deletingOwnReview,
   existingReview = null,
   onReviewSubmitted,
 }: ReviewWriteDialogProps) {
@@ -105,7 +107,7 @@ export function ReviewWriteDialog({
   );
   const [submitting, setSubmitting] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
-  const reviewBusy = submitting || uploadingImages;
+  const reviewBusy = submitting || uploadingImages || deletingOwnReview;
 
   // 새로운 상태 추가
   const [selectedKeywords, setSelectedKeywords] = useState<string[]>([]);
@@ -347,10 +349,13 @@ export function ReviewWriteDialog({
   };
 
   // 이미지 업로드
-  const uploadImages = async (files: File[]): Promise<string[]> => {
+  const uploadImages = async (
+    files: File[],
+    signal: AbortSignal,
+  ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current);
+      return await uploadReviewImages(files, uploadedImages.current, signal);
     } finally {
       setUploadingImages(false);
     }
@@ -400,7 +405,7 @@ export function ReviewWriteDialog({
       let finalImageUrls = [...review.imageUrls];
       const files = [...selectedImages, ...selectedMenuImages];
       if (files.length > 0) {
-        const uploadedUrls = await uploadImages(files);
+        const uploadedUrls = await uploadImages(files, signal);
         if (signal.aborted) {
           return;
         }
@@ -1310,8 +1315,7 @@ export function ReviewWriteDialog({
               type="submit"
               className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={
-                submitting ||
-                uploadingImages ||
+                reviewBusy ||
                 menuMissing ||
                 review.rating === 0
               }

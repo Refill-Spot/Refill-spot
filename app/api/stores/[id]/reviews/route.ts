@@ -1,10 +1,12 @@
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { storeVisibility } from "@/lib/store-visibility";
 import {
+  isOtherReviewAccount,
   matchesReviewVersion,
   parseReviewStoreId as parseStoreId,
   parseReviewWrite,
   readReviewVersion,
+  REVIEW_ACCOUNT_MISMATCH,
 } from "@/lib/review-contract";
 import {
   getReviewImageCleanup,
@@ -58,6 +60,9 @@ export async function POST(
     }
 
     const userId = user.id;
+    if (isOtherReviewAccount(request.headers, userId)) {
+      return NextResponse.json(REVIEW_ACCOUNT_MISMATCH, { status: 409 });
+    }
 
     let payload: unknown;
     try {
@@ -528,6 +533,9 @@ export async function DELETE(
     }
 
     const userId = user.id;
+    if (isOtherReviewAccount(request.headers, userId)) {
+      return NextResponse.json(REVIEW_ACCOUNT_MISMATCH, { status: 409 });
+    }
 
     // A legacy client may set Content-Type even without a body. Versioned
     // clients send X-Review-Require-Version: 1 independently of the JSON,

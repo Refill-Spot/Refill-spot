@@ -3,6 +3,21 @@ export function parseReviewStoreId(id: string): number | null {
   return /^[1-9]\d*$/.test(id) && value <= 2_147_483_647 ? value : null;
 }
 
+export const REVIEW_ACCOUNT_HEADER = "X-Review-Account";
+export const REVIEW_ACCOUNT_MISMATCH = {
+  code: "review_account_mismatch",
+  error:
+    "로그인한 계정이 바뀌어 요청을 처리하지 않았습니다. 작성 중인 내용이 있으면 먼저 복사해 두세요.",
+};
+
+// The session cookie can change in another tab while an editor stays open.
+// Only a client from before this header may omit it; an empty or repeated
+// value never matches, so it cannot fall back to the unchecked behavior.
+export function isOtherReviewAccount(headers: Headers, userId: string) {
+  const account = headers.get(REVIEW_ACCOUNT_HEADER);
+  return account !== null && account !== userId;
+}
+
 type ReviewVersion = { reviewId: number; updatedAt: string };
 type ReviewWrite =
   | { intent: "legacy" }

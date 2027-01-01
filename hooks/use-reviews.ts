@@ -15,6 +15,7 @@ import {
   type OwnReview,
   type ReviewDraft,
 } from "@/lib/own-review";
+import { REVIEW_ACCOUNT_MISMATCH } from "@/lib/review-contract";
 import { logger } from "@/lib/logger";
 
 interface UseReviewsProps {
@@ -56,6 +57,7 @@ export function useReviewWriteSignal(
 
 async function writeReview(
   storeId: number,
+  owner: string,
   original: OwnReview | null,
   draft: ReviewDraft | null,
   signal: AbortSignal,
@@ -65,7 +67,7 @@ async function writeReview(
     signal.throwIfAborted();
     const response = await fetch(
       `/api/stores/${storeId}/reviews`,
-      reviewRequest(original, draft, signal),
+      reviewRequest(owner, original, draft, signal),
     );
     const data = await response.json().catch(() => null);
     if (signal.aborted) {
@@ -78,17 +80,19 @@ async function writeReview(
       });
       return "success";
     }
+    // Another account's login says nothing about this review's version.
+    const conflict =
+      response.status === 409 && data?.code !== REVIEW_ACCOUNT_MISMATCH.code;
     toast({
       title: `리뷰 ${action} 실패`,
-      description:
-        response.status === 409
-          ? "리뷰가 변경되었습니다. 최신 리뷰를 확인해 주세요."
-          : typeof data?.error === "string"
-            ? data.error
-            : "처리 결과를 확인하지 못했습니다. 내 리뷰를 다시 확인해 주세요.",
+      description: conflict
+        ? "리뷰가 변경되었습니다. 최신 리뷰를 확인해 주세요."
+        : typeof data?.error === "string"
+          ? data.error
+          : "처리 결과를 확인하지 못했습니다. 내 리뷰를 다시 확인해 주세요.",
       variant: "destructive",
     });
-    return response.status === 409 ? "conflict" : "failed";
+    return conflict ? "conflict" : "failed";
   } catch {
     if (!signal.aborted) {
       toast({
@@ -194,7 +198,13 @@ export function useReviewEntry(
           onChanged();
           return;
         }
-        const result = await writeReview(storeId, original, null, signal);
+        const result = await writeReview(
+          storeId,
+          owner,
+          original,
+          null,
+          signal,
+        );
         if (signal.aborted) {
           return;
         }
@@ -296,6 +306,7 @@ export function useReviewWriter(
   async function save(draft: ReviewDraft | null, signal: AbortSignal) {
     if (
       !canWrite ||
+      !owner ||
       blocked.current ||
       base === undefined ||
       signal.aborted ||
@@ -303,7 +314,7 @@ export function useReviewWriter(
     ) {
       return false;
     }
-    const result = await writeReview(storeId, base, draft, signal);
+    const result = await writeReview(storeId, owner, base, draft, signal);
     if (signal.aborted) {
       return false;
     }
@@ -338,10 +349,15 @@ export function useReviewWriter(
       if (!signal.aborted) {
         setLatest(current);
       }
-    } catch {
+    } catch (error) {
       if (!signal.aborted) {
         toast({
           title: "최신 리뷰를 확인하지 못했습니다. 다시 시도해 주세요.",
+          description:
+            error instanceof Error &&
+            error.message === REVIEW_ACCOUNT_MISMATCH.error
+              ? error.message
+              : undefined,
           variant: "destructive",
         });
       }

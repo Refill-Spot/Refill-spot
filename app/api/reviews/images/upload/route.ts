@@ -7,6 +7,10 @@ import {
   ManagedImageUploadError,
   uploadManagedImage,
 } from "@/lib/managed-image-upload";
+import {
+  isOtherReviewAccount,
+  REVIEW_ACCOUNT_MISMATCH,
+} from "@/lib/review-contract";
 import { NextRequest, NextResponse } from "next/server";
 
 const MAX_IMAGES = 5;
@@ -29,6 +33,11 @@ export async function POST(request: NextRequest) {
         { error: "로그인이 필요합니다." },
         { status: 401 },
       );
+    }
+
+    // 다른 계정의 저장 공간을 쓰지 않도록 사진을 읽기 전에 거절합니다.
+    if (isOtherReviewAccount(request.headers, user.id)) {
+      return NextResponse.json(REVIEW_ACCOUNT_MISMATCH, { status: 409 });
     }
 
     const uploadRequest = await readImageUploadFormData(request, MAX_IMAGES);

@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { parseReviewStoreId, readReviewVersion } from "@/lib/review-contract";
+import {
+  isOtherReviewAccount,
+  parseReviewStoreId,
+  readReviewVersion,
+  REVIEW_ACCOUNT_MISMATCH,
+} from "@/lib/review-contract";
 import { storeVisibility } from "@/lib/store-visibility";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 
@@ -27,6 +32,9 @@ export async function GET(
     } = await supabase.auth.getUser();
     if (authError || !user) {
       return respond({ error: "로그인이 필요합니다." }, 401);
+    }
+    if (isOtherReviewAccount(request.headers, user.id)) {
+      return respond(REVIEW_ACCOUNT_MISMATCH, 409);
     }
 
     const visibility = await storeVisibility(supabase, storeId);

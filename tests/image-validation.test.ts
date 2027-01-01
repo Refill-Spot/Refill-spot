@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as managedImageUpload from "../lib/managed-image-upload";
+import * as reviewContract from "../lib/review-contract";
 import {
   generateThumbnailUrl,
   getOwnedProfileImagePath,
@@ -521,6 +522,9 @@ function loadReviewUploadRoute(
       if (name === "@/lib/managed-image-upload") {
         return managedImageUpload;
       }
+      if (name === "@/lib/review-contract") {
+        return reviewContract;
+      }
       if (name === "@/lib/image-utils") {
         return { readImageUploadFormData, validateImageUpload };
       }
@@ -575,7 +579,8 @@ function loadReviewUploadRoute(
   });
   return {
     calls,
-    async invoke(count = 3) {
+    reservations,
+    async invoke(count = 3, headers: HeadersInit = {}) {
       const formData = new FormData();
       for (let index = 0; index < count; index++) {
         formData.append(
@@ -584,16 +589,43 @@ function loadReviewUploadRoute(
           `photo-${index}.jpg`,
         );
       }
-      const response = await exported.POST(
-        new NextRequest("https://refill.example/api/reviews/images/upload", {
-          method: "POST",
-          body: formData,
-        }),
+      const request = new NextRequest(
+        "https://refill.example/api/reviews/images/upload",
+        { method: "POST", headers, body: formData },
       );
-      return { response, body: await response.json() };
+      const response = await exported.POST(request);
+      return { request, response, body: await response.json() };
     },
   };
 }
+
+test("review image route rejects another account's photos without reading or reserving them", async () => {
+  for (const account of ["another-account", "", `${userId}, ${userId}`]) {
+    const { calls, reservations, invoke } = loadReviewUploadRoute();
+    const { request, response, body } = await invoke(2, {
+      "X-Review-Account": account,
+    });
+    assert.equal(response.status, 409);
+    assert.equal(body.code, "review_account_mismatch");
+    assert.match(body.error, /계정/);
+    assert.equal(request.bodyUsed, false);
+    assert.equal(reservations.size, 0);
+    assert.deepEqual(calls, {
+      buckets: [],
+      uploads: [],
+      urls: [],
+      removed: [],
+    });
+  }
+});
+
+test("review image route still accepts photos from the account that started editing", async () => {
+  const { reservations, invoke } = loadReviewUploadRoute();
+  const { response, body } = await invoke(2, { "X-Review-Account": userId });
+  assert.equal(response.status, 200);
+  assert.equal(body.imageUrls.length, 2);
+  assert.equal(reservations.size, 2);
+});
 
 test("review image route propagates first-upload failures without claiming confirmed uploads", async () => {
   for (const outcome of [

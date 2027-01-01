@@ -259,10 +259,16 @@ export function StoreReviews({
   const uploadImages = async (
     files: File[],
     signal: AbortSignal,
+    owner: string,
   ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current, signal);
+      return await uploadReviewImages(
+        files,
+        uploadedImages.current,
+        signal,
+        owner,
+      );
     } finally {
       setUploadingImages(false);
     }
@@ -274,6 +280,7 @@ export function StoreReviews({
 
     const signal = writeSignal.current;
     if (
+      !user ||
       !signal ||
       signal.aborted ||
       !canSave ||
@@ -308,7 +315,11 @@ export function StoreReviews({
       // 새로 선택된 이미지가 있으면 업로드
       let finalImageUrls = [...userReview.imageUrls];
       if (selectedImages.length > 0) {
-        const uploadedUrls = await uploadImages(selectedImages, signal);
+        const uploadedUrls = await uploadImages(
+          selectedImages,
+          signal,
+          user.id,
+        );
         if (signal.aborted) {
           return;
         }

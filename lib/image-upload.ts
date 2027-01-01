@@ -1,3 +1,5 @@
+import { REVIEW_ACCOUNT_HEADER } from "./review-contract";
+
 // Vercel은 본문이 4.5MB를 넘는 요청을 서버에 전달하지 않고 413으로 거절합니다.
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 const SHRINK_SIDES = [2560, 1920, 1280];
@@ -50,11 +52,13 @@ export async function shrinkImageForUpload(file: File): Promise<File> {
 /**
  * 리뷰 사진을 요청 한도에 맞게 나눠 올리고 files 순서대로 주소를 돌려줍니다.
  * 올라간 사진은 uploaded에 남아 다시 시도할 때 건너뜁니다.
+ * owner는 편집을 시작한 계정이며, 로그인 계정이 바뀌면 서버가 거절합니다.
  */
 export async function uploadReviewImages(
   files: File[],
   uploaded: Map<File, string>,
   signal: AbortSignal,
+  owner: string,
 ): Promise<string[]> {
   const batches: Array<{ original: File; upload: File }[]> = [];
   let batchBytes = 0;
@@ -81,6 +85,7 @@ export async function uploadReviewImages(
     const response = await fetch("/api/reviews/images/upload", {
       method: "POST",
       signal,
+      headers: { [REVIEW_ACCOUNT_HEADER]: owner },
       body: formData,
     });
     // 배포 환경이 직접 거절한 응답은 JSON이 아닐 수 있습니다.

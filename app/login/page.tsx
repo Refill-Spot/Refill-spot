@@ -16,12 +16,14 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { getSignupError, getSignupPasswordRules } from "@/lib/signup-password";
 import { setRememberLogin } from "@/lib/supabase/client";
 import { getLoginErrorMessage } from "@/lib/login-error";
 import { getSafeReturnUrl } from "@/lib/utils";
+import { CheckCircle2, Circle } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { SocialLoginButtons } from "./social-login-buttons";
 
 function AuthPageContent() {
@@ -30,6 +32,7 @@ function AuthPageContent() {
   const { signIn, signUp, signInWithGoogle, signInWithKakao, loading } =
     useAuth();
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState("login");
 
   // URL 파라미터에서 오류 확인
   useEffect(() => {
@@ -60,6 +63,17 @@ function AuthPageContent() {
     agreeLocation: false,
   });
 
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [mismatch, setMismatch] = useState(false);
+  const passwordRules = getSignupPasswordRules(registerForm.password);
+
+  const showPasswordError = (message: string) => {
+    setPasswordError(message);
+    passwordRef.current?.focus();
+  };
+
   // 로그인 폼 핸들러
   const handleLoginChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
@@ -72,6 +86,12 @@ function AuthPageContent() {
   // 회원가입 폼 핸들러
   const handleRegisterChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type, checked } = e.target;
+    if (name === "password") {
+      setPasswordError(null);
+    }
+    if (name === "password" || name === "confirmPassword") {
+      setMismatch(false);
+    }
     setRegisterForm((prev) => ({
       ...prev,
       [name]: type === "checkbox" ? checked : value,
@@ -129,10 +149,18 @@ function AuthPageContent() {
   const handleRegisterSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError(null);
+    setPasswordError(null);
 
-    // 비밀번호 확인 검증
+    const missing = passwordRules.filter((rule) => !rule.met);
+    if (missing.length) {
+      const labels = missing.map((rule) => rule.label).join(", ");
+      showPasswordError(`${labels} 조건을 확인해 주세요.`);
+      return;
+    }
+
     if (registerForm.password !== registerForm.confirmPassword) {
-      setError("비밀번호가 일치하지 않습니다.");
+      setMismatch(true);
+      confirmRef.current?.focus();
       return;
     }
 
@@ -151,7 +179,12 @@ function AuthPageContent() {
     });
 
     if (error) {
-      setError(error.message);
+      const problem = getSignupError(error);
+      if (problem.field === "password") {
+        showPasswordError(problem.message);
+      } else {
+        setError(problem.message);
+      }
     } else {
       toast({
         title: "회원가입 성공",
@@ -180,6 +213,15 @@ function AuthPageContent() {
     }
   };
 
+  const errorBox = error && (
+    <div
+      role="alert"
+      className="w-full p-3 bg-red-100 text-red-800 rounded-md text-sm"
+    >
+      {error}
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex items-center justify-center bg-muted/60 px-4 py-6">
       <div className="w-full max-w-md">
@@ -191,13 +233,20 @@ function AuthPageContent() {
           <p className="text-muted-foreground mt-1">무한리필 가게 찾기</p>
         </div>
 
-        {error && (
-          <div className="mb-4 p-3 bg-red-100 text-red-800 rounded-md text-sm">
-            {error}
-          </div>
+        {activeTab === "login" && errorBox && (
+          <div className="mb-4">{errorBox}</div>
         )}
 
-        <Tabs defaultValue="login" className="w-full rounded-xl border bg-card">
+        <Tabs
+          value={activeTab}
+          className="w-full rounded-xl border bg-card"
+          onValueChange={(tab) => {
+            setActiveTab(tab);
+            setError(null);
+            setPasswordError(null);
+            setMismatch(false);
+          }}
+        >
           <TabsList className="grid w-full grid-cols-2 rounded-none border-b bg-transparent p-0">
             <TabsTrigger className={authTabClass} value="login">
               로그인
@@ -339,7 +388,15 @@ function AuthPageContent() {
                     <Label htmlFor="register-password">비밀번호</Label>
                     <Input
                       className="h-11 rounded-lg"
+                      ref={passwordRef}
                       id="register-password"
+                      autoComplete="new-password"
+                      aria-invalid={!!passwordError}
+                      aria-describedby={
+                        passwordError
+                          ? "signup-password-rules signup-password-error"
+                          : "signup-password-rules"
+                      }
                       name="password"
                       type="password"
                       placeholder="비밀번호를 입력하세요"
@@ -347,12 +404,55 @@ function AuthPageContent() {
                       onChange={handleRegisterChange}
                       required
                     />
+                    <ul
+                      id="signup-password-rules"
+                      aria-label="비밀번호 조건"
+                      aria-live="polite"
+                      className="flex max-w-xs flex-wrap gap-x-3 gap-y-1 text-sm"
+                    >
+                      {passwordRules.map(({ label, met }) => {
+                        const Icon = met ? CheckCircle2 : Circle;
+                        return (
+                          <li
+                            key={label}
+                            className={`flex items-center gap-1 ${
+                              met
+                                ? "text-green-700 dark:text-green-400"
+                                : passwordError
+                                  ? "text-red-700 dark:text-red-400"
+                                  : "text-muted-foreground"
+                            }`}
+                          >
+                            <Icon aria-hidden="true" size={16} />
+                            {label}
+                            <span className="sr-only">
+                              {met ? " 충족됨" : " 필요"}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {passwordError && (
+                      <p
+                        role="alert"
+                        id="signup-password-error"
+                        className="text-sm text-red-700 dark:text-red-400"
+                      >
+                        {passwordError}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="confirm-password">비밀번호 확인</Label>
                     <Input
                       className="h-11 rounded-lg"
+                      ref={confirmRef}
                       id="confirm-password"
+                      autoComplete="new-password"
+                      aria-invalid={mismatch}
+                      aria-describedby={
+                        mismatch ? "confirm-password-error" : undefined
+                      }
                       name="confirmPassword"
                       type="password"
                       placeholder="비밀번호를 다시 입력하세요"
@@ -360,6 +460,15 @@ function AuthPageContent() {
                       onChange={handleRegisterChange}
                       required
                     />
+                    {mismatch && (
+                      <p
+                        role="alert"
+                        id="confirm-password-error"
+                        className="text-sm text-red-700 dark:text-red-400"
+                      >
+                        비밀번호가 일치하지 않습니다.
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-3 rounded-lg border border-border p-4">
                     <div className="flex items-center space-x-2">
@@ -451,6 +560,8 @@ function AuthPageContent() {
                   </div>
                 </CardContent>
                 <CardFooter className="flex flex-col space-y-4">
+                  {/* 가입 양식은 길어 위쪽 안내가 화면 밖으로 밀리므로 버튼 옆에 표시한다. */}
+                  {errorBox}
                   <Button
                     type="submit"
                     className="h-11 w-full rounded-lg bg-primary hover:bg-primary/90"

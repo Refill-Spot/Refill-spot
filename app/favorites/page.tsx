@@ -24,7 +24,6 @@ import {
 } from "@/components/ui/tooltip";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
-import { invalidateFavorites } from "@/hooks/use-favorites";
 import { usePWADetection } from "@/hooks/use-pwa-detection";
 import { summarizeBusinessHours, weekdayOf } from "@/lib/business-hours";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
@@ -40,7 +39,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 export default function FavoritesPage() {
   const { user, loading } = useAuth();
@@ -55,9 +54,9 @@ export default function FavoritesPage() {
     favoritesLoaded,
     favoritesError,
     fetchFavorites,
-    toggleFavorite,
+    removeFavorite,
+    favoritesNextCursor,
   } = useStoreStore();
-  const [storeToRemove, setStoreToRemove] = useState<number | null>(null);
 
   // 뒤로가기 핸들러
   const handleGoBack = () => {
@@ -105,9 +104,8 @@ export default function FavoritesPage() {
     };
 
     try {
-      await toggleFavorite(storeId, user.id);
-      invalidateFavorites();
-      if (!isCurrentOwner()) {
+      const removed = await removeFavorite(storeId, user.id);
+      if (!removed || !isCurrentOwner()) {
         return;
       }
 
@@ -125,15 +123,13 @@ export default function FavoritesPage() {
         description: "즐겨찾기 삭제 중 오류가 발생했습니다.",
         variant: "destructive",
       });
-    } finally {
-      setStoreToRemove(null);
     }
   };
 
   if (
     loading ||
     favoritesOwnerId !== user?.id ||
-    favoritesLoading ||
+    (favoritesLoading && favoritesNextCursor === null) ||
     (!favoritesLoaded && !favoritesError)
   ) {
     return (
@@ -159,22 +155,24 @@ export default function FavoritesPage() {
         <h1 className="text-2xl font-bold">내 즐겨찾기</h1>
       </div>
 
-      {favoritesError ? (
+      {favoritesError && favoritesNextCursor === null ? (
         <Card>
           <CardContent className="text-center py-6" role="alert">
             <h2 className="text-xl font-semibold text-foreground">
               즐겨찾기를 불러오지 못했습니다
             </h2>
-            <p className="mt-2 text-muted-foreground">잠시 후 다시 시도해주세요.</p>
+            <p className="mt-2 text-muted-foreground">
+              잠시 후 다시 시도해주세요.
+            </p>
             <Button
               className="mt-6 bg-primary hover:bg-primary/90"
-              onClick={() => fetchFavorites(user.id)}
+              onClick={() => fetchFavorites(user.id, "retry")}
             >
               다시 시도
             </Button>
           </CardContent>
         </Card>
-      ) : favorites.length > 0 ? (
+      ) : favorites.length > 0 || favoritesNextCursor !== null ? (
         <div className="grid gap-4 lg:grid-cols-2">
           {favorites.map((store: Store) => (
             <Card key={store.id} className="overflow-hidden">
@@ -211,6 +209,13 @@ export default function FavoritesPage() {
                       <h2 className="text-xl font-bold text-foreground">
                         {store.name}
                       </h2>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {store.reviewCount === undefined
+                          ? "자체 리뷰 정보 없음"
+                          : store.reviewCount === 0
+                            ? "아직 작성된 자체 리뷰가 없습니다"
+                            : `자체 평점 ${store.avgRating?.toFixed(1) ?? "-"} · 리뷰 ${store.reviewCount}개`}
+                      </p>
                       <div className="flex items-center gap-3 mt-1">
                         <ExternalRatings ratings={store.rating} />
                       </div>
@@ -225,7 +230,6 @@ export default function FavoritesPage() {
                                 size="icon"
                                 aria-label={store.name + " 즐겨찾기 삭제"}
                                 className="shrink-0 text-destructive hover:bg-destructive/10"
-                                onClick={() => setStoreToRemove(store.id)}
                               >
                                 <Trash2 className="h-5 w-5" />
                               </Button>
@@ -347,6 +351,26 @@ export default function FavoritesPage() {
               </div>
             </Card>
           ))}
+          {favoritesNextCursor !== null && (
+            <div className="col-span-full text-center">
+              {favoritesError && (
+                <p role="alert" className="mb-2 text-sm text-destructive">
+                  다음 즐겨찾기를 불러오지 못했습니다.
+                </p>
+              )}
+              <Button
+                variant="outline"
+                disabled={favoritesLoading}
+                onClick={() => fetchFavorites(user.id, "more")}
+              >
+                {favoritesLoading
+                  ? "불러오는 중"
+                  : favoritesError
+                    ? "다시 시도"
+                    : "즐겨찾기 더 보기"}
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="text-center py-6 bg-muted/50 rounded-lg border border-dashed">

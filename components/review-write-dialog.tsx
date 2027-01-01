@@ -12,6 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { useReviewWriter } from "@/hooks/use-reviews";
+import type { OwnReview } from "@/lib/own-review";
 import { useTranslation } from "@/hooks/use-translation";
 import { uploadReviewImages } from "@/lib/image-upload";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
@@ -26,23 +28,68 @@ import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { Store } from "@/types/store";
 
 interface ReviewWriteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   storeId: number;
   storeName: string;
-  existingReview?: {
-    id: number;
-    rating: number;
-    content: string;
-    imageUrls?: string[];
-    keywords?: string[];
-    atmosphere?: string[];
-    detailedRatings?: Partial<Record<"taste" | "price" | "service", number>>;
-    menus?: string[];
-  } | null;
+  refillItems: Store["refillItems"];
+  existingReview: OwnReview | null | undefined;
   onReviewSubmitted?: () => void;
+}
+
+export function ReviewConflictNotice({
+  writer,
+}: {
+  writer: ReturnType<typeof useReviewWriter>;
+}) {
+  if (!writer.conflict) {
+    return null;
+  }
+  const { latest, canResume, compare, checking, resume } = writer;
+  return (
+    <div role="alert" className="space-y-2 rounded-lg border p-3 text-sm">
+      <p>
+        리뷰가 변경되어 저장과 삭제를 중단했습니다. 작성 중인 내용과 사진은
+        그대로 남아 있습니다.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={checking}
+        onClick={compare}
+      >
+        {checking ? "확인 중…" : "최신 리뷰 확인"}
+      </Button>
+      {latest && (
+        <div className="whitespace-pre-wrap break-words">
+          최신 리뷰 · {latest.rating}점 · 사진 {latest.imageUrls?.length ?? 0}장
+          <p>{latest.content}</p>
+        </div>
+      )}
+      {latest === null && <p>기존 리뷰가 삭제되었습니다.</p>}
+      {canResume ? (
+        <>
+          <p>
+            아래 버튼을 누르면 위 내용을 기준으로 내 초안을 계속 편집합니다.
+            저장을 누르면 최신 내용이 내 초안으로 바뀝니다.
+          </p>
+          <Button type="button" disabled={checking} onClick={resume}>
+            최신 버전 기준으로 계속 편집
+          </Button>
+        </>
+      ) : (
+        latest !== undefined && (
+          <p>
+            리뷰 또는 첨부 정보가 달라졌습니다. 필요한 내용을 복사한 후 편집창을
+            닫고 다시 열어 주세요.
+          </p>
+        )
+      )}
+    </div>
+  );
 }
 
 export function ReviewWriteDialog({
@@ -50,10 +97,13 @@ export function ReviewWriteDialog({
   onOpenChange,
   storeId,
   storeName,
-  existingReview = null,
+  refillItems,
+  existingReview,
   onReviewSubmitted,
 }: ReviewWriteDialogProps) {
   const { user } = useAuth();
+  const writer = useReviewWriter(storeId, user?.id, open, existingReview);
+  const { writeSignal } = writer;
   const { t } = useTranslation();
   const router = useRouter();
   const [loginHref, setLoginHref] = useState(
@@ -112,7 +162,14 @@ export function ReviewWriteDialog({
   });
   const [selectedMenus, setSelectedMenus] = useState<string[]>([]);
   const [customMenu, setCustomMenu] = useState<string>("");
-  const [storeMenus, setStoreMenus] = useState<string[]>([]);
+  const storeMenus = [
+    ...new Set(
+      (Array.isArray(refillItems) ? refillItems : [])
+        .filter((item) => typeof item?.name === "string" && item.name.trim())
+        .sort((a, b) => (a.order || 999) - (b.order || 999))
+        .map((item) => item.name),
+    ),
+  ];
   const [customMenuList, setCustomMenuList] = useState<string[]>([]);
   const [customKeyword, setCustomKeyword] = useState("");
   // 등록된 메뉴가 없는 가게는 고를 메뉴가 없으므로 필수로 받지 않습니다.
@@ -242,39 +299,6 @@ export function ReviewWriteDialog({
     }
   }, [open]);
 
-  // 가게 메뉴 정보 불러오기
-  useEffect(() => {
-    let cancelled = false;
-    const fetchStoreMenus = async () => {
-      let menus: string[] = [];
-      try {
-        const response = await fetch(`/api/stores/${storeId}`);
-        const data = response.ok ? await response.json() : null;
-        const refillItems = data?.success ? data.data?.refillItems : null;
-        if (Array.isArray(refillItems)) {
-          const names = refillItems
-            .filter(
-              (item) => typeof item?.name === "string" && item.name.trim(),
-            )
-            // order가 없는 메뉴는 맨 뒤에 둡니다.
-            .sort((a, b) => (a.order || 999) - (b.order || 999))
-            .map((item): string => item.name);
-          menus = [...new Set(names)];
-        }
-      } catch (error) {
-        console.error("메뉴 정보 로딩 실패:", error);
-      }
-      if (!cancelled) {
-        setStoreMenus(menus);
-      }
-    };
-
-    fetchStoreMenus();
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId]);
-
   // 키워드 토글 함수
   const toggleKeyword = (
     keyword: string,
@@ -368,12 +392,48 @@ export function ReviewWriteDialog({
   };
 
   // 이미지 업로드
-  const uploadImages = async (files: File[]): Promise<string[]> => {
+  const uploadImages = async (
+    files: File[],
+    signal: AbortSignal,
+    owner: string,
+  ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current);
+      return await uploadReviewImages(
+        files,
+        uploadedImages.current,
+        signal,
+        owner,
+      );
     } finally {
       setUploadingImages(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    const signal = writeSignal.current;
+    if (
+      !open ||
+      !existingReview ||
+      !writer.canWrite ||
+      !signal ||
+      signal.aborted ||
+      submissionInFlight.current ||
+      reviewBusy ||
+      !window.confirm("이 리뷰와 작성 중인 내용을 삭제하시겠습니까?")
+    ) {
+      return;
+    }
+    submissionInFlight.current = true;
+    setSubmitting(true);
+    try {
+      if ((await writer.save(null, signal)) && !signal.aborted) {
+        onOpenChange(false);
+        onReviewSubmitted?.();
+      }
+    } finally {
+      submissionInFlight.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -381,7 +441,16 @@ export function ReviewWriteDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (submissionInFlight.current || submitting || uploadingImages) {
+    const signal = writeSignal.current;
+    if (
+      !user ||
+      !signal ||
+      signal.aborted ||
+      submissionInFlight.current ||
+      reviewBusy ||
+      !writer.canWrite ||
+      !initializedReview.current
+    ) {
       return;
     }
 
@@ -420,7 +489,10 @@ export function ReviewWriteDialog({
       let finalImageUrls = [...review.imageUrls];
       const files = [...selectedImages, ...selectedMenuImages];
       if (files.length > 0) {
-        const uploadedUrls = await uploadImages(files);
+        const uploadedUrls = await uploadImages(files, signal, user.id);
+        if (signal.aborted) {
+          return;
+        }
         finalImageUrls = [...finalImageUrls, ...uploadedUrls];
       }
 
@@ -431,12 +503,8 @@ export function ReviewWriteDialog({
       modifiedRatings.current.forEach((type) => {
         finalDetailedRatings[type] = detailedRatings[type];
       });
-      const response = await fetch(`/api/stores/${storeId}/reviews`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const saved = await writer.save(
+        {
           rating: review.rating,
           content: review.content,
           ...(!originalReview ||
@@ -464,27 +532,12 @@ export function ReviewWriteDialog({
           modifiedMetadata.current.has("menus")
             ? { menus: selectedMenus }
             : {}),
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || data?.success !== true) {
-        throw new Error(data?.error || "리뷰 저장에 실패했습니다.");
+        },
+        signal,
+      );
+      if (!saved || signal.aborted) {
+        return;
       }
-
-      toast({
-        title: existingReview ? "리뷰 수정 완료" : "리뷰 작성 완료",
-        description:
-          (existingReview
-            ? "리뷰가 성공적으로 수정되었습니다."
-            : "리뷰가 성공적으로 작성되었습니다.") +
-          (data.imageCleanup?.deferred === true &&
-          Number.isSafeInteger(data.imageCleanup.count) &&
-          data.imageCleanup.count > 0
-            ? ` 삭제한 이미지 ${data.imageCleanup.count}개의 파일 정리는 보류되었습니다.`
-            : ""),
-      });
 
       // 폼 초기화
       uploadedImages.current.clear();
@@ -509,6 +562,9 @@ export function ReviewWriteDialog({
         onReviewSubmitted();
       }
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       console.error("리뷰 저장 오류:", error);
       toast({
         title: "저장 실패",
@@ -578,9 +634,7 @@ export function ReviewWriteDialog({
       setSelectedImages((prev) => [...prev, ...validFiles]);
 
       // 미리보기 URL 생성
-      const newPreviewUrls = validFiles.map((file) =>
-        URL.createObjectURL(file),
-      );
+      const newPreviewUrls = validFiles.map((file) => writer.preview(file));
       setImagePreviewUrls((prev) => [...prev, ...newPreviewUrls]);
     }
 
@@ -646,9 +700,7 @@ export function ReviewWriteDialog({
       setSelectedMenuImages((prev) => [...prev, ...validFiles]);
 
       // 미리보기 URL 생성
-      const newPreviewUrls = validFiles.map((file) =>
-        URL.createObjectURL(file),
-      );
+      const newPreviewUrls = validFiles.map((file) => writer.preview(file));
       setMenuImagePreviewUrls((prev) => [...prev, ...newPreviewUrls]);
     }
     e.target.value = "";
@@ -672,7 +724,7 @@ export function ReviewWriteDialog({
       setSelectedImages(newSelectedImages);
 
       // 미리보기 URL 정리
-      URL.revokeObjectURL(imagePreviewUrls[index]);
+      writer.releasePreview(imagePreviewUrls[index]);
     }
 
     // 미리보기 URL 업데이트
@@ -689,7 +741,7 @@ export function ReviewWriteDialog({
     setSelectedMenuImages(newSelectedImages);
 
     // 미리보기 URL 정리
-    URL.revokeObjectURL(menuImagePreviewUrls[index]);
+    writer.releasePreview(menuImagePreviewUrls[index]);
     const newPreviewUrls = [...menuImagePreviewUrls];
     newPreviewUrls.splice(index, 1);
     setMenuImagePreviewUrls(newPreviewUrls);
@@ -1305,6 +1357,19 @@ export function ReviewWriteDialog({
             )}
           </div>
 
+          <ReviewConflictNotice writer={writer} />
+          {existingReview && (
+            <Button
+              type="button"
+              variant="outline"
+              className="text-red-600"
+              disabled={reviewBusy || !writer.canWrite}
+              onClick={handleDelete}
+            >
+              리뷰 삭제
+            </Button>
+          )}
+
           {/* 액션 버튼 */}
           <div className="flex gap-3 pt-4">
             <Button
@@ -1320,8 +1385,8 @@ export function ReviewWriteDialog({
               type="submit"
               className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={
-                submitting ||
-                uploadingImages ||
+                reviewBusy ||
+                !writer.canWrite ||
                 menuMissing ||
                 review.rating === 0
               }

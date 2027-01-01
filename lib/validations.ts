@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REPORT_REASONS } from "./review-report";
 import {
   latitudeSchema,
   longitudeSchema,
@@ -58,6 +59,14 @@ export const storeFilterSchema = z
       (latitude === undefined) === (longitude === undefined),
     { message: "위도와 경도를 함께 제공해야 합니다.", path: ["longitude"] },
   );
+
+// Preserve the existing detail response unless explicitly opted out.
+export const storeDetailQuerySchema = z.object({
+  includeReviews: z
+    .array(z.enum(["true", "false"]))
+    .max(1)
+    .transform(([value]) => value !== "false"),
+});
 
 export const contactQuerySchema = paginationQuerySchema.extend({
   status: z.enum(["pending", "in_progress", "completed", "closed"]).optional(),
@@ -252,8 +261,40 @@ export const favoriteSchema = z.object({
   store_id: z.number().int().positive().safe(),
 });
 
-export const storeIdQuerySchema = z
+// Validate the entire decimal string before conversion. Leading zeroes are valid.
+export const positiveIdParamSchema = z
   .string()
   .regex(/^\d+$/)
   .transform(Number)
   .pipe(favoriteSchema.shape.store_id);
+
+export const storeIdQuerySchema = positiveIdParamSchema;
+
+// stores.id and reviews.id are PostgreSQL SERIAL columns.
+export const serialIdParamSchema = positiveIdParamSchema.pipe(
+  z.number().max(2_147_483_647),
+);
+
+export const contactStatusSchema = contactQuerySchema
+  .pick({ status: true })
+  .required();
+
+export const reviewReportSchema = z.object({
+  reason: z.enum(REPORT_REASONS.map(({ value }) => value)),
+  description: z.string().max(500).trim().nullish(),
+});
+
+// Announcement IDs are opaque strings. Never normalize a path into another ID.
+export const announcementIdSchema = z
+  .string()
+  .regex(/^[^\s/\\?#\u0000-\u001f\u007f]+$/)
+  .refine((id) => id !== "." && id !== "..");
+
+const announcementText = z.string().refine((value) => value.trim().length > 0);
+
+export const announcementBodySchema = z.object({
+  title: announcementText,
+  content: announcementText,
+  is_important: z.boolean().optional(),
+  is_published: z.boolean().optional(),
+});

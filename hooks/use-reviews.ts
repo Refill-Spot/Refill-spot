@@ -1,18 +1,26 @@
-import { useState, useEffect, useCallback } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useRef,
+} from "react";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/hooks/use-translation";
 import { FormattedReview } from "@/types/store";
+import {
+  readOwnReview,
+  reviewRequest,
+  type OwnReview,
+  type ReviewDraft,
+} from "@/lib/own-review";
+import { REVIEW_ACCOUNT_MISMATCH } from "@/lib/review-contract";
 import { logger } from "@/lib/logger";
 
 interface UseReviewsProps {
   storeId: number;
-}
-
-interface ReviewFormData {
-  rating: number;
-  content: string;
-  imageUrls?: string[];
+  refreshVersion: number;
 }
 
 function imageCleanupNotice(
@@ -29,233 +37,445 @@ function imageCleanupNotice(
   return "";
 }
 
-export const useReviews = ({ storeId }: UseReviewsProps) => {
+// 같은 계정으로 돌아오더라도 이전 화면에서 시작한 저장을 이어가지 않습니다.
+export function useReviewWriteSignal(
+  storeId: number,
+  userId?: string,
+  active = true,
+) {
+  const signal = useRef<AbortSignal | null>(null);
+  useLayoutEffect(() => {
+    if (!active) {
+      return;
+    }
+    const controller = new AbortController();
+    signal.current = controller.signal;
+    return () => controller.abort();
+  }, [storeId, userId, active]);
+  return signal;
+}
+
+async function writeReview(
+  storeId: number,
+  owner: string,
+  original: OwnReview | null,
+  draft: ReviewDraft | null,
+  signal: AbortSignal,
+) {
+  const action = !draft ? "삭제" : original ? "수정" : "등록";
+  try {
+    signal.throwIfAborted();
+    const response = await fetch(
+      `/api/stores/${storeId}/reviews`,
+      reviewRequest(owner, original, draft, signal),
+    );
+    const data = await response.json().catch(() => null);
+    if (signal.aborted) {
+      return "cancelled";
+    }
+    if (response.ok && data?.success === true) {
+      toast({
+        title: `리뷰 ${action} 완료`,
+        description: `리뷰가 ${action}되었습니다.` + imageCleanupNotice(data),
+      });
+      return "success";
+    }
+    // Another account's login says nothing about this review's version.
+    const conflict =
+      response.status === 409 && data?.code !== REVIEW_ACCOUNT_MISMATCH.code;
+    toast({
+      title: `리뷰 ${action} 실패`,
+      description: conflict
+        ? "리뷰가 변경되었습니다. 최신 리뷰를 확인해 주세요."
+        : typeof data?.error === "string"
+          ? data.error
+          : "처리 결과를 확인하지 못했습니다. 내 리뷰를 다시 확인해 주세요.",
+      variant: "destructive",
+    });
+    return conflict ? "conflict" : "failed";
+  } catch {
+    if (!signal.aborted) {
+      toast({
+        title: `리뷰 ${action} 실패`,
+        description:
+          "처리 결과를 확인하지 못했습니다. 내 리뷰를 다시 확인해 주세요.",
+        variant: "destructive",
+      });
+    }
+    return "failed";
+  }
+}
+
+type Entry = {
+  owner: string | null;
+  surface: "inline" | "dialog";
+  original: OwnReview | null;
+};
+
+// Hold one reservation from the click through lookup and editing. A stale
+// callback cannot release the reservation for a different account or store.
+export function useReviewEntry(
+  storeId: number,
+  owner: string | null,
+  authLoading: boolean,
+  onChanged: () => void,
+) {
+  const [entry, setEntry] = useState<Entry | null>(null);
+  const [pending, setPending] = useState<"read" | "delete" | null>(null);
+  const reservation = useRef<AbortController | null>(null);
+  const session = useReviewWriteSignal(
+    storeId,
+    owner ?? undefined,
+    !authLoading,
+  );
+  useLayoutEffect(() => {
+    setEntry(null);
+    setPending(null);
+    return () => {
+      reservation.current?.abort();
+      reservation.current = null;
+    };
+  }, [storeId, owner]);
+
+  // Keep an open draft and its reservation during a same-account auth check.
+  // A pending lookup or list deletion must not continue across that check.
+  useLayoutEffect(() => {
+    if (authLoading && !entry) {
+      reservation.current?.abort();
+      reservation.current = null;
+      setPending(null);
+    }
+  }, [authLoading, entry]);
+
+  function close() {
+    reservation.current?.abort();
+    reservation.current = null;
+    setEntry(null);
+    setPending(null);
+  }
+
+  async function begin(
+    surface: Entry["surface"],
+    deleteTarget?: FormattedReview,
+  ) {
+    if (
+      authLoading ||
+      reservation.current ||
+      !session.current ||
+      session.current.aborted
+    ) {
+      return;
+    }
+    const request = new AbortController();
+    reservation.current = request;
+    const { signal } = request;
+    if (!owner) {
+      if (deleteTarget) {
+        return close();
+      }
+      setEntry({ owner, surface, original: null });
+      return;
+    }
+    setPending(deleteTarget ? "delete" : "read");
+    try {
+      const original = await readOwnReview(storeId, owner, signal);
+      if (signal.aborted) {
+        return;
+      }
+      if (deleteTarget) {
+        // The confirmation was for a particular list row, not its replacement.
+        if (
+          original?.id !== deleteTarget.id ||
+          original.updatedAt !== deleteTarget.updatedAt ||
+          deleteTarget.user.id !== owner
+        ) {
+          close();
+          toast({
+            title: "확인한 리뷰가 변경되었습니다",
+            description: "최신 리뷰를 확인한 뒤 다시 시도해 주세요.",
+            variant: "destructive",
+          });
+          onChanged();
+          return;
+        }
+        const result = await writeReview(
+          storeId,
+          owner,
+          original,
+          null,
+          signal,
+        );
+        if (signal.aborted) {
+          return;
+        }
+        close();
+        if (result === "success" || result === "conflict") {
+          onChanged();
+        }
+        return;
+      }
+      setPending(null);
+      setEntry({ owner, surface, original });
+    } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
+      close();
+      toast({
+        title: "내 리뷰를 확인하지 못했습니다",
+        description:
+          error instanceof Error ? error.message : "다시 시도해 주세요.",
+        variant: "destructive",
+      });
+    }
+  }
+  return {
+    entry: entry?.owner === owner ? entry : null,
+    pending,
+    begin,
+    close,
+  };
+}
+
+export function useReviewWriter(
+  storeId: number,
+  owner: string | undefined,
+  open: boolean,
+  original: OwnReview | null | undefined,
+) {
+  const { loading: authLoading } = useAuth();
+  const writeSignal = useReviewWriteSignal(
+    storeId,
+    owner,
+    open && !authLoading,
+  );
+  const [conflict, setConflict] = useState(false);
+  const [latest, setLatest] = useState<OwnReview | null>();
+  const [checking, setChecking] = useState(false);
+  const [base, setBase] = useState<OwnReview | null>();
+  const previews = useRef(new Set<string>());
+  function preview(file: File) {
+    const url = URL.createObjectURL(file);
+    previews.current.add(url);
+    return url;
+  }
+  function releasePreview(url: string) {
+    if (previews.current.delete(url)) {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const comparing = useRef(false);
+  const blocked = useRef(false);
+  useLayoutEffect(() => {
+    setConflict(false);
+    setLatest(undefined);
+    setBase(undefined);
+    setChecking(false);
+    comparing.current = false;
+    blocked.current = false;
+    const urls = previews.current;
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, [open, owner, storeId]);
+
+  // An aborted comparison cannot clear its own busy state in finally.
+  useLayoutEffect(() => {
+    if (authLoading) {
+      comparing.current = false;
+      setChecking(false);
+    }
+  }, [authLoading]);
+
+  // Freeze the first snapshot, including an explicit null. Prop updates
+  // during a draft never turn a create into an edit or advance its version.
+  useLayoutEffect(() => {
+    if (open) {
+      setBase((previous) => (previous === undefined ? original : previous));
+    }
+  }, [open, owner, storeId, original]);
+
+  const canWrite =
+    open &&
+    !authLoading &&
+    !!owner &&
+    base !== undefined &&
+    (!base || base.user.id === owner) &&
+    !conflict;
+  async function save(draft: ReviewDraft | null, signal: AbortSignal) {
+    if (
+      !canWrite ||
+      !owner ||
+      blocked.current ||
+      base === undefined ||
+      signal.aborted ||
+      signal !== writeSignal.current
+    ) {
+      return false;
+    }
+    const result = await writeReview(storeId, owner, base, draft, signal);
+    if (signal.aborted) {
+      return false;
+    }
+    if (result === "success") {
+      blocked.current = true;
+    }
+    if (result === "conflict") {
+      blocked.current = true;
+      setConflict(true);
+      setLatest(undefined);
+    }
+    return result === "success";
+  }
+
+  async function compare() {
+    const signal = writeSignal.current;
+    if (
+      authLoading ||
+      !owner ||
+      !conflict ||
+      !signal ||
+      signal.aborted ||
+      comparing.current
+    ) {
+      return;
+    }
+    comparing.current = true;
+    setChecking(true);
+    setLatest(undefined);
+    try {
+      const current = await readOwnReview(storeId, owner, signal);
+      if (!signal.aborted) {
+        setLatest(current);
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        toast({
+          title: "최신 리뷰를 확인하지 못했습니다. 다시 시도해 주세요.",
+          description:
+            error instanceof Error &&
+            error.message === REVIEW_ACCOUNT_MISMATCH.error
+              ? error.message
+              : undefined,
+          variant: "destructive",
+        });
+      }
+    } finally {
+      if (!signal.aborted) {
+        comparing.current = false;
+        setChecking(false);
+      }
+    }
+  }
+  // An explicit choice is required even when only text changed. Do not
+  // carry stale attachments or metadata over a concurrent change.
+  const canResume =
+    !!latest &&
+    !!base &&
+    base.id === latest.id &&
+    (
+      [
+        "imageUrls",
+        "menus",
+        "keywords",
+        "atmosphere",
+        "detailedRatings",
+      ] as const
+    ).every((key) => JSON.stringify(base[key]) === JSON.stringify(latest[key]));
+  function resume() {
+    if (
+      authLoading ||
+      !canResume ||
+      !latest ||
+      comparing.current ||
+      !blocked.current
+    ) {
+      return;
+    }
+    setBase(latest);
+    blocked.current = false;
+    setConflict(false);
+    setLatest(undefined);
+  }
+  return {
+    writeSignal,
+    preview,
+    releasePreview,
+    save,
+    canWrite,
+    conflict,
+    latest,
+    checking: checking || authLoading,
+    compare,
+    canResume,
+    resume,
+  };
+}
+
+export const useReviews = ({ storeId, refreshVersion }: UseReviewsProps) => {
   const [reviews, setReviews] = useState<FormattedReview[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  const writeSignal = useReviewWriteSignal(storeId, user?.id);
+  const activeRead = useRef<AbortController | null>(null);
+  const pendingLikes = useRef(new Map<number, AbortController>());
+  const [liking, setLiking] = useState<ReadonlySet<number>>(new Set());
   const { t } = useTranslation();
 
   // 리뷰 목록 조회
   const fetchReviews = useCallback(async () => {
-    if (!storeId) return;
+    if (!storeId) {
+      return;
+    }
 
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
     setLoading(true);
     try {
-      const response = await fetch(`/api/stores/${storeId}/reviews`);
+      const response = await fetch(`/api/stores/${storeId}/reviews`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) {
+        return;
+      }
       if (response.ok) {
         const data = await response.json();
-        setReviews(data.reviews || []);
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (!Array.isArray(data.reviews)) {
+          throw new Error("Invalid reviews");
+        }
+        setReviews(data.reviews);
         setLoadFailed(false);
       } else {
         logger.error("리뷰 조회 실패:", response.statusText);
         setLoadFailed(true);
       }
     } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
       logger.error("리뷰 조회 오류:", error);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [storeId]);
 
-  // 리뷰 제출
-  const submitReview = useCallback(
-    async (reviewData: ReviewFormData) => {
-      if (!user) {
-        toast({
-          title: "로그인이 필요합니다",
-          description: "리뷰를 작성하려면 로그인하세요.",
-          variant: "destructive",
-        });
-        return false;
-      }
-
-      setSubmitting(true);
-      try {
-        const response = await fetch(`/api/stores/${storeId}/reviews`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(reviewData),
-        });
-
-        const data = await response.json();
-        if (response.ok && data?.success === true) {
-          // 성공 메시지 표시
-          toast({
-            title: "리뷰가 등록되었습니다",
-            description:
-              "소중한 리뷰를 남겨주셔서 감사합니다." + imageCleanupNotice(data),
-          });
-
-          // 리뷰 목록 새로고침
-          await fetchReviews();
-          return true;
-        } else {
-          toast({
-            title: "리뷰 등록 실패",
-            description:
-              typeof data?.error === "string"
-                ? data.error
-                : "리뷰 등록 중 오류가 발생했습니다.",
-            variant: "destructive",
-          });
-          return false;
-        }
-      } catch (error) {
-        logger.error("리뷰 제출 오류:", error);
-        toast({
-          title: "리뷰 등록 실패",
-          description: "네트워크 오류가 발생했습니다.",
-          variant: "destructive",
-        });
-        return false;
-      } finally {
-        setSubmitting(false);
-      }
-    },
-    [user, storeId, fetchReviews],
-  );
-
-  // 리뷰 수정
-  const updateReview = useCallback(
-    async (reviewData: ReviewFormData) => {
-      if (!user) {
-        toast({
-          title: "로그인이 필요합니다",
-          description: "리뷰를 수정하려면 로그인하세요.",
-          variant: "destructive",
-        });
-        return false;
-      }
-
-      setSubmitting(true);
-      try {
-        const response = await fetch(`/api/stores/${storeId}/reviews`, {
-          method: "POST", // API는 POST로 수정도 처리
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(reviewData),
-        });
-
-        const data = await response.json();
-        if (response.ok && data?.success === true) {
-          toast({
-            title: "리뷰가 수정되었습니다",
-            description:
-              "리뷰가 성공적으로 업데이트되었습니다." +
-              imageCleanupNotice(data),
-          });
-
-          // 리뷰 목록 새로고침
-          await fetchReviews();
-          return true;
-        } else {
-          toast({
-            title: "리뷰 수정 실패",
-            description:
-              typeof data?.error === "string"
-                ? data.error
-                : "리뷰 수정 중 오류가 발생했습니다.",
-            variant: "destructive",
-          });
-          return false;
-        }
-      } catch (error) {
-        logger.error("리뷰 수정 오류:", error);
-        toast({
-          title: "리뷰 수정 실패",
-          description: "네트워크 오류가 발생했습니다.",
-          variant: "destructive",
-        });
-        return false;
-      } finally {
-        setSubmitting(false);
-      }
-    },
-    [user, storeId, fetchReviews],
-  );
-
-  // 리뷰 삭제
-  const deleteReview = useCallback(async () => {
-    if (!user) {
-      toast({
-        title: "로그인이 필요합니다",
-        description: "리뷰를 삭제하려면 로그인하세요.",
-        variant: "destructive",
-      });
-      return false;
-    }
-
-    setSubmitting(true);
-    try {
-      const response = await fetch(`/api/stores/${storeId}/reviews`, {
-        method: "DELETE",
-      });
-
-      const data = await response.json();
-      if (response.ok && data?.success === true) {
-        toast({
-          title: "리뷰가 삭제되었습니다",
-          description:
-            "리뷰가 성공적으로 삭제되었습니다." + imageCleanupNotice(data),
-        });
-
-        // 리뷰 목록 새로고침
-        await fetchReviews();
-        return true;
-      } else {
-        toast({
-          title: "리뷰 삭제 실패",
-          description:
-            typeof data?.error === "string"
-              ? data.error
-              : "리뷰 삭제 중 오류가 발생했습니다.",
-          variant: "destructive",
-        });
-        return false;
-      }
-    } catch (error) {
-      logger.error("리뷰 삭제 오류:", error);
-      toast({
-        title: "리뷰 삭제 실패",
-        description: "네트워크 오류가 발생했습니다.",
-        variant: "destructive",
-      });
-      return false;
-    } finally {
-      setSubmitting(false);
-    }
-  }, [user, storeId, fetchReviews]);
-
   // 내 리뷰 찾기
   const findMyReview = useCallback(() => {
-    if (!user) return null;
+    if (!user) {
+      return null;
+    }
     return reviews.find((review) => review.user.id === user.id) || null;
   }, [reviews, user]);
-
-  // 평균 평점 계산
-  const averageRating = useCallback(() => {
-    if (reviews.length === 0) return 0;
-    const total = reviews.reduce((sum, review) => sum + review.rating, 0);
-    return Math.round((total / reviews.length) * 10) / 10;
-  }, [reviews]);
-
-  // 평점별 분포 계산
-  const getRatingDistribution = useCallback(() => {
-    const distribution = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-    reviews.forEach((review) => {
-      const rating = Math.floor(review.rating);
-      if (rating >= 1 && rating <= 5) {
-        distribution[rating as keyof typeof distribution]++;
-      }
-    });
-    return distribution;
-  }, [reviews]);
 
   // 리뷰 좋아요 토글
   const toggleLike = useCallback(
@@ -269,23 +489,40 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
         return false;
       }
 
+      const pending = pendingLikes.current;
+      if (pending.has(reviewId)) {
+        return false;
+      }
+      const controller = new AbortController();
+      pending.set(reviewId, controller);
+      setLiking(new Set(pending.keys()));
       try {
         const response = await fetch(`/api/reviews/${reviewId}/like`, {
           method: "POST",
+          signal: controller.signal,
         });
 
+        if (controller.signal.aborted) {
+          return false;
+        }
         if (response.ok) {
           const data = await response.json();
+          if (controller.signal.aborted) {
+            return false;
+          }
           toast({
             title: data.liked ? t("review_liked") : t("review_unliked"),
             description: data.message,
           });
 
           // 리뷰 목록 새로고침
-          fetchReviews();
+          await fetchReviews();
           return true;
         } else {
           const errorData = await response.json();
+          if (controller.signal.aborted) {
+            return false;
+          }
           toast({
             title: "오류 발생",
             description:
@@ -295,6 +532,9 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
           return false;
         }
       } catch (error) {
+        if (controller.signal.aborted) {
+          return false;
+        }
         logger.error("좋아요 처리 오류:", error);
         toast({
           title: t("network_error"),
@@ -302,6 +542,11 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
           variant: "destructive",
         });
         return false;
+      } finally {
+        if (!controller.signal.aborted) {
+          pending.delete(reviewId);
+          setLiking(new Set(pending.keys()));
+        }
       }
     },
     [user, fetchReviews, t],
@@ -359,23 +604,32 @@ export const useReviews = ({ storeId }: UseReviewsProps) => {
 
   // 컴포넌트 마운트 시 리뷰 조회
   useEffect(() => {
-    fetchReviews();
-  }, [fetchReviews]);
+    if (authLoading) {
+      return;
+    }
+    void fetchReviews();
+    return () => activeRead.current?.abort();
+  }, [authLoading, fetchReviews, refreshVersion, user?.id]);
+
+  useEffect(() => {
+    const pending = pendingLikes.current;
+    return () => {
+      for (const controller of pending.values()) {
+        controller.abort();
+      }
+      pending.clear();
+    };
+  }, [storeId, user?.id]);
 
   return {
     reviews,
     loading,
     loadFailed,
-    submitting,
     myReview: findMyReview(),
-    averageRating: averageRating(),
-    ratingDistribution: getRatingDistribution(),
-    totalReviews: reviews.length,
+    writeSignal,
+    liking,
     actions: {
       fetchReviews,
-      submitReview,
-      updateReview,
-      deleteReview,
       toggleLike,
       reportReview,
     },

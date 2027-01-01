@@ -1,18 +1,16 @@
 import ClientSearchPage from "@/components/client-search-page";
-import { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
+import { SITE_ORIGIN } from "@/lib/site-url";
+import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "가게 검색 - Refill-spot",
-  description:
-    "가까운 무한리필 가게를 검색하고 필터링하여 찾아보세요. 위치 기반 검색, 카테고리별 필터링 등 다양한 기능을 제공합니다.",
+  ...pageMetadata(
+    `${SITE_ORIGIN}/search`,
+    "무한리필 가게 검색 | Refill Spot",
+    "내 주변 무한리필 맛집을 가격, 평점, 거리별로 찾아보세요.",
+  ),
   keywords: ["무한리필", "맛집", "검색", "필터", "지도", "음식점"],
-  openGraph: {
-    title: "무한리필 가게 검색 - Refill-spot",
-    description:
-      "내 주변 무한리필 맛집을 찾아보세요. 가격, 평점, 거리별 필터링이 가능합니다.",
-    type: "website",
-    locale: "ko_KR",
-  },
+  robots: { index: false, follow: true },
 };
 
 export default function SearchPage() {

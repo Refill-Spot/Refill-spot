@@ -1,7 +1,22 @@
+import { parseFavoriteQuery, readFavoritePage } from "@/lib/favorite-query";
 import { storeVisibility } from "@/lib/store-visibility";
 import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { storeIdQuerySchema, favoriteSchema } from "@/lib/validations";
 import { NextRequest, NextResponse } from "next/server";
+
+function favoriteResponse(body: unknown, { status = 200 } = {}) {
+  return NextResponse.json(body, {
+    status,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+// The optional client precondition can reject a stale tab after a session
+// switch. Only getUser() determines whose rows may be read or changed.
+function ownerChanged(request: NextRequest, userId: string) {
+  const expected = request.headers.get("X-Favorites-Owner");
+  return expected !== null && expected !== userId;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -13,10 +28,31 @@ export async function GET(request: NextRequest) {
       error: authError,
     } = await supabase.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "인증이 필요합니다." },
-        { status: 401 },
+      return favoriteResponse({ error: "인증이 필요합니다." }, { status: 401 });
+    }
+    if (ownerChanged(request, user.id)) {
+      return favoriteResponse(
+        { error: "사용자가 변경되었습니다." },
+        { status: 403 },
       );
+    }
+
+    const { searchParams } = new URL(request.url);
+    if (searchParams.has("view")) {
+      const query = parseFavoriteQuery(searchParams);
+      if (!query) {
+        return favoriteResponse(
+          { error: "올바른 조회 조건이 필요합니다." },
+          { status: 400 },
+        );
+      }
+      const page = await readFavoritePage(
+        supabase,
+        user.id,
+        query,
+        request.signal,
+      );
+      return favoriteResponse({ success: true, ...page });
     }
 
     // 사용자의 즐겨찾기 목록 조회
@@ -44,20 +80,20 @@ export async function GET(request: NextRequest) {
 
     if (error) {
       console.error("즐겨찾기 DB 조회 오류:", error);
-      return NextResponse.json(
+      return favoriteResponse(
         { error: "즐겨찾기 목록을 불러오는데 실패했습니다." },
         { status: 500 },
       );
     }
 
     // 비공개 가게는 RLS로 stores가 비어 오며, 즐겨찾기 행은 그대로 보존합니다.
-    return NextResponse.json({
+    return favoriteResponse({
       success: true,
       data: favorites?.filter((favorite) => favorite.stores !== null) ?? [],
     });
   } catch (error) {
     console.error("즐겨찾기 조회 오류:", error);
-    return NextResponse.json(
+    return favoriteResponse(
       { error: "서버 오류가 발생했습니다." },
       { status: 500 },
     );
@@ -74,9 +110,12 @@ export async function POST(request: NextRequest) {
       error: authError,
     } = await supabase.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "인증이 필요합니다." },
-        { status: 401 },
+      return favoriteResponse({ error: "인증이 필요합니다." }, { status: 401 });
+    }
+    if (ownerChanged(request, user.id)) {
+      return favoriteResponse(
+        { error: "사용자가 변경되었습니다." },
+        { status: 403 },
       );
     }
 
@@ -84,7 +123,7 @@ export async function POST(request: NextRequest) {
       .pick({ store_id: true })
       .safeParse(await request.json().catch(() => null));
     if (!validation.success) {
-      return NextResponse.json(
+      return favoriteResponse(
         { error: "올바른 가게 ID가 필요합니다." },
         { status: 400 },
       );
@@ -93,7 +132,7 @@ export async function POST(request: NextRequest) {
 
     const visibility = await storeVisibility(supabase, store_id);
     if (visibility !== "visible") {
-      return NextResponse.json(
+      return favoriteResponse(
         {
           error:
             visibility === "error"
@@ -113,14 +152,14 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
 
     if (existingError) {
-      return NextResponse.json(
+      return favoriteResponse(
         { error: "즐겨찾기 상태를 확인하지 못했습니다." },
         { status: 500 },
       );
     }
 
     if (existing) {
-      return NextResponse.json(
+      return favoriteResponse(
         { error: "이미 즐겨찾기에 추가된 가게입니다." },
         { status: 409 },
       );
@@ -139,7 +178,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) {
-      return NextResponse.json(
+      return favoriteResponse(
         {
           error:
             error.code === "23505"
@@ -150,13 +189,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({
+    return favoriteResponse({
       success: true,
       data: data,
     });
   } catch (error) {
     console.error("즐겨찾기 추가 오류:", error);
-    return NextResponse.json(
+    return favoriteResponse(
       { error: "서버 오류가 발생했습니다." },
       { status: 500 },
     );
@@ -173,9 +212,12 @@ export async function DELETE(request: NextRequest) {
       error: authError,
     } = await supabase.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json(
-        { error: "인증이 필요합니다." },
-        { status: 401 },
+      return favoriteResponse({ error: "인증이 필요합니다." }, { status: 401 });
+    }
+    if (ownerChanged(request, user.id)) {
+      return favoriteResponse(
+        { error: "사용자가 변경되었습니다." },
+        { status: 403 },
       );
     }
 
@@ -184,7 +226,7 @@ export async function DELETE(request: NextRequest) {
       searchParams.get("store_id"),
     );
     if (!validation.success) {
-      return NextResponse.json(
+      return favoriteResponse(
         { error: "올바른 가게 ID가 필요합니다." },
         { status: 400 },
       );
@@ -198,19 +240,19 @@ export async function DELETE(request: NextRequest) {
       .eq("store_id", validation.data);
 
     if (error) {
-      return NextResponse.json(
+      return favoriteResponse(
         { error: "즐겨찾기 제거에 실패했습니다." },
         { status: 500 },
       );
     }
 
-    return NextResponse.json({
+    return favoriteResponse({
       success: true,
       message: "즐겨찾기에서 제거되었습니다.",
     });
   } catch (error) {
     console.error("즐겨찾기 제거 오류:", error);
-    return NextResponse.json(
+    return favoriteResponse(
       { error: "서버 오류가 발생했습니다." },
       { status: 500 },
     );

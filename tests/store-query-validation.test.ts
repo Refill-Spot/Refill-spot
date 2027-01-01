@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
 import * as distance from "../lib/distance";
+import * as storeReviewSummary from "../lib/store-review-summary";
 import * as reviewSummary from "../lib/review-summary";
 import { storeQuerySchema } from "../lib/store-query";
 import * as validations from "../lib/validations";
@@ -45,8 +46,9 @@ function loadRoute(
   options: {
     stores?: unknown;
     storeError?: unknown;
-    reviews?: unknown;
-    reviewError?: unknown;
+    summaries?: unknown;
+    summaryError?: unknown;
+    throwSummaryQuery?: boolean;
     throwStoreQuery?: boolean;
     combined?: { data: unknown; error: unknown } | "throw";
   } = {},
@@ -55,7 +57,7 @@ function loadRoute(
     clients: 0,
     rpc: [] as Array<{ name: string; args: unknown }>,
     tables: [] as string[],
-    reviewIds: [] as number[],
+    summaryBatches: [] as number[][],
     search: "",
   };
   const storeResult = {
@@ -70,7 +72,27 @@ function loadRoute(
     },
   });
   const supabase = {
-    rpc: async (name: string, args?: unknown) => {
+    rpc: (name: string, args: { p_store_ids: number[] }) => {
+      if (name === "get_store_review_summaries") {
+        const ids = [...args.p_store_ids];
+        calls.summaryBatches.push(ids);
+        return {
+          abortSignal: async () => {
+            if (options.throwSummaryQuery) {
+              throw new Error("RPC unavailable");
+            }
+            const empty = ids.map((store_id) => ({
+              store_id,
+              review_count: 0,
+              avg_rating: null,
+            }));
+            return {
+              data: options.summaries === undefined ? empty : options.summaries,
+              error: options.summaryError ?? null,
+            };
+          },
+        };
+      }
       // supabase-js sends JSON, so undefined arguments never reach the database.
       calls.rpc.push({ name, args: args && JSON.parse(JSON.stringify(args)) });
       if (name === "get_store_page_with_reviews") {
@@ -90,23 +112,13 @@ function loadRoute(
       if (table === "stores") {
         return storeQuery;
       }
-      assert.equal(table, "reviews");
-      return {
-        select: () => ({
-          in: async (_column: string, ids: number[]) => {
-            calls.reviewIds = [...ids];
-            return {
-              data: options.reviews === undefined ? [] : options.reviews,
-              error: options.reviewError ?? null,
-            };
-          },
-        }),
-      };
+      assert.fail(`Unexpected table: ${table}`);
     },
   };
   const dependencies: Record<string, unknown> = {
     "@/lib/api-response": apiResponse,
     "@/lib/distance": distance,
+    "@/lib/store-review-summary": storeReviewSummary,
     "@/lib/review-summary": reviewSummary,
     "@/lib/store-query": { storeQuerySchema },
     ...(path === "app/api/stores/filter/route.ts"
@@ -119,7 +131,14 @@ function loadRoute(
       },
     },
     "@/lib/stores": {
-      mapStoreFromDb: (row: TestStore, storeDistance?: string | null) => ({
+      mapStoreFromDb: (
+        row: TestStore,
+        storeDistance?: string | null,
+        avgRating?: number,
+        reviewCount?: number,
+      ) => ({
+        avgRating,
+        reviewCount,
         id: row.id,
         name: row.name,
         address: row.address,
@@ -394,10 +413,7 @@ test("GET accepts zero coordinates and sends the literal query and categories to
         categories: [{ category: { name: "카페" } }],
       }),
     ],
-    reviews: [
-      { store_id: 1, rating: 4 },
-      { store_id: 1, rating: 5 },
-    ],
+    summaries: [{ store_id: 1, review_count: 2, avg_rating: 4.5 }],
   });
   const response = await handler(
     getRequest(
@@ -426,7 +442,7 @@ test("GET accepts zero coordinates and sends the literal query and categories to
       },
     },
   ]);
-  assert.deepEqual(calls.reviewIds, [1]);
+  assert.deepEqual(calls.summaryBatches, [[1]]);
   assert.deepEqual(
     body.data.map((row: { id: number }) => row.id),
     [1],
@@ -460,7 +476,7 @@ test("GET without coordinates filters and pages the default recommendations in t
     body.data.map((row: { id: number }) => row.id),
     [2],
   );
-  assert.deepEqual(calls.reviewIds, [2]);
+  assert.deepEqual(calls.summaryBatches, [[2]]);
   assert.deepEqual(body.pagination, { page: 2, limit: 1, hasMore: false });
   assert.equal(body.data[0].reviewCount, 0);
   assert.equal(Object.hasOwn(body.data[0], "avgRating"), false);
@@ -484,7 +500,8 @@ test("GET reports another page from one extra row without returning or reviewing
     body.data.map((row: { id: number }) => row.id),
     [51, 52],
   );
-  assert.deepEqual(calls.reviewIds, [51, 52]);
+  assert.deepEqual(calls.summaryBatches, [[51, 52]]);
+  assert.deepEqual(calls.tables, []);
   assert.deepEqual(body.pagination, { page: 26, limit: 2, hasMore: true });
 });
 
@@ -516,6 +533,8 @@ test("POST filters and sorts around zero coordinates without dropping zero dista
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(calls.search, validations.buildStoreSearchFilter(query));
+  assert.deepEqual(calls.summaryBatches, [[2, 1]]);
+  assert.deepEqual(calls.tables, ["stores"]);
   assert.deepEqual(
     body.data.map((row: { id: number }) => row.id),
     [2, 1],
@@ -552,7 +571,7 @@ test("empty store results succeed while null results, DB errors and thrown failu
     const response = await empty.handler(request());
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).data, []);
-    assert.deepEqual(empty.calls.reviewIds, []);
+    assert.deepEqual(empty.calls.summaryBatches, []);
     assert.equal(empty.calls.tables.includes("reviews"), false);
     for (const options of [
       { stores: null },
@@ -568,27 +587,97 @@ test("empty store results succeed while null results, DB errors and thrown failu
       assert.equal(response.status, 500);
       assert.equal(body.success, false);
       assert.equal(body.error.code, "database_error");
+      assert.deepEqual(failure.calls.summaryBatches, []);
       assert.equal(Object.hasOwn(body.error, "details"), false);
     }
   }
 });
 
-test("review-query failure or missing data does not fabricate zero reviews or use partial ratings", async () => {
-  for (const options of [
-    { reviews: [{ store_id: 1, rating: 5 }], reviewError: { code: "failed" } },
-    { reviews: null },
-    { reviews: [{ store_id: 1, rating: NaN }] },
-  ]) {
-    const { handler } = loadRoute("app/api/stores/route.ts", {
-      stores: [store(1)],
-      ...options,
+for (const method of ["GET", "POST"]) {
+  const path =
+    method === "GET"
+      ? "app/api/stores/route.ts"
+      : "app/api/stores/filter/route.ts";
+  const request = () =>
+    method === "GET"
+      ? getRequest("query=카페")
+      : postRequest('{"query":"카페"}');
+
+  test(`${method} attaches only confirmed stats by ID without altering order or cache policy`, async () => {
+    const { handler, calls } = loadRoute(path, {
+      stores: [store(4), store(1), store(3)],
+      summaries: [
+        { store_id: 1, review_count: 0, avg_rating: null },
+        { store_id: 4, review_count: 10001, avg_rating: 4.6 },
+      ],
     });
-    const response = await handler(getRequest("lat=0&lng=0"));
-    const body = await response.json();
+    const response = await handler(request());
     assert.equal(response.status, 200);
-    assert.equal(Object.hasOwn(body.data[0], "avgRating"), false);
-    assert.equal(Object.hasOwn(body.data[0], "reviewCount"), false);
-  }
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const { data } = await response.json();
+    assert.deepEqual(
+      data.map((row: TestStore) => row.id),
+      [4, 1, 3],
+    );
+    assert.equal(data[0].avgRating, 4.6);
+    assert.equal(data[0].reviewCount, 10001);
+    assert.equal(data[1].reviewCount, 0);
+    assert.equal(Object.hasOwn(data[1], "avgRating"), false);
+    assert.equal(Object.hasOwn(data[2], "reviewCount"), false);
+    assert.equal(Object.hasOwn(data[2], "avgRating"), false);
+    assert.equal(calls.clients, 1);
+    assert.deepEqual(calls.summaryBatches, [[4, 1, 3]]);
+    assert.equal(calls.tables.includes("reviews"), false);
+  });
+
+  test(`${method} keeps stores without inventing counts or falling back to raw reviews on RPC failure`, async () => {
+    for (const options of [
+      {
+        summaries: [{ store_id: 1, review_count: 1, avg_rating: 5 }],
+        summaryError: { code: "42501" },
+      },
+      { summaries: null },
+      { summaries: [] },
+      { summaries: [{ store_id: 1, review_count: 1, avg_rating: NaN }] },
+      { throwSummaryQuery: true },
+    ]) {
+      const { handler, calls } = loadRoute(path, {
+        stores: [store(1)],
+        ...options,
+      });
+      const response = await handler(request());
+      const body = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(Object.hasOwn(body.data[0], "avgRating"), false);
+      assert.equal(Object.hasOwn(body.data[0], "reviewCount"), false);
+      assert.deepEqual(calls.summaryBatches, [[1]]);
+      assert.equal(calls.tables.includes("reviews"), false);
+    }
+  });
+}
+
+test("POST batches only retained store IDs even with more than one page of search results", async () => {
+  const ids = Array.from({ length: 201 }, (_, index) => index + 1);
+  const { handler, calls } = loadRoute("app/api/stores/filter/route.ts", {
+    stores: [
+      ...ids.map((id) => store(id)),
+      store(202, { categories: ["한식"] }),
+    ],
+  });
+  const response = await handler(postRequest('{"categories":["카페"]}'));
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.deepEqual(
+    data.map((row: TestStore) => row.id),
+    ids,
+  );
+  assert.equal(data[200].reviewCount, 0);
+  assert.deepEqual(calls.summaryBatches, [
+    ids.slice(0, 100),
+    ids.slice(100, 200),
+    [201],
+  ]);
+  assert.deepEqual(calls.tables, ["stores"]);
 });
 
 test("combined pages use one RPC and preserve pagination, filters and review rounding", async () => {
@@ -662,7 +751,7 @@ test("an absent, malformed or failing RPC falls back under the same session", as
     const { handler, calls } = loadRoute("app/api/stores/route.ts", {
       combined,
       stores: [store(1)],
-      reviews: [{ store_id: 1, rating: 4 }],
+      summaries: [{ store_id: 1, review_count: 1, avg_rating: 4 }],
     });
     const response = await handler(getRequest("lat=0&lng=0"));
     const body = await response.json();
@@ -673,7 +762,8 @@ test("an absent, malformed or failing RPC falls back under the same session", as
       ["get_store_page_with_reviews", "get_stores_within_radius"],
     );
     assert.deepEqual(calls.rpc[0].args, calls.rpc[1].args);
-    assert.deepEqual(calls.reviewIds, [1]);
+    assert.deepEqual(calls.summaryBatches, [[1]]);
+    assert.deepEqual(calls.tables, []);
     assert.equal(body.data[0].avgRating, 4);
   }
 });
@@ -686,8 +776,8 @@ test("review failures omit statistics and store failures stay private on fallbac
       error,
     },
     stores: [store(1)],
-    reviews: [{ store_id: 1, rating: 5 }],
-    reviewError: error,
+    summaries: [{ store_id: 1, review_count: 1, avg_rating: 5 }],
+    summaryError: error,
   };
   const ok = loadRoute("app/api/stores/route.ts", options);
   const response = await ok.handler(getRequest(""));

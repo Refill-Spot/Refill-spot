@@ -1,6 +1,7 @@
 import { errorResponse } from "@/lib/api-response";
-import { summarizeReviews, summarizeReviewTotals } from "@/lib/review-summary";
+import { summarizeReviewTotals } from "@/lib/review-summary";
 import { storeQuerySchema } from "@/lib/store-query";
+import { getStoreReviewSummaries } from "@/lib/store-review-summary";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { StoreFromDb } from "@/types/store";
@@ -9,11 +10,6 @@ import { NextRequest, NextResponse } from "next/server";
 
 interface DbStore extends StoreFromDb {
   distance_km: number;
-}
-
-interface ReviewData {
-  store_id: number;
-  rating: number;
 }
 
 type PageArgs =
@@ -112,53 +108,28 @@ export async function GET(request: NextRequest) {
     }
 
     const paginatedStores = (stores as DbStore[]).slice(0, limit);
-    const groupedReviews = new Map<number, ReviewData[]>();
-    let reviewStats: unknown = [];
-    let reviewStatsError: unknown = null;
-
-    // 현재 페이지에 포함된 가게의 자체 리뷰만 조회합니다.
-    if (!combinedPage && paginatedStores.length > 0) {
-      const result = await supabase
-        .from("reviews")
-        .select("store_id, rating")
-        .in(
-          "store_id",
+    // 통합 조회가 꺼져 있거나 실패하면 현재 페이지의 리뷰만 집계 함수로 따로 조회합니다.
+    const summaries = combinedPage
+      ? new Map(
+          combinedPage.map((row) => [
+            row.store.id,
+            summarizeReviewTotals(row.review_count, row.rating_sum),
+          ]),
+        )
+      : await getStoreReviewSummaries(
+          supabase,
           paginatedStores.map((store) => store.id),
+          request.signal,
         );
-      reviewStats = result.data;
-      reviewStatsError = result.error;
-      if (reviewStatsError) {
-        console.error("리뷰 통계 조회 오류:", reviewStatsError);
-      }
-      if (Array.isArray(reviewStats)) {
-        for (const review of reviewStats as ReviewData[]) {
-          if (!review || typeof review.store_id !== "number") {
-            continue;
-          }
-          const reviews = groupedReviews.get(review.store_id) || [];
-          reviews.push(review);
-          groupedReviews.set(review.store_id, reviews);
-        }
-      }
-    }
-
-    const formattedStores = paginatedStores.map((store, index) => ({
-      ...mapStoreFromDb(
+    const formattedStores = paginatedStores.map((store) => {
+      const summary = summaries.get(store.id);
+      return mapStoreFromDb(
         store,
         Number.isFinite(store.distance_km) ? String(store.distance_km) : null,
-      ),
-      ...(combinedPage
-        ? summarizeReviewTotals(
-            combinedPage[index].review_count,
-            combinedPage[index].rating_sum,
-          )
-        : summarizeReviews(
-            Array.isArray(reviewStats)
-              ? groupedReviews.get(store.id) || []
-              : null,
-            reviewStatsError,
-          )),
-    }));
+        summary?.avgRating,
+        summary?.reviewCount,
+      );
+    });
 
     return NextResponse.json(
       {

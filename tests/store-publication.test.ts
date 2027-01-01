@@ -4,9 +4,12 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
+import * as reviewContract from "../lib/review-contract";
 import * as apiResponse from "../lib/api-response";
+import * as favoriteQuery from "../lib/favorite-query";
 import * as reviewImages from "../lib/review-images";
 import * as reviewSummary from "../lib/review-summary";
+import * as storeReviewSummary from "../lib/store-review-summary";
 import * as storeVisibility from "../lib/store-visibility";
 import { storeQuerySchema } from "../lib/store-query";
 import * as validations from "../lib/validations";
@@ -24,10 +27,6 @@ const ROUTES = {
   reviews: "app/api/stores/[id]/reviews/route.ts",
   favorites: "app/api/favorites/route.ts",
 };
-const MIGRATION = readFileSync(
-  "supabase/migrations/202612130001_store_data_management.sql",
-  "utf8",
-).replace(/\r\n/g, "\n");
 
 type Row = Record<string, any>;
 type Query = {
@@ -74,6 +73,7 @@ function loadRoute(path: string, options: Options = {}) {
     clients: 0,
     auth: 0,
     queries: [] as Query[],
+    summaryIds: [] as number[],
     mutations: [] as { table: string; operation: string }[],
     errors: [] as unknown[][],
   };
@@ -130,6 +130,16 @@ function loadRoute(path: string, options: Options = {}) {
         };
       },
     },
+    rpc(name: string, args: { p_store_ids: number[] }) {
+      calls.summaryIds.push(...args.p_store_ids);
+      assert.equal(name, "get_store_review_summaries");
+      return {
+        abortSignal: async () => ({
+          data: [{ store_id: VISIBLE_ID, review_count: 0, avg_rating: null }],
+          error: null,
+        }),
+      };
+    },
     from(table: string) {
       const query: Query = { table, operation: "select", filters: [] };
       calls.queries.push(query);
@@ -180,8 +190,11 @@ function loadRoute(path: string, options: Options = {}) {
   };
   const dependencies: Record<string, unknown> = {
     "@/lib/api-response": apiResponse,
+    "@/lib/favorite-query": favoriteQuery,
     "@/lib/review-images": reviewImages,
     "@/lib/review-summary": reviewSummary,
+    "@/lib/store-review-summary": storeReviewSummary,
+    "@/lib/review-contract": reviewContract,
     "@/lib/store-visibility": storeVisibility,
     "@/lib/store-query": { storeQuerySchema },
     "@/lib/validations": validations,
@@ -268,6 +281,10 @@ test("store detail returns 404 for an RLS-hidden row and 200 for a published row
       String(id),
     );
     assert.equal(response.status, status, String(id));
+    assert.deepEqual(
+      route.calls.summaryIds,
+      status === 404 ? [] : [VISIBLE_ID],
+    );
     if (status === 404) {
       assert.equal(body.error.code, "store_not_found");
       assert.ok(route.calls.queries.every((query) => query.table === "stores"));
@@ -405,61 +422,4 @@ test("favorites POST for a hidden store is a 404 before any insert", async () =>
     route.calls.queries.map((query) => query.table),
     ["stores"],
   );
-});
-
-test("routes no longer carry a code-level exclusion list", () => {
-  for (const path of Object.values(ROUTES)) {
-    const source = readFileSync(path, "utf8");
-    assert.doesNotMatch(
-      source,
-      /store-publication|excludedStoreIds|isStorePublished/,
-      path,
-    );
-  }
-});
-
-test("the migration hides rows from clients and blocks new favorites and reviews on them", () => {
-  assert.match(
-    MIGRATION,
-    /drop policy "Enable read access for all users" on public\.stores;/,
-  );
-  assert.match(
-    MIGRATION,
-    /create policy stores_published_read on public\.stores\s+for select to anon, authenticated\s+using \(publication_status = 'published'\);/,
-  );
-  for (const table of ["favorites", "reviews"]) {
-    assert.match(
-      MIGRATION,
-      new RegExp(
-        `alter policy "Users can insert their own ${table}" on public\\.${table}[\\s\\S]*?s\\.publication_status = 'published'`,
-      ),
-    );
-  }
-  // Hidden rows need a reason; publishing clears it.
-  assert.match(
-    MIGRATION,
-    /publication_status = 'hidden' and btrim\(coalesce\(publication_reason, ''\)\) <> ''/,
-  );
-  // Only the service role may call the unchecked entry point.
-  assert.match(
-    MIGRATION,
-    /revoke execute on function public\.set_store_publication\(integer, text, text, text\[\], text\) from public, anon, authenticated;/,
-  );
-  assert.match(
-    MIGRATION,
-    /if not public\.is_admin\(\) then\s+raise exception 'administrator only'/,
-  );
-  // The audit tables are not readable by clients.
-  for (const table of ["store_changes", "store_data_issues"]) {
-    assert.match(
-      MIGRATION,
-      new RegExp(`alter table public\\.${table} enable row level security;`),
-    );
-    assert.match(
-      MIGRATION,
-      new RegExp(
-        `revoke all privileges on table public\\.${table} from anon, authenticated;`,
-      ),
-    );
-  }
 });

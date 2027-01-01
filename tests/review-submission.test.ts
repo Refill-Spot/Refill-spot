@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import * as reviewContract from "../lib/review-contract";
 import * as utils from "../lib/utils";
 
 type Surface = "dialog" | "inline";
@@ -19,6 +20,8 @@ type Reply = {
 type Outcome = Reply | Error | Promise<Reply>;
 
 const STORE_ID = 17;
+const VERSION = "2026-01-02T01:02:03.123456+00:00";
+const UPDATE = { intent: "update", reviewId: 9, updatedAt: VERSION };
 const USER = { id: "review-author", email: "reviewer@example.test" };
 const EXISTING_URL = "https://media.example.test/existing.png";
 const UPLOADED_URL = "https://media.example.test/uploaded.png";
@@ -90,15 +93,27 @@ function loadUi(
   const pendingEffects: Array<() => void> = [];
   const uploadPlans: Outcome[] = [];
   const savePlans: Outcome[] = [];
+  let authLoading = false;
+  const ownPlans: Outcome[] = [];
+  const ownSignals: AbortSignal[] = [];
   const reportedReviews: any[] = [];
   const uploads: File[][] = [];
-  const saves: Array<{ url: string; method: string; body: any }> = [];
+  const uploadSignals: (AbortSignal | undefined)[] = [];
+  const uploadAccounts: unknown[] = [];
+  const ownAccounts: unknown[] = [];
+  const saves: Array<{
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body: any;
+  }> = [];
   const toasts: Array<Record<string, any>> = [];
   const closed: boolean[] = [];
   const listeners = new Set<(event: { key: string }) => void>();
   const listenerCalls = { added: 0, removed: 0 };
   const userReview = {
     id: 9,
+    updatedAt: VERSION,
     rating: 3,
     content: "Existing review",
     imageUrls: existingUrls,
@@ -115,11 +130,15 @@ function loadUi(
   let dirty = false;
   let changed = 0;
   let storeReads = 0;
+  let reviewReads = 0;
   let previewId = 0;
+  const revoked: string[] = [];
   const props: Record<string, any> =
     surface === "dialog"
       ? {
           open: true,
+          deletingOwnReview: false,
+          refillItems: storeMenus.map((name) => ({ name })),
           storeId: STORE_ID,
           storeName: "Test store",
           existingReview: editing ? userReview : null,
@@ -135,12 +154,20 @@ function loadUi(
           storeId: STORE_ID,
           storeName: "Test store",
           showWriteForm: true,
+          original: editing ? userReview : null,
+          deletingOwnReview: false,
+          refreshVersion: 0,
+          reviewCount: editing ? 1 : 0,
+          avgRating: editing ? 3 : undefined,
           onShowWriteFormChange: (open: boolean) => {
             closed.push(open);
             props.showWriteForm = open;
           },
           onReviewChanged: () => {
             changed++;
+            props.refreshVersion++;
+            props.reviewCount = persistedReview ? 1 : 0;
+            props.avgRating = persistedReview?.rating;
           },
           onMyReviewChange: (value: unknown) => reportedReviews.push(value),
         };
@@ -214,7 +241,7 @@ function loadUi(
     return outcome;
   }
   const fetch = async (url: string, options: Record<string, any> = {}) => {
-    if (url === `/api/stores/${STORE_ID}` && !options.method) {
+    if (url.split("?")[0] === `/api/stores/${STORE_ID}` && !options.method) {
       storeReads++;
       return reply(200, {
         success: true,
@@ -222,24 +249,37 @@ function loadUi(
       });
     }
     if (url === `/api/stores/${STORE_ID}/reviews` && !options.method) {
+      reviewReads++;
       return planned(
         reviewPlans,
         reply(200, { reviews: persistedReview ? [persistedReview] : [] }),
       );
     }
+    if (url === `/api/stores/${STORE_ID}/reviews/me`) {
+      assert.equal(options.cache, "no-store");
+      ownSignals.push(options.signal);
+      ownAccounts.push(options.headers?.["X-Review-Account"]);
+      return planned(ownPlans, reply(500, {}));
+    }
     if (url === "/api/reviews/images/upload") {
       assert.equal(options.method, "POST");
       assert.ok(options.body instanceof MockFormData);
       uploads.push([...options.body.files]);
+      uploadSignals.push(options.signal as AbortSignal | undefined);
+      uploadAccounts.push(options.headers?.["X-Review-Account"]);
       return planned(
         uploadPlans,
         reply(200, { imageUrls: options.body.files.map(() => UPLOADED_URL) }),
       );
     }
     if (url === `/api/stores/${STORE_ID}/reviews`) {
-      const body =
-        options.method === "DELETE" ? null : JSON.parse(options.body);
-      saves.push({ url, method: options.method, body });
+      const body = JSON.parse(options.body);
+      saves.push({
+        url,
+        method: options.method,
+        headers: options.headers,
+        body,
+      });
       const response = await planned(savePlans, reply(201, { success: true }));
       if (response.ok && response.payload?.success === true) {
         persistedReview =
@@ -260,7 +300,7 @@ function loadUi(
     },
   };
   const dependencies: Record<string, unknown> = {
-    react,
+    react: { ...react, useLayoutEffect: react.useEffect },
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "next/image": { default: "Image" },
     "next/link": { default: "Link" },
@@ -268,7 +308,7 @@ function loadUi(
     "date-fns": { formatDistanceToNow: () => "recently" },
     "date-fns/locale": { enUS: {}, ko: {} },
     "@/contexts/AuthContext": {
-      useAuth: () => ({ user: USER, profile: null }),
+      useAuth: () => ({ user: USER, profile: null, loading: authLoading }),
     },
     "@/hooks/use-translation": {
       useTranslation: () => ({ t: translate, locale: "ko" }),
@@ -276,18 +316,24 @@ function loadUi(
     "@/components/ui/use-toast": { toast },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/utils": utils,
+    "@/lib/review-contract": reviewContract,
+    "./review-contract": reviewContract,
     "@/lib/logger": { logger: { error: () => {} } },
   };
   const globals = {
+    AbortController,
     Error,
     FormData: MockFormData,
     URL: {
       createObjectURL: () => `blob:review-preview-${++previewId}`,
-      revokeObjectURL: () => {},
+      revokeObjectURL: (url: string) => {
+        revoked.push(url);
+      },
     },
     fetch,
     console: { log: () => {}, error: () => {} },
     window: {
+      confirm: () => true,
       location: {
         pathname: `/store/${STORE_ID}`,
         search: "",
@@ -345,13 +391,14 @@ function loadUi(
     });
     return exports;
   }
-  if (surface === "inline") {
-    dependencies["@/hooks/use-reviews"] = load("hooks/use-reviews.ts");
-  }
+  dependencies["@/lib/own-review"] = load("lib/own-review.ts");
+  dependencies["@/hooks/use-reviews"] = load("hooks/use-reviews.ts");
   dependencies["@/lib/image-upload"] = load("lib/image-upload.ts");
+  const dialogModule = load("components/review-write-dialog.tsx");
+  dependencies["@/components/review-write-dialog"] = dialogModule;
   const Component =
     surface === "dialog"
-      ? load("components/review-write-dialog.tsx").ReviewWriteDialog
+      ? dialogModule.ReviewWriteDialog
       : load("components/store-reviews.tsx").StoreReviews;
   function render() {
     let passes = 0;
@@ -448,14 +495,29 @@ function loadUi(
   render();
   return {
     uploads,
+    uploadSignals,
+    uploadAccounts,
+    ownAccounts,
     saves,
     uploadPlans,
     savePlans,
+    ownPlans,
+    revoked,
+    ownSignals,
+    conflict: () =>
+      elements(form()).find(
+        (el) => el.type === dialogModule.ReviewConflictNotice,
+      )!.props.writer,
     reportedReviews,
     toasts,
     closed,
     listenerCalls,
     listeners,
+    unmount() {
+      for (const effect of effects) {
+        effect.cleanup?.();
+      }
+    },
     render,
     form,
     content,
@@ -468,6 +530,15 @@ function loadUi(
     },
     changed: () => changed,
     storeReads: () => storeReads,
+    reviewReads: () => reviewReads,
+    setAuthLoading(value: boolean) {
+      authLoading = value;
+      render();
+    },
+    setMenus: (items: unknown) => {
+      props.refillItems = items;
+      render();
+    },
     submit: () => form().props.onSubmit({ preventDefault() {} }),
     key: (key: string) => {
       for (const listener of listeners) {
@@ -508,6 +579,10 @@ for (const surface of ["dialog", "inline"] as const) {
       assert.equal(ui.uploads.length, 0);
       assert.equal(ui.saves.length, 1);
       assert.equal(ui.saves[0].method, "POST");
+      assert.equal(ui.saves[0].body.intent, editing ? "update" : "create");
+      assert.equal(ui.saves[0].body.reviewId, editing ? 9 : undefined);
+      assert.equal(ui.saves[0].body.updatedAt, editing ? VERSION : undefined);
+      assert.ok(!Object.hasOwn(ui.saves[0].body, "id"));
       assert.equal(ui.saves[0].body.content, DRAFT);
       assert.deepEqual(
         ui.saves[0].body.imageUrls,
@@ -516,10 +591,8 @@ for (const surface of ["dialog", "inline"] as const) {
       assert.equal(ui.changed(), 1);
       assert.equal(ui.toasts.length, 1);
       assert.notEqual(ui.toasts[0].variant, "destructive");
-      assert.deepEqual(
-        ui.closed,
-        surface === "dialog" || !editing ? [false] : [],
-      );
+      // A new edit must acquire a fresh version, including an inline edit.
+      assert.deepEqual(ui.closed, [false]);
     });
 
     test(`${mode}: failed upload aborts saving and retains the full draft for retry`, async () => {
@@ -778,6 +851,96 @@ test("a typed facility keyword is saved and Enter does not submit the review", a
   assert.deepEqual(ui.saves[0].body.keywords, ["무료주차", "셀프바"]);
 });
 
+for (const surface of ["dialog", "inline"] as const) {
+  test(`${surface}: leaving during upload cancels the subsequent review POST`, async () => {
+    const ui = loadUi(surface, true);
+    await ui.flush();
+    const upload = deferred<Reply>();
+    ui.uploadPlans.push(upload.promise);
+    ui.fill();
+    const pending = ui.submit();
+    await ui.flush();
+    assert.equal(ui.uploads.length, 1);
+    ui.unmount();
+    upload.resolve(reply(200, { imageUrls: [UPLOADED_URL] }));
+    await pending;
+    assert.equal(ui.saves.length, 0);
+    assert.equal(ui.changed(), 0);
+    assert.equal(ui.closed.length, 0);
+    assert.equal(ui.toasts.length, 0);
+  });
+
+  test(`${surface}: leaving while preparing images prevents the first upload`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill();
+    const pending = ui.submit();
+    ui.unmount();
+    await pending;
+    assert.equal(ui.uploads.length, 0);
+    assert.equal(ui.saves.length, 0);
+    assert.equal(ui.toasts.length, 0);
+  });
+
+  test(`${surface}: cancellation stops later batches even if the first upload resolves`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill(false);
+    const files = ["one", "two"].map((name) => ({
+      name: name + ".jpg",
+      type: "image/jpeg",
+      size: 3 * 1024 * 1024,
+    }));
+    elements(ui.form())
+      .find((el) => el.type === "Input" && el.props.type === "file")!
+      .props.onChange({ target: { files } });
+    ui.render();
+    const first = deferred<Reply>();
+    ui.uploadPlans.push(first.promise);
+    const pending = ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.uploads, [[files[0]]]);
+    ui.unmount();
+    first.resolve(reply(200, { imageUrls: [UPLOADED_URL] }));
+    await pending;
+    assert.equal(ui.uploads.length, 1);
+    assert.equal(ui.uploadSignals[0]?.aborted, true);
+    assert.equal(ui.saves.length, 0);
+    assert.equal(ui.toasts.length, 0);
+    assert.equal(ui.changed(), 0);
+  });
+
+  test(`${surface}: stale save results cannot close or refresh a new session`, async () => {
+    for (const editing of [false, true]) {
+      for (const result of [reply(201, { success: true }), reply(409, {})]) {
+        const ui = loadUi(surface, editing);
+        await ui.flush();
+        const save = deferred<Reply>();
+        ui.savePlans.push(save.promise);
+        ui.fill(false);
+        const pending = ui.submit();
+        assert.equal(ui.saves.length, 1);
+        ui.unmount();
+        save.resolve(result);
+        await pending;
+        assert.equal(ui.changed(), 0);
+        assert.equal(ui.closed.length, 0);
+        assert.equal(ui.toasts.length, 0);
+      }
+    }
+  });
+}
+
+test("unexpected menu metadata behaves like an empty list", async () => {
+  const ui = loadUi("dialog");
+  await ui.flush();
+  for (const items of [null, {}, "invalid", { length: 2 }]) {
+    ui.setMenus(items);
+    assert.match(text(ui.form()), /등록된 메뉴가 없습니다/);
+    assert.equal(ui.storeReads(), 0);
+  }
+});
+
 test("dialog store menus are stable across draft edits without repeated effects or resets", async () => {
   const ui = loadUi("dialog");
   await ui.flush();
@@ -787,10 +950,49 @@ test("dialog store menus are stable across draft edits without repeated effects 
     ui.render();
   }
   await ui.flush();
-  assert.equal(ui.storeReads(), 1);
+  assert.equal(ui.storeReads(), 0);
   assert.deepEqual(ui.draft(), before);
   assert.equal(before.content, DRAFT);
   assert.deepEqual(before.menus, ["삼겹살"]);
+});
+
+test("dialog sorts the supplied menus without mutating them or clearing a draft", async () => {
+  const ui = loadUi("dialog");
+  ui.fill(false);
+  const before = ui.draft();
+  const items = Object.freeze([
+    { name: "목살" },
+    { name: "  " },
+    { name: "삼겹살", order: 1 },
+    { name: "목살", order: 2 },
+  ]);
+  ui.setMenus(items);
+  assert.deepEqual(
+    elements(ui.form())
+      .filter((item) => item.type === "Checkbox")
+      .map((item) => item.props.id),
+    ["삼겹살", "목살"],
+  );
+  assert.deepEqual(ui.draft(), before);
+  assert.equal(ui.storeReads(), 0);
+});
+
+test("inline mutations reload once on success and never on failure", async () => {
+  for (const editing of [false, true]) {
+    const ui = loadUi("inline", editing);
+    await ui.flush();
+    ui.fill(false);
+    ui.savePlans.push(reply(500, { error: "failure" }));
+    await ui.submit();
+    await ui.flush();
+    assert.equal(ui.reviewReads(), 1);
+    await ui.submit();
+    await ui.flush();
+    await ui.flush();
+    assert.equal(ui.reviewReads(), 2);
+    assert.equal(ui.changed(), 1);
+    assert.equal(ui.reportedReviews.at(-1).rating, 4);
+  }
 });
 
 test("a store without menus never offers unrelated ones and can be reviewed without choosing", async () => {
@@ -970,6 +1172,27 @@ for (const surface of ["dialog", "inline"] as const) {
   });
 }
 
+test("a completed deletion cannot refresh a different session", async () => {
+  const ui = loadUi("inline", true);
+  await ui.flush();
+  const removal = deferred<Reply>();
+  ui.savePlans.push(removal.promise);
+  const pending = elements(ui.form())
+    .find(
+      (element) => element.type === "Button" && text(element) === "delete_review",
+    )!
+    .props.onClick();
+  assert.equal(ui.saves[0].method, "DELETE");
+  assert.equal(ui.saves[0].headers["X-Review-Require-Version"], "1");
+  assert.deepEqual(ui.saves[0].body, { reviewId: 9, updatedAt: VERSION });
+  ui.unmount();
+  removal.resolve(reply(200, { success: true }));
+  await pending;
+  assert.equal(ui.changed(), 0);
+  assert.equal(ui.closed.length, 0);
+  assert.equal(ui.toasts.length, 0);
+});
+
 test("inline deletion requires HTTP and body success and displays the route's error", async () => {
   for (const outcome of [
     reply(500, { success: true }),
@@ -998,8 +1221,12 @@ test("inline deletion requires HTTP and body success and displays the route's er
     await ui.flush();
     assertFailure(ui, before);
     assert.equal(ui.saves[0].method, "DELETE");
+    assert.equal(ui.reviewReads(), 1);
     assert.equal(ui.toasts.length, 1);
-    if (outcome.payload?.error) {
+    if ("status" in outcome && outcome.status === 409) {
+      assert.match(ui.toasts[0].description, /최신 리뷰/);
+      assert.equal(ui.conflict().conflict, true);
+    } else if (outcome.payload?.error) {
       assert.equal(ui.toasts[0].description, outcome.payload.error);
     }
   }
@@ -1027,6 +1254,7 @@ test("inline deletion reports persisted success with a separate deferred-file-cl
     .props.onClick();
   await ui.flush();
   assert.equal(ui.saves[0].method, "DELETE");
+  assert.equal(ui.reviewReads(), 2);
   assert.equal(ui.changed(), 1);
   assert.deepEqual(ui.closed, [false]);
   assert.equal(ui.toasts.length, 1);
@@ -1082,7 +1310,7 @@ test("dialog edit omits unknown untouched metadata and images rather than sendin
   await ui.submit();
   await ui.flush();
   assert.equal(ui.changed(), 1);
-  assert.deepEqual(ui.saves[0].body, { rating: 3, content: DRAFT });
+  assert.deepEqual(ui.saves[0].body, { ...UPDATE, rating: 3, content: DRAFT });
 });
 
 test("dialog edit keeps known empty metadata empty without requiring replacement selections", async () => {
@@ -1140,7 +1368,7 @@ test("dialog caller object-identity changes do not reset an edited or failed dra
   await ui.flush();
   ui.replaceExistingReview({});
   assertFailure(ui, before);
-  assert.equal(ui.storeReads(), 1);
+  assert.equal(ui.storeReads(), 0);
 });
 
 test("dialog metadata arriving after editing starts is not replaced by uninitialized defaults", async () => {
@@ -1157,7 +1385,7 @@ test("dialog metadata arriving after editing starts is not replaced by uninitial
   await ui.submit();
   await ui.flush();
   assert.equal(ui.changed(), 1);
-  assert.deepEqual(ui.saves[0].body, { rating: 3, content: DRAFT });
+  assert.deepEqual(ui.saves[0].body, { ...UPDATE, rating: 3, content: DRAFT });
 });
 
 for (const failureStage of ["upload", "save"] as const) {
@@ -1251,3 +1479,311 @@ test("dialog enforces the five-image limit across existing, food, and signage ph
     signageUrl,
   ]);
 });
+
+const latestVersion = "2026-01-02T01:02:03.123457+00:00";
+const complete = {
+  keywords: [],
+  menus: [],
+  atmosphere: [],
+  detailedRatings: {},
+};
+const fresh = {
+  ...complete,
+  userId: USER.id,
+  user: { id: USER.id },
+  id: 9,
+  rating: 4,
+  content: "Another tab",
+  imageUrls: [EXISTING_URL],
+  createdAt: VERSION,
+  updatedAt: latestVersion,
+};
+
+for (const surface of ["inline", "dialog"] as const) {
+  test(`${surface}: auth refresh blocks writes and keeps previews, metadata and uploaded files`, async () => {
+    const ui = loadUi(surface, true);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(500, { error: "retry" }));
+    await ui.submit();
+    await ui.flush();
+    ui.setAuthLoading(true);
+    const remove = elements(ui.form()).find((el) =>
+      ["리뷰 삭제", "delete_review"].includes(text(el)),
+    )!;
+    assert.equal(remove.props.disabled, true);
+    await remove.props.onClick();
+    await ui.submit();
+    assert.equal(ui.saves.length, 1);
+    assert.deepEqual(ui.draft(), before);
+    ui.setAuthLoading(false);
+    await ui.flush();
+    assert.deepEqual(ui.revoked, []);
+    assert.deepEqual(ui.draft(), before);
+    await ui.submit();
+    await ui.flush();
+    assert.equal(ui.uploads.length, 1);
+    assert.equal(ui.saves.length, 2);
+    assert.deepEqual(ui.saves[1], ui.saves[0]);
+    assert.equal(ui.changed(), 1);
+  });
+
+  test(`${surface}: auth refresh stops an in-flight upload from submitting an old draft`, async () => {
+    const ui = loadUi(surface, true);
+    await ui.flush();
+    const upload = deferred<Reply>();
+    ui.uploadPlans.push(upload.promise);
+    ui.fill();
+    const before = ui.draft();
+    const pending = ui.submit();
+    await ui.flush();
+    ui.setAuthLoading(true);
+    assert.equal(ui.uploadSignals[0]?.aborted, true);
+    ui.setAuthLoading(false);
+    upload.resolve(reply(200, { imageUrls: [UPLOADED_URL] }));
+    await pending;
+    await ui.flush();
+    assert.deepEqual(ui.saves, []);
+    assert.deepEqual(ui.revoked, []);
+    assert.deepEqual(ui.draft(), before);
+    await ui.submit();
+    assert.equal(ui.saves.length, 1);
+    assert.equal(ui.changed(), 1);
+  });
+
+  test(`${surface}: auth refresh cancels an old comparison and allows a new comparison`, async () => {
+    const ui = loadUi(surface, true, [EXISTING_URL], complete);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(409, { error: "edited" }));
+    await ui.submit();
+    await ui.flush();
+    const read = deferred<Reply>();
+    ui.ownPlans.push(read.promise, reply(200, { review: fresh }));
+    const pending = ui.conflict().compare();
+    ui.setAuthLoading(true);
+    assert.equal(ui.ownSignals[0].aborted, true);
+    await ui.conflict().compare();
+    assert.equal(ui.ownSignals.length, 1);
+    ui.setAuthLoading(false);
+    await ui.flush();
+    assert.equal(ui.conflict().checking, false);
+    await ui.conflict().compare();
+    read.resolve(reply(200, { review: null }));
+    await pending;
+    await ui.flush();
+    assert.equal(ui.conflict().latest.content, fresh.content);
+    assert.deepEqual(ui.draft(), before);
+    assert.equal(ui.saves.length, 1);
+  });
+
+  test(`${surface}: 409 preserves the full draft and uploads until the user compares and accepts`, async () => {
+    const ui = loadUi(surface, true, [EXISTING_URL], complete);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(409, { error: "edited" }));
+    await ui.submit();
+    await ui.flush();
+    assertFailure(ui, before);
+    assert.ok(ui.conflict().conflict);
+    await ui.submit();
+    assert.equal(ui.saves.length, 1);
+    const comparison = deferred<Reply>();
+    ui.ownPlans.push(comparison.promise);
+    const pending = ui.conflict().compare();
+    await ui.conflict().compare();
+    assert.equal(ui.ownSignals.length, 1);
+    comparison.resolve(reply(200, { review: fresh }));
+    await pending;
+    await ui.flush();
+    assert.equal(ui.conflict().latest.content, fresh.content);
+    assert.equal(ui.conflict().canResume, true);
+    await ui.submit();
+    assert.equal(ui.saves.length, 1);
+    ui.conflict().resume();
+    await ui.flush();
+    assert.deepEqual(ui.draft(), before);
+    await ui.submit();
+    assert.equal(ui.uploads.length, 1);
+    assert.deepEqual(ui.saves[1].body, {
+      ...ui.saves[0].body,
+      updatedAt: latestVersion,
+    });
+    assert.equal(ui.changed(), 1);
+  });
+
+  test(`${surface}: deleted, replaced, or changed attachments cannot inherit an old draft`, async () => {
+    for (const review of [
+      null,
+      { ...fresh, id: 10 },
+      { ...fresh, imageUrls: [] },
+      { ...fresh, menus: ["changed"] },
+    ]) {
+      const ui = loadUi(surface, true, [EXISTING_URL], complete);
+      await ui.flush();
+      ui.fill();
+      const before = ui.draft();
+      ui.savePlans.push(reply(409, { error: "conflict" }));
+      await ui.submit();
+      await ui.flush();
+      ui.ownPlans.push(reply(200, { review }));
+      await ui.conflict().compare();
+      await ui.flush();
+      assert.equal(ui.conflict().canResume, false);
+      ui.conflict().resume();
+      await ui.submit();
+      assert.equal(ui.saves.length, 1);
+      assertFailure(ui, before);
+    }
+  });
+
+  test(`${surface}: a competing create can never silently turn into an update`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(409, { error: "duplicate" }));
+    await ui.submit();
+    await ui.flush();
+    ui.ownPlans.push(reply(200, { review: fresh }));
+    await ui.conflict().compare();
+    await ui.flush();
+    assert.equal(ui.conflict().canResume, false);
+    assert.equal(ui.saves[0].body.intent, "create");
+    assertFailure(ui, before);
+  });
+
+  test(`${surface}: deleting sends a required snapshot and keeps the draft on conflict`, async () => {
+    const ui = loadUi(surface, true);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(409, { error: "stale" }));
+    const remove = elements(ui.form()).find((el) =>
+      ["리뷰 삭제", "delete_review"].includes(text(el)),
+    )!;
+    await remove.props.onClick();
+    await ui.flush();
+    assert.equal(ui.saves[0].method, "DELETE");
+    assert.equal(ui.saves[0].headers["X-Review-Require-Version"], "1");
+    assert.equal(ui.saves[0].headers["X-Review-Account"], USER.id);
+    assert.deepEqual(ui.saves[0].body, { reviewId: 9, updatedAt: VERSION });
+    assert.ok(ui.conflict().conflict);
+    assertFailure(ui, before);
+  });
+}
+
+const accountMismatch = () =>
+  reply(409, {
+    error: "로그인한 계정이 바뀌었습니다.",
+    code: "review_account_mismatch",
+  });
+
+for (const surface of ["inline", "dialog"] as const) {
+  for (const editing of [false, true]) {
+    test(`${surface} ${editing ? "edit" : "create"}: an account mismatch keeps the draft and uploads without reporting a review conflict`, async () => {
+      const ui = loadUi(surface, editing, [EXISTING_URL], complete);
+      await ui.flush();
+      ui.fill();
+      const before = ui.draft();
+      ui.savePlans.push(accountMismatch());
+      await ui.submit();
+      await ui.flush();
+      assert.equal(ui.saves[0].headers["X-Review-Account"], USER.id);
+      assertFailure(ui, before);
+      assert.equal(ui.conflict().conflict, false);
+      assert.match(ui.toasts.at(-1)!.description, /계정/);
+      // Nothing was written, so the same draft may be sent again on request.
+      assert.equal(ui.saves.length, 1);
+      await ui.submit();
+      assert.equal(ui.uploads.length, 1);
+      assert.deepEqual(ui.saves[1], ui.saves[0]);
+      assert.equal(ui.changed(), 1);
+    });
+  }
+
+  test(`${surface}: every photo batch names the account, and a rejected batch keeps the earlier one`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill(false);
+    const files = ["one", "two"].map((name) => ({
+      name: name + ".jpg",
+      type: "image/jpeg",
+      size: 3 * 1024 * 1024,
+    }));
+    elements(ui.form())
+      .find((el) => el.type === "Input" && el.props.type === "file")!
+      .props.onChange({ target: { files } });
+    ui.render();
+    const before = ui.draft();
+    ui.uploadPlans.push(
+      reply(200, { imageUrls: [UPLOADED_URL] }),
+      accountMismatch(),
+    );
+    await ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.uploadAccounts, [USER.id, USER.id]);
+    assert.deepEqual(ui.saves, []);
+    assertFailure(ui, before);
+    assert.match(ui.toasts.at(-1)!.description, /계정/);
+    await ui.submit();
+    assert.deepEqual(ui.uploads, [[files[0]], [files[1]], [files[1]]]);
+    assert.equal(ui.saves.length, 1);
+  });
+
+  test(`${surface}: comparing under another account never reports the review as deleted`, async () => {
+    const ui = loadUi(surface, true, [EXISTING_URL], complete);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(409, { error: "edited" }));
+    await ui.submit();
+    await ui.flush();
+    ui.ownPlans.push(accountMismatch());
+    await ui.conflict().compare();
+    await ui.flush();
+    assert.deepEqual(ui.ownAccounts, [USER.id]);
+    assert.equal(ui.conflict().latest, undefined);
+    assert.match(ui.toasts.at(-1)!.description ?? "", /계정/);
+    assertFailure(ui, before);
+    // A browser's own network error is not written for visitors.
+    ui.ownPlans.push(new TypeError("Failed to fetch"));
+    await ui.conflict().compare();
+    assert.match(ui.toasts.at(-1)!.title, /다시 시도/);
+    assert.equal(ui.toasts.at(-1)!.description, undefined);
+  });
+}
+
+test("changing props during dialog editing cannot silently advance the timestamp", async () => {
+  const ui = loadUi("dialog", true);
+  await ui.flush();
+  ui.fill(false);
+  ui.replaceExistingReview({ updatedAt: latestVersion });
+  await ui.submit();
+  assert.equal(ui.saves[0].body.updatedAt, VERSION);
+});
+
+for (const surface of ["inline", "dialog"] as const) {
+  test(`${surface}: closing cancels conflict reads and releases only local preview URLs`, async () => {
+    const ui = loadUi(surface, true, [EXISTING_URL], complete);
+    await ui.flush();
+    ui.fill();
+    ui.savePlans.push(reply(409, { error: "conflict" }));
+    await ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.revoked, []);
+    const read = deferred<Reply>();
+    ui.ownPlans.push(read.promise);
+    const pending = ui.conflict().compare();
+    ui.unmount();
+    read.resolve(reply(200, { review: fresh }));
+    await pending;
+    assert.equal(ui.ownSignals[0].aborted, true);
+    assert.deepEqual(ui.revoked, ["blob:review-preview-1"]);
+    assert.equal(ui.changed(), 0);
+    assert.equal(ui.toasts.length, 1);
+  });
+}

@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { setRememberLogin } from "@/lib/supabase/client";
+import { getLoginErrorMessage } from "@/lib/login-error";
 import { getSafeReturnUrl } from "@/lib/utils";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -108,7 +109,7 @@ function AuthPageContent() {
     const { error } = await signIn(loginForm.email, loginForm.password);
 
     if (error) {
-      setError(error.message);
+      setError(getLoginErrorMessage(error));
     } else {
       // returnUrl 파라미터 확인하여 안전한 URL로 리다이렉트
       const returnUrl = searchParams.get("returnUrl");

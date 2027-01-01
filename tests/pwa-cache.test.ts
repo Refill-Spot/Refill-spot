@@ -287,6 +287,13 @@ async function loadWorker(
       status = value;
     },
     claims: () => claims,
+    intercepted: async (path: string, method = "GET") => {
+      const request = new Request(new URL(path, origin), { method });
+      const event = new WorkerFetchEvent(request);
+      await dispatch("fetch", event);
+      await event.response;
+      return event.response !== undefined;
+    },
     skips: () => skips,
     install: () => dispatch("install", new WorkerEvent("install")),
     activate: () => dispatch("activate", new WorkerEvent("activate")),
@@ -497,6 +504,34 @@ test("Serwist next config retains registration, build checks and existing webpac
     ).optimization.splitChunks.cacheGroups;
     assert.equal(groups.homeMap, undefined);
     assert.equal(groups.layoutShared, undefined);
+  }
+});
+
+test("auth callback bypasses Serwist, including default routes and offline fallback", async (context) => {
+  const worker = await loadWorker(context);
+  await worker.install();
+  const before = worker.networkCalls.length;
+  for (const online of [true, false]) {
+    worker.setOnline(online);
+    for (const path of [
+      "/auth/callback",
+      "/auth/callback/?code=fixture",
+      "/auth/callback?code=fixture&next=/reset-password",
+    ]) {
+      for (const method of ["GET", "HEAD", "POST"]) {
+        assert.equal(await worker.intercepted(path, method), false);
+      }
+    }
+  }
+  assert.equal(worker.networkCalls.length, before);
+  worker.setOnline(true);
+  for (const path of [
+    "/auth/callback-extra",
+    "/api/auth/callback",
+    "/reset-password",
+    "https://other.example/auth/callback",
+  ]) {
+    assert.equal(await worker.intercepted(path), true);
   }
 });
 

@@ -67,4 +67,19 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-serwist.addEventListeners();
+// Leave this exact path to the browser. Rebuilding a navigation Request can
+// issue a second GET alongside Chromium's automatic service worker preload.
+// A runtime matcher alone would still fall through to the default handler.
+self.addEventListener("install", serwist.handleInstall);
+self.addEventListener("activate", serwist.handleActivate);
+self.addEventListener("message", serwist.handleCache);
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname === "/auth/callback" || url.pathname === "/auth/callback/")
+  ) {
+    return;
+  }
+  serwist.handleFetch(event);
+});

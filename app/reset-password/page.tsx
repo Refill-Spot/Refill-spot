@@ -14,16 +14,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/use-toast";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { claimCallback } from "@/public/auth-claim.mjs";
 import {
   createPasswordRecovery,
   INVALID_RECOVERY_LINK,
+  recoveryFailureMessage,
   type PasswordRecovery,
 } from "@/lib/password-recovery";
 import { AlertCircle, CheckCircle, Lock } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 
-const initializeRecovery = createPasswordRecovery(supabaseBrowser.auth);
+const initializeRecovery = createPasswordRecovery(
+  supabaseBrowser.auth,
+  claimCallback,
+);
 
 function ResetPasswordContent() {
   const [password, setPassword] = useState("");
@@ -54,9 +59,9 @@ function ResetPasswordContent() {
           setRecovery(session);
         }
       },
-      () => {
+      (reason: unknown) => {
         if (active) {
-          setLinkError(INVALID_RECOVERY_LINK);
+          setLinkError(recoveryFailureMessage(reason));
         }
       },
     );
@@ -205,7 +210,8 @@ function ResetPasswordContent() {
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>오류</AlertTitle>
                 <AlertDescription>{linkError || error}</AlertDescription>
-                {(linkError || error === INVALID_RECOVERY_LINK) && (
+                {(linkError === INVALID_RECOVERY_LINK ||
+                  error === INVALID_RECOVERY_LINK) && (
                   <div className="mt-3">
                     <Button
                       onClick={() => router.push("/forgot-password")}

@@ -395,10 +395,16 @@ export function ReviewWriteDialog({
   const uploadImages = async (
     files: File[],
     signal: AbortSignal,
+    owner: string,
   ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current, signal);
+      return await uploadReviewImages(
+        files,
+        uploadedImages.current,
+        signal,
+        owner,
+      );
     } finally {
       setUploadingImages(false);
     }
@@ -437,6 +443,7 @@ export function ReviewWriteDialog({
 
     const signal = writeSignal.current;
     if (
+      !user ||
       !signal ||
       signal.aborted ||
       submissionInFlight.current ||
@@ -482,7 +489,7 @@ export function ReviewWriteDialog({
       let finalImageUrls = [...review.imageUrls];
       const files = [...selectedImages, ...selectedMenuImages];
       if (files.length > 0) {
-        const uploadedUrls = await uploadImages(files, signal);
+        const uploadedUrls = await uploadImages(files, signal, user.id);
         if (signal.aborted) {
           return;
         }

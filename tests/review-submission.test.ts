@@ -99,6 +99,8 @@ function loadUi(
   const reportedReviews: any[] = [];
   const uploads: File[][] = [];
   const uploadSignals: (AbortSignal | undefined)[] = [];
+  const uploadAccounts: unknown[] = [];
+  const ownAccounts: unknown[] = [];
   const saves: Array<{
     url: string;
     method: string;
@@ -256,6 +258,7 @@ function loadUi(
     if (url === `/api/stores/${STORE_ID}/reviews/me`) {
       assert.equal(options.cache, "no-store");
       ownSignals.push(options.signal);
+      ownAccounts.push(options.headers?.["X-Review-Account"]);
       return planned(ownPlans, reply(500, {}));
     }
     if (url === "/api/reviews/images/upload") {
@@ -263,6 +266,7 @@ function loadUi(
       assert.ok(options.body instanceof MockFormData);
       uploads.push([...options.body.files]);
       uploadSignals.push(options.signal as AbortSignal | undefined);
+      uploadAccounts.push(options.headers?.["X-Review-Account"]);
       return planned(
         uploadPlans,
         reply(200, { imageUrls: options.body.files.map(() => UPLOADED_URL) }),
@@ -312,6 +316,7 @@ function loadUi(
     "@/components/ui/use-toast": { toast },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/utils": utils,
+    "@/lib/review-contract": reviewContract,
     "./review-contract": reviewContract,
     "@/lib/logger": { logger: { error: () => {} } },
   };
@@ -491,6 +496,8 @@ function loadUi(
   return {
     uploads,
     uploadSignals,
+    uploadAccounts,
+    ownAccounts,
     saves,
     uploadPlans,
     savePlans,
@@ -1662,9 +1669,91 @@ for (const surface of ["inline", "dialog"] as const) {
     await ui.flush();
     assert.equal(ui.saves[0].method, "DELETE");
     assert.equal(ui.saves[0].headers["X-Review-Require-Version"], "1");
+    assert.equal(ui.saves[0].headers["X-Review-Account"], USER.id);
     assert.deepEqual(ui.saves[0].body, { reviewId: 9, updatedAt: VERSION });
     assert.ok(ui.conflict().conflict);
     assertFailure(ui, before);
+  });
+}
+
+const accountMismatch = () =>
+  reply(409, {
+    error: "로그인한 계정이 바뀌었습니다.",
+    code: "review_account_mismatch",
+  });
+
+for (const surface of ["inline", "dialog"] as const) {
+  for (const editing of [false, true]) {
+    test(`${surface} ${editing ? "edit" : "create"}: an account mismatch keeps the draft and uploads without reporting a review conflict`, async () => {
+      const ui = loadUi(surface, editing, [EXISTING_URL], complete);
+      await ui.flush();
+      ui.fill();
+      const before = ui.draft();
+      ui.savePlans.push(accountMismatch());
+      await ui.submit();
+      await ui.flush();
+      assert.equal(ui.saves[0].headers["X-Review-Account"], USER.id);
+      assertFailure(ui, before);
+      assert.equal(ui.conflict().conflict, false);
+      assert.match(ui.toasts.at(-1)!.description, /계정/);
+      // Nothing was written, so the same draft may be sent again on request.
+      assert.equal(ui.saves.length, 1);
+      await ui.submit();
+      assert.equal(ui.uploads.length, 1);
+      assert.deepEqual(ui.saves[1], ui.saves[0]);
+      assert.equal(ui.changed(), 1);
+    });
+  }
+
+  test(`${surface}: every photo batch names the account, and a rejected batch keeps the earlier one`, async () => {
+    const ui = loadUi(surface);
+    await ui.flush();
+    ui.fill(false);
+    const files = ["one", "two"].map((name) => ({
+      name: name + ".jpg",
+      type: "image/jpeg",
+      size: 3 * 1024 * 1024,
+    }));
+    elements(ui.form())
+      .find((el) => el.type === "Input" && el.props.type === "file")!
+      .props.onChange({ target: { files } });
+    ui.render();
+    const before = ui.draft();
+    ui.uploadPlans.push(
+      reply(200, { imageUrls: [UPLOADED_URL] }),
+      accountMismatch(),
+    );
+    await ui.submit();
+    await ui.flush();
+    assert.deepEqual(ui.uploadAccounts, [USER.id, USER.id]);
+    assert.deepEqual(ui.saves, []);
+    assertFailure(ui, before);
+    assert.match(ui.toasts.at(-1)!.description, /계정/);
+    await ui.submit();
+    assert.deepEqual(ui.uploads, [[files[0]], [files[1]], [files[1]]]);
+    assert.equal(ui.saves.length, 1);
+  });
+
+  test(`${surface}: comparing under another account never reports the review as deleted`, async () => {
+    const ui = loadUi(surface, true, [EXISTING_URL], complete);
+    await ui.flush();
+    ui.fill();
+    const before = ui.draft();
+    ui.savePlans.push(reply(409, { error: "edited" }));
+    await ui.submit();
+    await ui.flush();
+    ui.ownPlans.push(accountMismatch());
+    await ui.conflict().compare();
+    await ui.flush();
+    assert.deepEqual(ui.ownAccounts, [USER.id]);
+    assert.equal(ui.conflict().latest, undefined);
+    assert.match(ui.toasts.at(-1)!.description ?? "", /계정/);
+    assertFailure(ui, before);
+    // A browser's own network error is not written for visitors.
+    ui.ownPlans.push(new TypeError("Failed to fetch"));
+    await ui.conflict().compare();
+    assert.match(ui.toasts.at(-1)!.title, /다시 시도/);
+    assert.equal(ui.toasts.at(-1)!.description, undefined);
   });
 }
 

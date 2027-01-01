@@ -1,4 +1,8 @@
-import { readReviewVersion } from "./review-contract";
+import {
+  readReviewVersion,
+  REVIEW_ACCOUNT_HEADER,
+  REVIEW_ACCOUNT_MISMATCH,
+} from "./review-contract";
 import type { FormattedReview } from "../types/store";
 
 export type OwnReview = FormattedReview & { updatedAt: string };
@@ -39,11 +43,15 @@ export async function readOwnReview(
   const response = await fetch(`/api/stores/${storeId}/reviews/me`, {
     cache: "no-store",
     signal,
+    headers: { [REVIEW_ACCOUNT_HEADER]: owner },
   });
   signal.throwIfAborted();
   if (!response.ok) {
     if (response.status === 401) {
       throw new Error("로그인 상태를 다시 확인해 주세요.");
+    }
+    if (response.status === 409) {
+      throw new Error(REVIEW_ACCOUNT_MISMATCH.error);
     }
     if (response.status === 404) {
       throw new Error("현재 볼 수 없는 매장입니다.");
@@ -92,11 +100,15 @@ export async function readOwnReview(
 // Keep the exact timestamp (including PostgreSQL microseconds). Never spread
 // the response into a request: id and reviewId are distinct API fields.
 export function reviewRequest(
+  owner: string,
   original: OwnReview | null,
   draft: ReviewDraft | null,
   signal: AbortSignal,
 ): RequestInit {
-  const headers = { "Content-Type": "application/json" };
+  const headers = {
+    "Content-Type": "application/json",
+    [REVIEW_ACCOUNT_HEADER]: owner,
+  };
   if (draft === null) {
     if (!original) {
       throw new Error("삭제할 리뷰의 원본이 없습니다.");

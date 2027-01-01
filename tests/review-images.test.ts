@@ -953,6 +953,67 @@ test("POST/DELETE require verified request identity before any DB or Storage acc
   }
 });
 
+const startedBy = (account: string) => ({ "X-Review-Account": account });
+
+test("a request started by another account is rejected before its body, the DB or Storage", async () => {
+  for (const account of [OTHER_USER_ID, "", `${USER_ID}, ${USER_ID}`]) {
+    for (const existing of [REVIEW, null]) {
+      for (const method of ["GET", "POST", "DELETE"] as const) {
+        const { calls, invoke } = loadRoute({
+          own: method === "GET",
+          existing,
+        });
+        const { response, body } = await invoke(
+          method,
+          undefined,
+          "42",
+          method === "GET" ? undefined : "{",
+          startedBy(account),
+        );
+        assert.equal(response.status, 409, `${method} ${account}`);
+        assert.equal(body.code, "review_account_mismatch");
+        assert.match(body.error, /계정/);
+        assert.equal(calls.auth, 1);
+        assert.deepEqual(calls.queries, []);
+        assert.deepEqual(calls.buckets, []);
+        if (method === "GET") {
+          assert.equal(
+            response.headers.get("cache-control"),
+            "private, no-store",
+          );
+        }
+      }
+    }
+  }
+});
+
+test("the account that started the request keeps its normal results, and a signed-out one still gets 401", async () => {
+  for (const [method, options, rawBody] of [
+    ["GET", { own: true }, undefined],
+    ["POST", { existing: null }, JSON.stringify(create)],
+    ["POST", {}, JSON.stringify(edit)],
+    ["DELETE", {}, JSON.stringify(version)],
+  ] as const) {
+    const headers = startedBy(USER_ID);
+    const accepted = await loadRoute(options).invoke(
+      method,
+      undefined,
+      "42",
+      rawBody,
+      headers,
+    );
+    assert.equal(accepted.response.status, 200);
+    const signedOut = await loadRoute({ ...options, user: null }).invoke(
+      method,
+      undefined,
+      "42",
+      rawBody,
+      headers,
+    );
+    assert.equal(signedOut.response.status, 401);
+  }
+});
+
 test("malformed JSON and payload types return 400 rather than throwing or persisting", async () => {
   for (const rawBody of ["{", "", "undefined"]) {
     const { invoke, calls } = loadRoute();

@@ -113,6 +113,8 @@ function setup() {
     guest: false,
     authLoading: false,
     owner: "reporter",
+    // The account in the request cookies, when it differs from the page's.
+    session: null as string | null,
     ownsReview: true,
     ownDelay: null as Promise<void> | null,
     ownResponse: null as Response | null,
@@ -143,7 +145,11 @@ function setup() {
   };
   // Exercise both GET handlers with a local Supabase double, including the visibility check.
   const client = {
-    auth: { getUser: async () => ({ data: { user: { id: state.owner } } }) },
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: state.session ?? state.owner } },
+      }),
+    },
     from(table: string) {
       reads.push(table);
       return {
@@ -157,7 +163,8 @@ function setup() {
           data:
             table === "stores"
               ? { id: Number(state.id) }
-              : state.ownsReview && state.owner === row.user_id
+              : state.ownsReview &&
+                  (state.session ?? state.owner) === row.user_id
                 ? { ...row, profiles: undefined }
                 : null,
         }),
@@ -282,7 +289,10 @@ function setup() {
       assert.equal(init.cache, "no-store");
       const response =
         state.ownResponse ??
-        (await own.GET({}, { params: Promise.resolve({ id }) }));
+        (await own.GET(
+          { headers: new Headers(init.headers) },
+          { params: Promise.resolve({ id }) },
+        ));
       await state.ownDelay;
       return response;
     }
@@ -1112,6 +1122,42 @@ test("auth refresh ignores delayed save and self-delete responses for the same o
       assert.equal(ui.form().open, true);
     }
   }
+});
+
+test("a login switched in another tab cannot open an empty editor or delete a review", async () => {
+  const ui = setup();
+  await ui.settle();
+  const account = (init: RequestInit) =>
+    new Headers(init.headers).get("X-Review-Account");
+  for (const label of ["리뷰 수정", "삭제"]) {
+    ui.state.session = "second";
+    ui.clear();
+    if (label === "삭제") {
+      ui.click(label);
+    } else {
+      ui.clickPage(label);
+    }
+    await ui.settle();
+    assert.equal(ui.form().open, false);
+    assert.deepEqual(ui.calls, [ownUrl]);
+    assert.deepEqual(ui.reads, []);
+    assert.deepEqual(ui.state.writes, []);
+  }
+  ui.state.session = null;
+  ui.clickPage("리뷰 수정");
+  await ui.settle();
+  assert.equal(ui.form().existingReview.id, 9);
+  await ui.editor("form").onSubmit({ preventDefault() {} });
+  await ui.settle();
+  ui.click("삭제");
+  await ui.settle();
+  assert.deepEqual(
+    ui.state.writes.map((init) => [init.method, account(init)]),
+    [
+      ["POST", "reporter"],
+      ["DELETE", "reporter"],
+    ],
+  );
 });
 
 test("auth hydration and guest review entry never request a personal snapshot", async () => {

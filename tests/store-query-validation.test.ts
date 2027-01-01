@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { NextRequest, NextResponse } from "next/server";
 import ts from "typescript";
@@ -13,6 +14,7 @@ import { storeQuerySchema } from "../lib/store-query";
 import * as validations from "../lib/validations";
 
 type Handler = (request: NextRequest) => Promise<NextResponse>;
+type RpcResult = { data: unknown; error: unknown };
 type StoreQuery = Promise<{ data: unknown; error: unknown }> & {
   select: () => StoreQuery;
   or: (filter: string) => StoreQuery;
@@ -50,7 +52,9 @@ function loadRoute(
     summaryError?: unknown;
     throwSummaryQuery?: boolean;
     throwStoreQuery?: boolean;
-    combined?: { data: unknown; error: unknown } | "throw";
+    combined?:
+      RpcResult | "throw" | ((signal: AbortSignal) => Promise<RpcResult>);
+    timer?: AbortController;
   } = {},
 ) {
   const calls = {
@@ -58,8 +62,10 @@ function loadRoute(
     rpc: [] as Array<{ name: string; args: unknown }>,
     tables: [] as string[],
     summaryBatches: [] as number[][],
+    timeouts: [] as number[],
     search: "",
   };
+  const timer = options.timer ?? new AbortController();
   const storeResult = {
     data: options.stores === undefined ? [] : options.stores,
     error: options.storeError ?? null,
@@ -96,8 +102,13 @@ function loadRoute(
       // supabase-js sends JSON, so undefined arguments never reach the database.
       calls.rpc.push({ name, args: args && JSON.parse(JSON.stringify(args)) });
       if (name === "get_store_page_with_reviews") {
-        if (options.combined === "throw") throw new Error("RPC unavailable");
-        return options.combined;
+        const { combined } = options;
+        return {
+          abortSignal: async (signal: AbortSignal) => {
+            if (combined === "throw") throw new Error("RPC unavailable");
+            return typeof combined === "function" ? combined(signal) : combined;
+          },
+        };
       }
       if (options.throwStoreQuery) {
         throw new Error("Mock database failure");
@@ -166,6 +177,13 @@ function loadRoute(
       env: { STORE_PAGE_REVIEWS_RPC: options.combined ? "true" : undefined },
     },
     URL,
+    AbortSignal: {
+      any: (signals: AbortSignal[]) => AbortSignal.any(signals),
+      timeout: (ms: number) => {
+        calls.timeouts.push(ms);
+        return timer.signal;
+      },
+    },
     console: { error: () => {} },
     require: (specifier: string) => {
       assert.ok(Object.hasOwn(dependencies, specifier), specifier);
@@ -177,8 +195,8 @@ function loadRoute(
   return { handler, calls };
 }
 
-function getRequest(query: string) {
-  return new NextRequest(`http://localhost/api/stores?${query}`);
+function getRequest(query: string, signal?: AbortSignal) {
+  return new NextRequest(`http://localhost/api/stores?${query}`, { signal });
 }
 
 function postRequest(body: string) {
@@ -766,6 +784,89 @@ test("an absent, malformed or failing RPC falls back under the same session", as
     assert.deepEqual(calls.tables, []);
     assert.equal(body.data[0].avgRating, 4);
   }
+});
+
+// supabase-js resolves an aborted request with an error that has no code.
+function resolveOnAbort(signal: AbortSignal) {
+  return new Promise<RpcResult>((resolve) => {
+    signal.addEventListener("abort", () =>
+      resolve({ data: null, error: { code: "" } }),
+    );
+  });
+}
+
+function rejectOnAbort(signal: AbortSignal) {
+  return new Promise<RpcResult>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+}
+
+test("a combined page over its 4 second budget is cancelled and falls back", async () => {
+  for (const combined of [resolveOnAbort, rejectOnAbort]) {
+    const timer = new AbortController();
+    const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+      combined,
+      timer,
+      stores: [store(1)],
+      summaries: [{ store_id: 1, review_count: 1, avg_rating: 4 }],
+    });
+    const pending = handler(getRequest("lat=0&lng=0"));
+    await nextTurn();
+    assert.deepEqual(calls.timeouts, [4000]);
+    assert.deepEqual(
+      calls.rpc.map((r) => r.name),
+      ["get_store_page_with_reviews"],
+    );
+
+    timer.abort();
+    const response = await pending;
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      calls.rpc.map((r) => r.name),
+      ["get_store_page_with_reviews", "get_stores_within_radius"],
+    );
+    assert.deepEqual(calls.rpc[0].args, calls.rpc[1].args);
+    assert.equal(body.data[0].avgRating, 4);
+  }
+});
+
+test("a request cancelled during the combined page starts no other query", async () => {
+  for (const combined of [resolveOnAbort, rejectOnAbort]) {
+    const client = new AbortController();
+    const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+      combined,
+      stores: [store(1)],
+    });
+    const pending = handler(getRequest("lat=0&lng=0", client.signal));
+    await nextTurn();
+    client.abort();
+    const response = await pending;
+    assert.equal(response.status, 499);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(
+      calls.rpc.map((r) => r.name),
+      ["get_store_page_with_reviews"],
+    );
+    assert.deepEqual(calls.summaryBatches, []);
+  }
+});
+
+test("a cancelled request keeps the previous behavior while the combined page is off", async () => {
+  const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+    stores: [store(1)],
+  });
+  const response = await handler(
+    getRequest("lat=0&lng=0", AbortSignal.abort()),
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    calls.rpc.map((r) => r.name),
+    ["get_stores_within_radius"],
+  );
+  assert.deepEqual(calls.timeouts, []);
+  assert.equal(body.data[0].id, 1);
 });
 
 test("review failures omit statistics and store failures stay private on fallback", async () => {

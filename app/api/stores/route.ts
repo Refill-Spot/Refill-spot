@@ -15,20 +15,28 @@ interface DbStore extends StoreFromDb {
 type PageArgs =
   Database["public"]["Functions"]["get_store_page_with_reviews"]["Args"];
 
+// Same budget as the separate review summaries.
+const COMBINED_PAGE_TIMEOUT_MS = 4000;
+
 async function tryCombinedPage(
   supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
   args: PageArgs,
+  requestSignal: AbortSignal,
 ) {
   // Do not probe for a missing function on databases without this migration.
   if (process.env.STORE_PAGE_REVIEWS_RPC !== "true") {
     return null;
   }
 
+  const signal = AbortSignal.any([
+    requestSignal,
+    AbortSignal.timeout(COMBINED_PAGE_TIMEOUT_MS),
+  ]);
+  let reason: string | undefined;
   try {
-    const { data, error } = await supabase.rpc(
-      "get_store_page_with_reviews",
-      args,
-    );
+    const { data, error } = await supabase
+      .rpc("get_store_page_with_reviews", args)
+      .abortSignal(signal);
     if (
       !error &&
       Array.isArray(data) &&
@@ -36,10 +44,18 @@ async function tryCombinedPage(
     ) {
       return data;
     }
-    console.error("통합 매장 조회 실패, 기존 조회 사용:", error?.code);
+    reason = error?.code;
   } catch {
-    console.error("통합 매장 조회 요청 실패, 기존 조회 사용");
+    reason = "요청 실패";
   }
+  // Nobody is waiting for a cancelled request, so do not query again.
+  if (requestSignal.aborted) {
+    return "cancelled";
+  }
+  console.error(
+    "통합 매장 조회 실패, 기존 조회 사용:",
+    signal.aborted ? "시간 초과" : reason,
+  );
   // A review error must not take the store page down. Reuse the same RLS client.
   return null;
 }
@@ -90,10 +106,17 @@ export async function GET(request: NextRequest) {
       ? { user_lat: lat, user_lng: lng, radius_km: radius }
       : undefined;
 
-    const combinedPage = await tryCombinedPage(supabase, {
-      ...pageArgs,
-      ...location,
-    });
+    const combinedPage = await tryCombinedPage(
+      supabase,
+      { ...pageArgs, ...location },
+      request.signal,
+    );
+    if (combinedPage === "cancelled") {
+      return errorResponse(
+        { code: "request_cancelled", message: "요청이 취소되었습니다." },
+        499,
+      );
+    }
     const { data: stores, error: storeError } = combinedPage
       ? { data: combinedPage.map((row) => row.store), error: null }
       : location

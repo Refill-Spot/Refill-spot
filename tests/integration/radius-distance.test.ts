@@ -379,6 +379,89 @@ test("security mode, search_path and grants are unchanged; arguments and result 
   });
 });
 
+test("the combined RPC preserves store order, RLS and the extra pagination row", async () => {
+  const caller = "11111111-1111-4111-8111-111111111111";
+  await sql(`
+    grant select (store_id, rating) on public.reviews to anon, authenticated;
+    create policy "fixture reviews" on public.reviews for select using (
+      content = 'public' or user_id = auth.uid()
+    );
+    insert into auth.users (id, email) values ('${caller}', 'fixture@example.invalid');
+    insert into public.reviews (store_id, rating, content, user_id) values
+      (21, 4, 'public', null), (21, 5, 'public', null),
+      (21, 2, 'private', '${caller}'), (22, 1, 'private', '${caller}'),
+      (23, 5, 'public', null), (90, 4, 'public', null);
+  `);
+  const get = async (role: "anon" | "authenticated", args: string) =>
+    JSON.parse(
+      await sql(`
+      set role ${role};
+      ${role === "authenticated" ? `set request.jwt.claim.sub = '${caller}';` : ""}
+      select json_agg(json_build_array((store->>'id')::int, review_count, rating_sum))
+      from public.get_store_page_with_reviews(${args});
+    `),
+    );
+  const located = `${GANGNAM.lat}, ${GANGNAM.lng}, 5, page_limit => 3`;
+  // 90 is closer but hidden. 23 has a review, but is just the lookahead row.
+  assert.equal(
+    await sql(`set role anon;
+      select bool_and(
+        store::jsonb ?& array['position_lat', 'position_lng', 'phone_number']
+        and not (store::jsonb ?| array['geom', 'ordinality'])
+      ) from public.get_store_page_with_reviews(${located});`),
+    "t",
+  );
+  assert.deepEqual(await get("anon", located), [
+    [21, 2, 9],
+    [22, 0, null],
+    [23, null, null],
+  ]);
+  assert.deepEqual(await get("authenticated", located), [
+    [21, 3, 11],
+    [22, 1, 1],
+    [23, null, null],
+  ]);
+  assert.deepEqual(await get("anon", "page_limit => 3"), [
+    [21, 2, 9],
+    [22, 0, null],
+    [23, null, null],
+  ]);
+  assert.deepEqual(
+    (await get("anon", "page_offset => 2, page_limit => 2"))[0],
+    [23, 1, 5],
+  );
+});
+
+test("the combined RPC is stable, runs as the caller and cannot read revoked reviews", async () => {
+  assert.equal(
+    await sql(`select provolatile = 's' and not prosecdef
+        and has_function_privilege('anon', oid, 'execute')
+        and has_function_privilege('authenticated', oid, 'execute')
+        and not exists (select 1 from aclexplode(proacl) where grantee = 0)
+      from pg_proc where proname = 'get_store_page_with_reviews';`),
+    "t",
+  );
+  const revoked = await psql(`begin;
+    revoke select (store_id, rating) on public.reviews from anon;
+    set local role anon;
+    select * from public.get_store_page_with_reviews();
+    rollback;`);
+  assert.notEqual(revoked.code, 0);
+  assert.match(revoked.stderr, /permission denied for table reviews/i);
+  for (const arg of [
+    "page_limit => 102",
+    "page_limit => null",
+    "page_offset => -1",
+    "user_lat => 0",
+  ]) {
+    const invalid = await psql(
+      `set role anon; select * from public.get_store_page_with_reviews(${arg});`,
+    );
+    assert.notEqual(invalid.code, 0);
+    assert.match(invalid.stderr, /Invalid store page/);
+  }
+});
+
 test("clients read a large table through the geography index, nearest 50 first", async () => {
   // 20,000 stores within 30 km, so a sequential scan is clearly the worse plan.
   await sql(`${placeStores(`

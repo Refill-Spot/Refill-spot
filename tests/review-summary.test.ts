@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summarizeReviews } from "../lib/review-summary";
+import { summarizeReviews, summarizeReviewTotals } from "../lib/review-summary";
 
 test("a single review keeps its rating and counts once", () => {
   assert.deepEqual(summarizeReviews([{ rating: 4 }]), {
@@ -55,4 +55,23 @@ test("missing or malformed results remain unavailable rather than empty", () => 
 
 test("nonempty results with no valid rating are not represented as zero reviews", () => {
   assert.deepEqual(summarizeReviews([{ rating: NaN }, { rating: 0 }]), {});
+});
+
+test("RPC totals match local rounding and distinguish invalid, empty and absent results", () => {
+  assert.deepEqual(
+    summarizeReviewTotals(3, 8),
+    summarizeReviews([{ rating: 1 }, { rating: 2 }, { rating: 5 }]),
+  );
+  assert.deepEqual(summarizeReviewTotals(0, null), { reviewCount: 0 });
+  for (const [n, sum] of [
+    [null, null],
+    [1, null],
+    [0, 3],
+    [2, 1],
+    [1, 6],
+    [1, NaN],
+    [1.5, 4],
+  ] as const) {
+    assert.deepEqual(summarizeReviewTotals(n, sum), {});
+  }
 });

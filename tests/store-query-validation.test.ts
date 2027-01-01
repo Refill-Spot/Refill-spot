@@ -8,6 +8,8 @@ import ts from "typescript";
 import * as apiResponse from "../lib/api-response";
 import * as distance from "../lib/distance";
 import * as storeReviewSummary from "../lib/store-review-summary";
+import * as reviewSummary from "../lib/review-summary";
+import { storeQuerySchema } from "../lib/store-query";
 import * as validations from "../lib/validations";
 
 type Handler = (request: NextRequest) => Promise<NextResponse>;
@@ -48,6 +50,7 @@ function loadRoute(
     summaryError?: unknown;
     throwSummaryQuery?: boolean;
     throwStoreQuery?: boolean;
+    combined?: { data: unknown; error: unknown } | "throw";
   } = {},
 ) {
   const calls = {
@@ -92,6 +95,10 @@ function loadRoute(
       }
       // supabase-js sends JSON, so undefined arguments never reach the database.
       calls.rpc.push({ name, args: args && JSON.parse(JSON.stringify(args)) });
+      if (name === "get_store_page_with_reviews") {
+        if (options.combined === "throw") throw new Error("RPC unavailable");
+        return options.combined;
+      }
       if (options.throwStoreQuery) {
         throw new Error("Mock database failure");
       }
@@ -112,7 +119,11 @@ function loadRoute(
     "@/lib/api-response": apiResponse,
     "@/lib/distance": distance,
     "@/lib/store-review-summary": storeReviewSummary,
-    "@/lib/validations": validations,
+    "@/lib/review-summary": reviewSummary,
+    "@/lib/store-query": { storeQuerySchema },
+    ...(path === "app/api/stores/filter/route.ts"
+      ? { "@/lib/validations": validations }
+      : {}),
     "@/lib/supabase/server": {
       createServerSupabaseClient: async () => {
         calls.clients += 1;
@@ -151,6 +162,9 @@ function loadRoute(
   }).outputText;
   runInNewContext(compiled, {
     exports: exported,
+    process: {
+      env: { STORE_PAGE_REVIEWS_RPC: options.combined ? "true" : undefined },
+    },
     URL,
     console: { error: () => {} },
     require: (specifier: string) => {
@@ -664,4 +678,120 @@ test("POST batches only retained store IDs even with more than one page of searc
     [201],
   ]);
   assert.deepEqual(calls.tables, ["stores"]);
+});
+
+test("combined pages use one RPC and preserve pagination, filters and review rounding", async () => {
+  const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+    combined: {
+      data: [
+        { store: store(5), review_count: 3, rating_sum: 8 },
+        { store: store(3), review_count: 0, rating_sum: null },
+        { store: store(2), review_count: null, rating_sum: null },
+      ],
+      error: null,
+    },
+  });
+  const response = await handler(
+    getRequest(
+      "lat=0&lng=0&radius=10&query=강남&categories=고기&page=2&limit=2",
+    ),
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const body = await response.json();
+  assert.deepEqual(calls.rpc, [
+    {
+      name: "get_store_page_with_reviews",
+      args: {
+        user_lat: 0,
+        user_lng: 0,
+        radius_km: 10,
+        category_names: ["고기"],
+        search_query: "강남",
+        page_limit: 3,
+        page_offset: 2,
+      },
+    },
+  ]);
+  assert.deepEqual(calls.tables, []);
+  assert.deepEqual(body.pagination, { page: 2, limit: 2, hasMore: true });
+  assert.deepEqual(
+    body.data.map((s: TestStore) => s.id),
+    [5, 3],
+  );
+  assert.equal(body.data[0].avgRating, 2.7);
+  assert.equal(body.data[0].reviewCount, 3);
+  assert.equal(body.data[1].reviewCount, 0);
+  assert.equal(Object.hasOwn(body.data[1], "avgRating"), false);
+  assert.equal(Object.hasOwn(body.data[0], "rating_sum"), false);
+});
+
+test("combined default search does not send coordinates or repeat an empty query", async () => {
+  const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+    combined: { data: [], error: null },
+  });
+  const body = await (await handler(getRequest("query=zero"))).json();
+  assert.deepEqual(body.data, []);
+  assert.deepEqual(calls.rpc, [
+    {
+      name: "get_store_page_with_reviews",
+      args: { search_query: "zero", page_limit: 21, page_offset: 0 },
+    },
+  ]);
+  assert.deepEqual(calls.tables, []);
+});
+
+test("an absent, malformed or failing RPC falls back under the same session", async () => {
+  for (const combined of [
+    { data: null, error: { code: "PGRST202" } },
+    { data: [{}], error: null },
+    { data: null, error: null },
+    "throw" as const,
+  ]) {
+    const { handler, calls } = loadRoute("app/api/stores/route.ts", {
+      combined,
+      stores: [store(1)],
+      summaries: [{ store_id: 1, review_count: 1, avg_rating: 4 }],
+    });
+    const response = await handler(getRequest("lat=0&lng=0"));
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(calls.clients, 1);
+    assert.deepEqual(
+      calls.rpc.map((r) => r.name),
+      ["get_store_page_with_reviews", "get_stores_within_radius"],
+    );
+    assert.deepEqual(calls.rpc[0].args, calls.rpc[1].args);
+    assert.deepEqual(calls.summaryBatches, [[1]]);
+    assert.deepEqual(calls.tables, []);
+    assert.equal(body.data[0].avgRating, 4);
+  }
+});
+
+test("review failures omit statistics and store failures stay private on fallback", async () => {
+  const error = { code: "42501", message: "private" };
+  const options = {
+    combined: {
+      data: [{ store: store(9), review_count: 1, rating_sum: 4 }],
+      error,
+    },
+    stores: [store(1)],
+    summaries: [{ store_id: 1, review_count: 1, avg_rating: 5 }],
+    summaryError: error,
+  };
+  const ok = loadRoute("app/api/stores/route.ts", options);
+  const response = await ok.handler(getRequest(""));
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.data[0].id, 1);
+  assert.equal(Object.hasOwn(body.data[0], "reviewCount"), false);
+  assert.equal(Object.hasOwn(body.data[0], "avgRating"), false);
+  assert.equal(ok.calls.rpc[1].name, "get_default_recommended_stores");
+  const failed = loadRoute("app/api/stores/route.ts", {
+    ...options,
+    storeError: error,
+  });
+  const failure = await failed.handler(getRequest(""));
+  assert.equal(failure.status, 500);
+  assert.doesNotMatch(await failure.text(), /private|42501/);
 });

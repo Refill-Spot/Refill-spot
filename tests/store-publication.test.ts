@@ -11,6 +11,7 @@ import * as reviewImages from "../lib/review-images";
 import * as reviewSummary from "../lib/review-summary";
 import * as storeReviewSummary from "../lib/store-review-summary";
 import * as storeVisibility from "../lib/store-visibility";
+import { storeQuerySchema } from "../lib/store-query";
 import * as validations from "../lib/validations";
 
 // Publication is enforced by row-level security on public.stores
@@ -195,6 +196,7 @@ function loadRoute(path: string, options: Options = {}) {
     "@/lib/store-review-summary": storeReviewSummary,
     "@/lib/review-contract": reviewContract,
     "@/lib/store-visibility": storeVisibility,
+    "@/lib/store-query": { storeQuerySchema },
     "@/lib/validations": validations,
     "@/lib/stores": {
       mapStoreFromDb: (row: Row) => ({ id: row.id, name: row.name }),

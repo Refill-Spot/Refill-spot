@@ -38,7 +38,11 @@ interface ReviewWriteDialogProps {
   refillItems: Store["refillItems"];
   existingReview: OwnReview | null | undefined;
   onReviewSubmitted?: () => void;
+  onDraftChange?: (hasDraft: boolean) => void;
 }
+
+const sameChoices = (a: string[], b: string[] | undefined) =>
+  a.length === (b?.length ?? 0) && a.every((value) => b?.includes(value));
 
 export function ReviewConflictNotice({
   writer,
@@ -100,6 +104,7 @@ export function ReviewWriteDialog({
   refillItems,
   existingReview,
   onReviewSubmitted,
+  onDraftChange,
 }: ReviewWriteDialogProps) {
   const { user } = useAuth();
   const writer = useReviewWriter(storeId, user?.id, open, existingReview);
@@ -177,6 +182,26 @@ export function ReviewWriteDialog({
     storeMenus.length > 0 &&
     selectedMenus.length === 0 &&
     (!existingReview || modifiedMetadata.current.has("menus"));
+
+  // 처음 연 상태와 비교하므로, 골랐다가 되돌린 값은 작성 중인 내용이 아닙니다.
+  const hasDraft =
+    open &&
+    (review.rating !== (existingReview?.rating ?? 0) ||
+      review.content.trim() !== (existingReview?.content ?? "").trim() ||
+      review.imageUrls.length !== (existingReview?.imageUrls?.length ?? 0) ||
+      selectedImages.length > 0 ||
+      selectedMenuImages.length > 0 ||
+      !!customMenu.trim() ||
+      !!customKeyword.trim() ||
+      !sameChoices(selectedMenus, existingReview?.menus) ||
+      !sameChoices(selectedKeywords, existingReview?.keywords) ||
+      !sameChoices(selectedAtmosphere, existingReview?.atmosphere) ||
+      (["taste", "price", "service"] as const).some(
+        (type) =>
+          detailedRatings[type] !==
+          (existingReview?.detailedRatings?.[type] ?? 3),
+      ));
+  useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
 
   // 키워드 및 메뉴 옵션
   const restaurantKeywords = [

@@ -73,6 +73,7 @@ interface StoreReviewsProps {
   entryLocked: boolean;
   onDeleteOwn: (row: FormattedReview) => void;
   onReviewChanged: () => void;
+  onDraftChange?: (hasDraft: boolean) => void;
   /** 공개 목록에서 찾은 버튼 문구용 힌트. 편집 원본으로 쓰지 않습니다. */
   onMyReviewChange?: (review: FormattedReview | null | undefined) => void;
 }
@@ -89,6 +90,7 @@ export function StoreReviews({
   entryLocked,
   onDeleteOwn,
   onReviewChanged,
+  onDraftChange,
   onMyReviewChange,
 }: StoreReviewsProps) {
   const { user, profile } = useAuth();
@@ -157,6 +159,13 @@ export function StoreReviews({
   const writer = useReviewWriter(storeId, user?.id, showWriteForm, myReview);
   const { writeSignal, canWrite: canSave } = writer;
   const reviewBusy = savingReview || uploadingImages;
+  const hasDraft =
+    showWriteForm &&
+    (userReview.rating !== (myReview?.rating ?? 0) ||
+      userReview.content.trim() !== (myReview?.content ?? "").trim() ||
+      userReview.imageUrls.length !== (myReview?.imageUrls?.length ?? 0) ||
+      selectedImages.length > 0);
+  useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
 
   useEffect(() => {
     if (!loading) {

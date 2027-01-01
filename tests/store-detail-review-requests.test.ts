@@ -108,10 +108,12 @@ function setup() {
   const calls: string[] = [];
   const reads: string[] = [];
   const errors: string[] = [];
+  const toasts: Record<string, any>[] = [];
   const state = {
     id: "12",
     guest: false,
     authLoading: false,
+    failSignOut: false,
     owner: "reporter",
     // The account in the request cookies, when it differs from the page's.
     session: null as string | null,
@@ -193,6 +195,12 @@ function setup() {
         user: state.guest ? null : { id: state.owner },
         profile: state.guest ? null : { is_admin: true },
         loading: state.authLoading,
+        signOut: async () => {
+          if (state.failSignOut) {
+            throw new Error("offline");
+          }
+          state.guest = true;
+        },
       }),
     },
     "@/hooks/use-favorites": {
@@ -201,7 +209,10 @@ function setup() {
     "@/hooks/use-translation": {
       useTranslation: () => ({ t: (key: string) => key, locale: "ko" }),
     },
-    "@/components/ui/use-toast": { toast() {} },
+    "@/components/ui/use-toast": {
+      toast: (value: Record<string, any>) => toasts.push(value),
+      useToast: () => ({ toasts }),
+    },
     "@/lib/utils": utils,
     "@/lib/logger": { logger: { error() {} } },
     "@/lib/business-hours": {
@@ -429,7 +440,16 @@ function setup() {
     editor: (type: string) =>
       nodes(editor).find((el) => el.type === type)!.props,
     inline: (type: string) => nodes(section).filter((el) => el.type === type),
+    fields: (surface: "dialog" | "inline", type: string) =>
+      nodes(surface === "dialog" ? editor : section)
+        .filter((el) => el.type === type)
+        .map((el) => el.props),
     clickPage: (label: string) => click(label, page),
+    clickEditor: (label: string) => click(label, editor),
+    toasts,
+    toaster: () => nodes(load("components/ui/toaster.tsx").Toaster()),
+    closeNotices: () =>
+      toasts.filter((value) => /편집창을 닫았습니다/.test(value.title)),
     clear: () => {
       calls.length = reads.length = 0;
     },
@@ -1175,4 +1195,271 @@ test("auth hydration and guest review entry never request a personal snapshot", 
   assert.equal(ui.form().open, true);
   assert.deepEqual(ui.calls, [detailUrl, listUrl]);
   assert.deepEqual(ui.state.writes, []);
+});
+
+type Surface = "dialog" | "inline";
+type Ui = ReturnType<typeof setup>;
+const SECRET = "Private words of the previous account";
+
+async function openEditor(surface: Surface, editing = true) {
+  const ui = setup();
+  ui.state.ownsReview = editing;
+  // The inline entry is offered only while the public list is empty.
+  ui.state.visible = editing && surface === "dialog";
+  ui.state.count = ui.state.visible ? 1 : 0;
+  await ui.settle();
+  if (surface === "inline") {
+    ui.click("write_first_review");
+  } else {
+    ui.clickPage(editing ? "리뷰 수정" : "리뷰 작성");
+  }
+  await ui.settle();
+  assert.equal(
+    ui.fields(surface, "Textarea")[0].value,
+    editing ? "Test review" : "",
+  );
+  return ui;
+}
+const write = (ui: Ui, surface: Surface, value: string) =>
+  ui.fields(surface, "Textarea")[0].onChange({ target: { value } });
+const attach = (ui: Ui, surface: Surface, index = 0) =>
+  ui
+    .fields(surface, "Input")
+    .filter((props) => props.type === "file")
+    [index].onChange({
+      target: { files: [new File(["x"], "a.png", { type: "image/png" })] },
+    });
+// The two ways the account leaves while this tab keeps its editor open.
+const leave = {
+  logout: (ui: Ui) => {
+    ui.state.guest = true;
+  },
+  // AuthContext hides the old account first and names the new one later.
+  switch: (ui: Ui) => {
+    ui.state.guest = ui.state.authLoading = true;
+  },
+};
+
+for (const surface of ["dialog", "inline"] as const) {
+  for (const editing of [false, true]) {
+    test(`${surface}: losing the account closes ${editing ? "an edit" : "a new draft"} with one lasting notice`, async () => {
+      for (const [how, title] of [
+        ["logout", "로그아웃되어 편집창을 닫았습니다"],
+        ["switch", "로그인한 계정이 바뀌어 편집창을 닫았습니다"],
+      ] as const) {
+        const ui = await openEditor(surface, editing);
+        write(ui, surface, SECRET);
+        attach(ui, surface);
+        await ui.settle();
+        leave[how](ui);
+        await ui.settle();
+        ui.state.guest = ui.state.authLoading = false;
+        ui.state.owner = "second";
+        await ui.settle();
+        const notices = ui.closeNotices();
+        assert.deepEqual(
+          notices.map((notice) => notice.title),
+          [title],
+        );
+        // This tab is usually hidden, so the notice must outlive a timeout.
+        assert.equal(notices[0].duration, Infinity);
+        assert.doesNotMatch(JSON.stringify(notices), new RegExp(SECRET));
+        assert.equal(ui.form().open, false);
+        assert.equal(ui.inline("Textarea").length, 0);
+        assert.deepEqual(ui.state.writes, []);
+        // The next account starts empty and is not told about a draft it never had.
+        ui.state.visible = false;
+        ui.clickPage("리뷰 작성");
+        await ui.settle();
+        assert.equal(ui.fields("dialog", "Textarea")[0].value, "");
+        leave.logout(ui);
+        await ui.settle();
+        assert.equal(ui.closeNotices().length, 1);
+      }
+    });
+  }
+
+  test(`${surface}: a direct switch between two accounts is announced too`, async () => {
+    const ui = await openEditor(surface);
+    write(ui, surface, SECRET);
+    await ui.settle();
+    ui.state.owner = "second";
+    await ui.settle();
+    assert.deepEqual(
+      ui.closeNotices().map((notice) => notice.title),
+      ["로그인한 계정이 바뀌어 편집창을 닫았습니다"],
+    );
+  });
+
+  test(`${surface}: an untouched or restored editor closes without a notice`, async () => {
+    for (const editing of [false, true]) {
+      for (const touch of [false, true]) {
+        const ui = await openEditor(surface, editing);
+        if (touch) {
+          write(ui, surface, SECRET);
+          await ui.settle();
+          write(ui, surface, editing ? "Test review" : "  ");
+          await ui.settle();
+        }
+        leave.logout(ui);
+        await ui.settle();
+        assert.equal(ui.form().open, false);
+        assert.equal(ui.inline("Textarea").length, 0);
+        assert.deepEqual(ui.closeNotices(), []);
+      }
+    }
+  });
+
+  test(`${surface}: cancelling, saving, leaving the store or rechecking the login is not announced`, async () => {
+    for (const step of ["cancel", "save", "store", "recheck"]) {
+      const ui = await openEditor(surface);
+      write(ui, surface, SECRET);
+      await ui.settle();
+      if (step === "cancel") {
+        (surface === "dialog" ? ui.clickEditor : ui.click)("취소");
+      } else if (step === "save") {
+        await ui.fields(surface, "form")[0].onSubmit({ preventDefault() {} });
+        assert.equal(ui.state.writes.length, 1);
+      } else if (step === "store") {
+        ui.state.id = "13";
+      } else {
+        ui.state.authLoading = true;
+        await ui.settle();
+        ui.state.authLoading = false;
+      }
+      await ui.settle();
+      assert.deepEqual(ui.closeNotices(), [], step);
+      const open = step === "recheck";
+      assert.equal(
+        ui.fields(surface, "form").length > 0,
+        open || surface === "dialog",
+      );
+      leave.logout(ui);
+      await ui.settle();
+      assert.equal(ui.closeNotices().length, open ? 1 : 0, step);
+    }
+  });
+}
+
+test("only a lasting notice keeps its close button visible without hover", async () => {
+  const ui = await openEditor("dialog");
+  write(ui, "dialog", SECRET);
+  await ui.settle();
+  leave.logout(ui);
+  await ui.settle();
+  ui.toasts.push({ id: "ordinary", title: "Saved" });
+  const visible = ui
+    .toaster()
+    .filter((el) => el.type === "ToastClose")
+    .map((el) => el.props.className === "opacity-100");
+  assert.deepEqual(visible, [true, false]);
+});
+
+test("every kind of unsaved input in either editor counts as a draft", async () => {
+  const star = (ui: Ui, surface: Surface) =>
+    ui
+      .fields(surface, "button")
+      .filter(
+        (props) =>
+          !props.disabled && /^focus:outline-none/.test(props.className),
+      )[4]
+      .onClick();
+  const textInput = (ui: Ui, match: RegExp) =>
+    ui
+      .fields("dialog", "Input")
+      .find((props) => match.test(props.placeholder))!;
+  const inputs: [string, Surface, (ui: Ui) => void][] = [
+    ["rating", "dialog", (ui) => star(ui, "dialog")],
+    ["rating", "inline", (ui) => star(ui, "inline")],
+    ["photo", "dialog", (ui) => attach(ui, "dialog")],
+    ["menu photo", "dialog", (ui) => attach(ui, "dialog", 1)],
+    ["photo", "inline", (ui) => attach(ui, "inline")],
+    ["detailed rating", "dialog", (ui) => ui.clickEditor("좋음")],
+    ["facility", "dialog", (ui) => ui.clickEditor("무료주차")],
+    ["purpose", "dialog", (ui) => ui.clickEditor("회식")],
+    [
+      "menu",
+      "dialog",
+      (ui) => ui.fields("dialog", "Checkbox")[0].onCheckedChange(),
+    ],
+    [
+      "typed menu",
+      "dialog",
+      (ui) => textInput(ui, /메뉴명/).onChange({ target: { value: "Cake" } }),
+    ],
+    [
+      "typed facility",
+      "dialog",
+      (ui) => textInput(ui, /키워드/).onChange({ target: { value: "Yard" } }),
+    ],
+  ];
+  for (const editing of [false, true]) {
+    for (const [name, surface, input] of inputs) {
+      const ui = await openEditor(surface, editing);
+      input(ui);
+      await ui.settle();
+      leave.logout(ui);
+      await ui.settle();
+      assert.equal(ui.closeNotices().length, 1, `${surface} ${name}`);
+    }
+  }
+});
+
+test("removing a saved photo is a draft, while undoing a choice is not", async () => {
+  for (const surface of ["dialog", "inline"] as const) {
+    const ui = await openEditor(surface);
+    ui.fields(surface, "button")
+      .find((props) => /bg-red-500/.test(props.className))!
+      .onClick();
+    await ui.settle();
+    leave.logout(ui);
+    await ui.settle();
+    assert.equal(ui.closeNotices().length, 1, surface);
+  }
+  const ui = await openEditor("dialog");
+  for (const label of [
+    "무료주차",
+    "회식",
+    "좋음",
+    "무료주차",
+    "회식",
+    "보통",
+  ]) {
+    ui.clickEditor(label);
+    await ui.settle();
+  }
+  leave.logout(ui);
+  await ui.settle();
+  assert.deepEqual(ui.closeNotices(), []);
+});
+
+test("logging out from this page is the writer's own choice, unless it fails", async () => {
+  const ui = await openEditor("inline");
+  write(ui, "inline", SECRET);
+  await ui.settle();
+  ui.state.failSignOut = true;
+  ui.clickPage("로그아웃");
+  await ui.settle();
+  assert.equal(ui.inline("Textarea")[0].props.value, SECRET);
+  leave.logout(ui);
+  await ui.settle();
+  assert.equal(ui.closeNotices().length, 1);
+
+  const own = await openEditor("inline");
+  write(own, "inline", SECRET);
+  await own.settle();
+  own.clickPage("로그아웃");
+  await own.settle();
+  assert.equal(own.inline("Textarea").length, 0);
+  assert.deepEqual(own.closeNotices(), []);
+  // The choice covers that one logout, not the next login's draft.
+  own.state.guest = false;
+  await own.settle();
+  own.click("write_first_review");
+  await own.settle();
+  write(own, "inline", SECRET);
+  await own.settle();
+  leave.logout(own);
+  await own.settle();
+  assert.equal(own.closeNotices().length, 1);
 });

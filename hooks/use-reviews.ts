@@ -123,12 +123,44 @@ export function useReviewEntry(
   const [entry, setEntry] = useState<Entry | null>(null);
   const [pending, setPending] = useState<"read" | "delete" | null>(null);
   const reservation = useRef<AbortController | null>(null);
+  const hasDraft = useRef(false);
+  const signingOut = useRef(false);
   const session = useReviewWriteSignal(
     storeId,
     owner ?? undefined,
     !authLoading,
   );
+
+  // The editors report after layout effects, so this still holds the closing
+  // editor's answer when its account goes away.
+  const onDraftChange = useCallback((draft: boolean) => {
+    hasDraft.current = draft;
+  }, []);
+  const onSignOut = useCallback((started: boolean) => {
+    signingOut.current = started;
+  }, []);
+
   useLayoutEffect(() => {
+    if (
+      entry?.owner &&
+      entry.owner !== owner &&
+      hasDraft.current &&
+      !signingOut.current
+    ) {
+      toast({
+        title:
+          owner || authLoading
+            ? "로그인한 계정이 바뀌어 편집창을 닫았습니다"
+            : "로그아웃되어 편집창을 닫았습니다",
+        description: "작성 중이던 내용은 화면에서 지웠습니다.",
+        // 다른 탭을 보는 동안 사라지지 않도록 직접 닫을 때까지 둡니다.
+        duration: Infinity,
+      });
+    }
+  }, [entry, owner, authLoading]);
+
+  useLayoutEffect(() => {
+    signingOut.current = false;
     setEntry(null);
     setPending(null);
     return () => {
@@ -234,6 +266,8 @@ export function useReviewEntry(
     pending,
     begin,
     close,
+    onDraftChange,
+    onSignOut,
   };
 }
 

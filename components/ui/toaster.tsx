@@ -25,7 +25,12 @@ export function Toaster() {
               )}
             </div>
             {action}
-            <ToastClose />
+            {/* 저절로 닫히지 않는 알림은 터치 화면에서도 닫는 법이 보여야 합니다. */}
+            <ToastClose
+              className={
+                props.duration === Infinity ? "opacity-100" : undefined
+              }
+            />
           </Toast>
         );
       })}

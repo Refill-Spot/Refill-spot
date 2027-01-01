@@ -108,12 +108,8 @@ function StoreDetail({ storeId }: { storeId: string }) {
     setRefreshReviews((previous) => previous + 1);
   };
 
-  const { entry, pending, begin, close } = useReviewEntry(
-    Number(storeId),
-    owner,
-    authLoading,
-    handleReviewChanged,
-  );
+  const { entry, pending, begin, close, onDraftChange, onSignOut } =
+    useReviewEntry(Number(storeId), owner, authLoading, handleReviewChanged);
   const locked = authLoading || !!entry || !!pending;
 
   useEffect(() => {
@@ -233,9 +229,11 @@ function StoreDetail({ storeId }: { storeId: string }) {
 
   // 로그아웃 핸들러
   const handleLogout = async () => {
+    onSignOut(true);
     try {
       await signOut();
     } catch (error) {
+      onSignOut(false);
       console.error("로그아웃 오류:", error);
     }
   };
@@ -1097,6 +1095,7 @@ function StoreDetail({ storeId }: { storeId: string }) {
                 entryLocked={locked}
                 onDeleteOwn={(row) => begin("inline", row)}
                 onReviewChanged={handleReviewChanged}
+                onDraftChange={onDraftChange}
                 onMyReviewChange={setMyReview}
               />
             </div>
@@ -1345,6 +1344,7 @@ function StoreDetail({ storeId }: { storeId: string }) {
             entry?.surface === "dialog" ? entry.original : undefined
           }
           onReviewSubmitted={handleReviewChanged}
+          onDraftChange={onDraftChange}
         />
       )}
 

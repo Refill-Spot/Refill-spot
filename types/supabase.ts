@@ -486,6 +486,10 @@ export interface Database {
     };
     Views: { [key in never]: never };
     Functions: {
+      claim_auth_callback: {
+        Args: { p_fingerprint: string };
+        Returns: boolean;
+      };
       reserve_managed_image: {
         Args: {
           p_bucket_id: ManagedImageBucket;

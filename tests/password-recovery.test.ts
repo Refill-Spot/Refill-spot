@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import {
   createPasswordRecovery,
   INVALID_RECOVERY_LINK,
+  RECOVERY_ALREADY_OPEN,
+  RECOVERY_STORAGE_UNAVAILABLE,
+  recoveryFailureMessage,
 } from "../lib/password-recovery";
+
+const allowClaim = async () => true;
 
 type Auth = Parameters<typeof createPasswordRecovery>[0];
 
@@ -57,7 +62,7 @@ function mockAuth() {
 test("arbitrary code cannot turn an existing session into recovery or log it out", async () => {
   const { auth, calls, state } = mockAuth();
   state.exchangeError = new Error("invalid code");
-  const initialize = createPasswordRecovery(auth);
+  const initialize = createPasswordRecovery(auth, allowClaim);
   await assert.rejects(initialize("arbitrary"), {
     message: INVALID_RECOVERY_LINK,
   });
@@ -72,7 +77,7 @@ test("arbitrary code cannot turn an existing session into recovery or log it out
 
 test("missing code, ordinary sign-in code, and missing session all fail closed", async () => {
   const missing = mockAuth();
-  await assert.rejects(createPasswordRecovery(missing.auth)(null));
+  await assert.rejects(createPasswordRecovery(missing.auth, allowClaim)(null));
   assert.equal(missing.calls.exchanges, 0);
   for (const kind of ["ordinary", "missing-session"] as const) {
     const { auth, state, calls } = mockAuth();
@@ -81,7 +86,7 @@ test("missing code, ordinary sign-in code, and missing session all fail closed",
     } else {
       state.hasSession = false;
     }
-    await assert.rejects(createPasswordRecovery(auth)("code"), {
+    await assert.rejects(createPasswordRecovery(auth, allowClaim)("code"), {
       message: INVALID_RECOVERY_LINK,
     });
     assert.deepEqual(calls.updates, []);
@@ -100,7 +105,7 @@ test("StrictMode duplicate initialization shares pending and settled exchange", 
     await gate;
     return exchange(...args);
   };
-  const initialize = createPasswordRecovery(auth);
+  const initialize = createPasswordRecovery(auth, allowClaim);
   const first = initialize("valid-code");
   const second = initialize("valid-code");
   assert.equal(first, second);
@@ -117,14 +122,14 @@ test("StrictMode duplicate initialization shares pending and settled exchange", 
 
 test("flow ID is passed to the PKCE exchange", async () => {
   const { auth, state } = mockAuth();
-  await createPasswordRecovery(auth)("code", "flow-id");
+  await createPasswordRecovery(auth, allowClaim)("code", "flow-id");
   assert.equal(state.flowId, "flow-id");
 });
 
 test("exchange exceptions fail closed and do not retry or log out", async () => {
   const { auth, state, calls } = mockAuth();
   state.exchangeThrows = true;
-  const initialize = createPasswordRecovery(auth);
+  const initialize = createPasswordRecovery(auth, allowClaim);
   await assert.rejects(initialize("code"), { message: INVALID_RECOVERY_LINK });
   await assert.rejects(initialize("code"), { message: INVALID_RECOVERY_LINK });
   assert.equal(calls.exchanges, 1);
@@ -133,7 +138,7 @@ test("exchange exceptions fail closed and do not retry or log out", async () => 
 
 test("update errors remain retryable without consuming the code again", async () => {
   const { auth, state, calls } = mockAuth();
-  const recovery = await createPasswordRecovery(auth)("code");
+  const recovery = await createPasswordRecovery(auth, allowClaim)("code");
   state.updateError = new Error("password rejected");
   await assert.rejects(
     recovery.updatePassword("rejected"),
@@ -148,7 +153,7 @@ test("update errors remain retryable without consuming the code again", async ()
 test("account switches, sign-out, and user validation errors block updates", async () => {
   for (const currentUser of ["other-user", null, "recovery-user"]) {
     const { auth, state, calls } = mockAuth();
-    const recovery = await createPasswordRecovery(auth)("code");
+    const recovery = await createPasswordRecovery(auth, allowClaim)("code");
     state.currentUser = currentUser;
     if (currentUser === "recovery-user") {
       state.userError = new Error("expired");
@@ -162,7 +167,7 @@ test("account switches, sign-out, and user validation errors block updates", asy
 
 test("concurrent submissions cannot update twice", async () => {
   const { auth, calls } = mockAuth();
-  const recovery = await createPasswordRecovery(auth)("code");
+  const recovery = await createPasswordRecovery(auth, allowClaim)("code");
   const first = recovery.updatePassword("first");
   await assert.rejects(recovery.updatePassword("second"), /진행 중/);
   await first;
@@ -178,4 +183,52 @@ test("page keeps recoverable errors separate from form eligibility and has one e
     /auth\.(signOut|exchangeCodeForSession|updateUser)/,
   );
   assert.match(client, /detectSessionInUrl: false/);
+});
+
+test("independent recovery tabs sharing a claim exchange once and never change a password", async () => {
+  const { auth, calls } = mockAuth();
+  const claimed = new Set<string>();
+  const claim = async (code: string) => {
+    if (claimed.has(code)) {
+      return false;
+    }
+    claimed.add(code);
+    return true;
+  };
+  const first = createPasswordRecovery(auth, claim);
+  const second = createPasswordRecovery(auth, claim);
+  const results = await Promise.allSettled([
+    first("shared", "flow-a"),
+    second("shared", "flow-b"),
+  ]);
+  assert.equal(results[0].status, "fulfilled");
+  assert.equal(results[1].status, "rejected");
+  assert.equal(
+    recoveryFailureMessage(results[1].reason),
+    RECOVERY_ALREADY_OPEN,
+  );
+  assert.equal(calls.exchanges, 1);
+  assert.equal(calls.signOut, 0);
+  assert.deepEqual(calls.updates, []);
+});
+
+test("recovery cannot exchange without coordination and never displays internal errors", async () => {
+  const { auth, calls } = mockAuth();
+  const init = createPasswordRecovery(auth, async () => {
+    throw new Error("storage details");
+  });
+  await assert.rejects(init("fixture"), {
+    message: RECOVERY_STORAGE_UNAVAILABLE,
+  });
+  assert.equal(
+    recoveryFailureMessage(new Error("internal")),
+    INVALID_RECOVERY_LINK,
+  );
+  assert.equal(
+    recoveryFailureMessage(new Error(RECOVERY_STORAGE_UNAVAILABLE)),
+    RECOVERY_STORAGE_UNAVAILABLE,
+  );
+  assert.equal(calls.exchanges, 0);
+  assert.equal(calls.signOut, 0);
+  assert.deepEqual(calls.updates, []);
 });

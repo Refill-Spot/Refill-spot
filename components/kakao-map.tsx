@@ -60,6 +60,23 @@ function safelyCleanup(cleanup: () => void) {
   }
 }
 
+// Tailwind sm 미만. 넓은 화면은 지도 타일이 많아 일찍 받으면 첫 사진이 늦어질 수 있습니다.
+const PHONE_WIDTH = "(max-width: 639px)";
+
+// 목록은 화면에 들어온 가게에만 <img>를 붙이므로, 있으면 사진 요청이 시작된 것입니다.
+function isFirstPhotoRequested(stores: Store[]) {
+  const store = stores.find(({ imageUrls }) =>
+    imageUrls?.some((url) => url.trim()),
+  );
+  return Boolean(
+    store &&
+    document
+      .querySelector(`[data-store-select-id="${store.id}"]`)
+      ?.closest("article")
+      ?.querySelector("img"),
+  );
+}
+
 export default function KakaoMap({
   stores = [],
   userLocation,
@@ -135,6 +152,8 @@ export default function KakaoMap({
     lng: number;
     stores: Store[];
   } | null>(null);
+  // 휴대전화에서 지도보다 목록과 첫 사진 요청이 먼저 준비된 첫 결과. 마커를 기다리지 않고 표시합니다.
+  const readyStoresRef = useRef<Store[] | null>(null);
   const userLocationRef = useRef(userLocation);
   userLocationRef.current = userLocation;
 
@@ -524,6 +543,13 @@ export default function KakaoMap({
       };
       listen("zoom_changed", handleZoomChange);
 
+      readyStoresRef.current =
+        window.matchMedia(PHONE_WIDTH).matches &&
+        !selectedStoreRef.current &&
+        isFirstPhotoRequested(storesRef.current)
+          ? storesRef.current
+          : null;
+
       // 지도 초기화 완료를 알리는 상태 설정
       setMap(newMap);
       setIsMapInitialized(true);
@@ -811,8 +837,11 @@ export default function KakaoMap({
       return;
     }
 
-    // 지도가 준비될 때까지 약간의 지연
+    // 지도가 준비될 때까지 약간의 지연. 먼저 준비된 첫 결과는 지연 없이 표시해
+    // 곧 버려질 초기 위치의 지도 타일을 받지 않게 합니다.
+    const delay = readyStoresRef.current === stores ? 0 : 100;
     const timeoutId = setTimeout(() => {
+      readyStoresRef.current = null;
       // 지도가 여전히 유효한지 다시 확인
       if (!isCurrentMap(map) || !window.kakao?.maps) {
         console.log("⚠️ 지도 상태가 변경됨. 마커 추가 중단");
@@ -938,7 +967,7 @@ export default function KakaoMap({
           variant: "destructive",
         });
       }
-    }, 100); // 100ms 지연
+    }, delay);
 
     return () => clearTimeout(timeoutId);
   }, [

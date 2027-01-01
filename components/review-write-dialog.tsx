@@ -10,8 +10,10 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { useReviewWriter } from "@/hooks/use-reviews";
+import type { OwnReview } from "@/lib/own-review";
 import { useTranslation } from "@/hooks/use-translation";
 import { uploadReviewImages } from "@/lib/image-upload";
 import { shouldBeUnoptimized } from "@/lib/image-utils";
@@ -26,23 +28,72 @@ import { Slider } from "@/components/ui/slider";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { Store } from "@/types/store";
 
 interface ReviewWriteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   storeId: number;
   storeName: string;
-  existingReview?: {
-    id: number;
-    rating: number;
-    content: string;
-    imageUrls?: string[];
-    keywords?: string[];
-    atmosphere?: string[];
-    detailedRatings?: Partial<Record<"taste" | "price" | "service", number>>;
-    menus?: string[];
-  } | null;
+  refillItems: Store["refillItems"];
+  existingReview: OwnReview | null | undefined;
   onReviewSubmitted?: () => void;
+  onDraftChange?: (hasDraft: boolean) => void;
+}
+
+const sameChoices = (a: string[], b: string[] | undefined) =>
+  a.length === (b?.length ?? 0) && a.every((value) => b?.includes(value));
+
+export function ReviewConflictNotice({
+  writer,
+}: {
+  writer: ReturnType<typeof useReviewWriter>;
+}) {
+  if (!writer.conflict) {
+    return null;
+  }
+  const { latest, canResume, compare, checking, resume } = writer;
+  return (
+    <div role="alert" className="space-y-2 rounded-lg border p-3 text-sm">
+      <p>
+        리뷰가 변경되어 저장과 삭제를 중단했습니다. 작성 중인 내용과 사진은
+        그대로 남아 있습니다.
+      </p>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={checking}
+        onClick={compare}
+      >
+        {checking ? "확인 중…" : "최신 리뷰 확인"}
+      </Button>
+      {latest && (
+        <div className="whitespace-pre-wrap break-words">
+          최신 리뷰 · {latest.rating}점 · 사진 {latest.imageUrls?.length ?? 0}장
+          <p>{latest.content}</p>
+        </div>
+      )}
+      {latest === null && <p>기존 리뷰가 삭제되었습니다.</p>}
+      {canResume ? (
+        <>
+          <p>
+            아래 버튼을 누르면 위 내용을 기준으로 내 초안을 계속 편집합니다.
+            저장을 누르면 최신 내용이 내 초안으로 바뀝니다.
+          </p>
+          <Button type="button" disabled={checking} onClick={resume}>
+            최신 버전 기준으로 계속 편집
+          </Button>
+        </>
+      ) : (
+        latest !== undefined && (
+          <p>
+            리뷰 또는 첨부 정보가 달라졌습니다. 필요한 내용을 복사한 후 편집창을
+            닫고 다시 열어 주세요.
+          </p>
+        )
+      )}
+    </div>
+  );
 }
 
 export function ReviewWriteDialog({
@@ -50,11 +101,14 @@ export function ReviewWriteDialog({
   onOpenChange,
   storeId,
   storeName,
-  existingReview = null,
+  refillItems,
+  existingReview,
   onReviewSubmitted,
+  onDraftChange,
 }: ReviewWriteDialogProps) {
   const { user } = useAuth();
-  const { toast } = useToast();
+  const writer = useReviewWriter(storeId, user?.id, open, existingReview);
+  const { writeSignal } = writer;
   const { t } = useTranslation();
   const router = useRouter();
   const [loginHref, setLoginHref] = useState(
@@ -113,7 +167,14 @@ export function ReviewWriteDialog({
   });
   const [selectedMenus, setSelectedMenus] = useState<string[]>([]);
   const [customMenu, setCustomMenu] = useState<string>("");
-  const [storeMenus, setStoreMenus] = useState<string[]>([]);
+  const storeMenus = [
+    ...new Set(
+      (Array.isArray(refillItems) ? refillItems : [])
+        .filter((item) => typeof item?.name === "string" && item.name.trim())
+        .sort((a, b) => (a.order || 999) - (b.order || 999))
+        .map((item) => item.name),
+    ),
+  ];
   const [customMenuList, setCustomMenuList] = useState<string[]>([]);
   const [customKeyword, setCustomKeyword] = useState("");
   // 등록된 메뉴가 없는 가게는 고를 메뉴가 없으므로 필수로 받지 않습니다.
@@ -121,6 +182,26 @@ export function ReviewWriteDialog({
     storeMenus.length > 0 &&
     selectedMenus.length === 0 &&
     (!existingReview || modifiedMetadata.current.has("menus"));
+
+  // 처음 연 상태와 비교하므로, 골랐다가 되돌린 값은 작성 중인 내용이 아닙니다.
+  const hasDraft =
+    open &&
+    (review.rating !== (existingReview?.rating ?? 0) ||
+      review.content.trim() !== (existingReview?.content ?? "").trim() ||
+      review.imageUrls.length !== (existingReview?.imageUrls?.length ?? 0) ||
+      selectedImages.length > 0 ||
+      selectedMenuImages.length > 0 ||
+      !!customMenu.trim() ||
+      !!customKeyword.trim() ||
+      !sameChoices(selectedMenus, existingReview?.menus) ||
+      !sameChoices(selectedKeywords, existingReview?.keywords) ||
+      !sameChoices(selectedAtmosphere, existingReview?.atmosphere) ||
+      (["taste", "price", "service"] as const).some(
+        (type) =>
+          detailedRatings[type] !==
+          (existingReview?.detailedRatings?.[type] ?? 3),
+      ));
+  useEffect(() => onDraftChange?.(hasDraft), [hasDraft, onDraftChange]);
 
   // 키워드 및 메뉴 옵션
   const restaurantKeywords = [
@@ -243,39 +324,6 @@ export function ReviewWriteDialog({
     }
   }, [open]);
 
-  // 가게 메뉴 정보 불러오기
-  useEffect(() => {
-    let cancelled = false;
-    const fetchStoreMenus = async () => {
-      let menus: string[] = [];
-      try {
-        const response = await fetch(`/api/stores/${storeId}`);
-        const data = response.ok ? await response.json() : null;
-        const refillItems = data?.success ? data.data?.refillItems : null;
-        if (Array.isArray(refillItems)) {
-          const names = refillItems
-            .filter(
-              (item) => typeof item?.name === "string" && item.name.trim(),
-            )
-            // order가 없는 메뉴는 맨 뒤에 둡니다.
-            .sort((a, b) => (a.order || 999) - (b.order || 999))
-            .map((item): string => item.name);
-          menus = [...new Set(names)];
-        }
-      } catch (error) {
-        console.error("메뉴 정보 로딩 실패:", error);
-      }
-      if (!cancelled) {
-        setStoreMenus(menus);
-      }
-    };
-
-    fetchStoreMenus();
-    return () => {
-      cancelled = true;
-    };
-  }, [storeId]);
-
   // 키워드 토글 함수
   const toggleKeyword = (
     keyword: string,
@@ -369,12 +417,48 @@ export function ReviewWriteDialog({
   };
 
   // 이미지 업로드
-  const uploadImages = async (files: File[]): Promise<string[]> => {
+  const uploadImages = async (
+    files: File[],
+    signal: AbortSignal,
+    owner: string,
+  ): Promise<string[]> => {
     setUploadingImages(true);
     try {
-      return await uploadReviewImages(files, uploadedImages.current);
+      return await uploadReviewImages(
+        files,
+        uploadedImages.current,
+        signal,
+        owner,
+      );
     } finally {
       setUploadingImages(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    const signal = writeSignal.current;
+    if (
+      !open ||
+      !existingReview ||
+      !writer.canWrite ||
+      !signal ||
+      signal.aborted ||
+      submissionInFlight.current ||
+      reviewBusy ||
+      !window.confirm("이 리뷰와 작성 중인 내용을 삭제하시겠습니까?")
+    ) {
+      return;
+    }
+    submissionInFlight.current = true;
+    setSubmitting(true);
+    try {
+      if ((await writer.save(null, signal)) && !signal.aborted) {
+        onOpenChange(false);
+        onReviewSubmitted?.();
+      }
+    } finally {
+      submissionInFlight.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -382,7 +466,16 @@ export function ReviewWriteDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (submissionInFlight.current || submitting || uploadingImages) {
+    const signal = writeSignal.current;
+    if (
+      !user ||
+      !signal ||
+      signal.aborted ||
+      submissionInFlight.current ||
+      reviewBusy ||
+      !writer.canWrite ||
+      !initializedReview.current
+    ) {
       return;
     }
 
@@ -421,7 +514,10 @@ export function ReviewWriteDialog({
       let finalImageUrls = [...review.imageUrls];
       const files = [...selectedImages, ...selectedMenuImages];
       if (files.length > 0) {
-        const uploadedUrls = await uploadImages(files);
+        const uploadedUrls = await uploadImages(files, signal, user.id);
+        if (signal.aborted) {
+          return;
+        }
         finalImageUrls = [...finalImageUrls, ...uploadedUrls];
       }
 
@@ -432,12 +528,8 @@ export function ReviewWriteDialog({
       modifiedRatings.current.forEach((type) => {
         finalDetailedRatings[type] = detailedRatings[type];
       });
-      const response = await fetch(`/api/stores/${storeId}/reviews`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const saved = await writer.save(
+        {
           rating: review.rating,
           content: review.content,
           ...(!originalReview ||
@@ -465,27 +557,12 @@ export function ReviewWriteDialog({
           modifiedMetadata.current.has("menus")
             ? { menus: selectedMenus }
             : {}),
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || data?.success !== true) {
-        throw new Error(data?.error || "리뷰 저장에 실패했습니다.");
+        },
+        signal,
+      );
+      if (!saved || signal.aborted) {
+        return;
       }
-
-      toast({
-        title: existingReview ? "리뷰 수정 완료" : "리뷰 작성 완료",
-        description:
-          (existingReview
-            ? "리뷰가 성공적으로 수정되었습니다."
-            : "리뷰가 성공적으로 작성되었습니다.") +
-          (data.imageCleanup?.deferred === true &&
-          Number.isSafeInteger(data.imageCleanup.count) &&
-          data.imageCleanup.count > 0
-            ? ` 삭제한 이미지 ${data.imageCleanup.count}개의 파일 정리는 보류되었습니다.`
-            : ""),
-      });
 
       // 폼 초기화
       uploadedImages.current.clear();
@@ -510,6 +587,9 @@ export function ReviewWriteDialog({
         onReviewSubmitted();
       }
     } catch (error) {
+      if (signal.aborted) {
+        return;
+      }
       console.error("리뷰 저장 오류:", error);
       toast({
         title: "저장 실패",
@@ -579,9 +659,7 @@ export function ReviewWriteDialog({
       setSelectedImages((prev) => [...prev, ...validFiles]);
 
       // 미리보기 URL 생성
-      const newPreviewUrls = validFiles.map((file) =>
-        URL.createObjectURL(file),
-      );
+      const newPreviewUrls = validFiles.map((file) => writer.preview(file));
       setImagePreviewUrls((prev) => [...prev, ...newPreviewUrls]);
     }
 
@@ -647,9 +725,7 @@ export function ReviewWriteDialog({
       setSelectedMenuImages((prev) => [...prev, ...validFiles]);
 
       // 미리보기 URL 생성
-      const newPreviewUrls = validFiles.map((file) =>
-        URL.createObjectURL(file),
-      );
+      const newPreviewUrls = validFiles.map((file) => writer.preview(file));
       setMenuImagePreviewUrls((prev) => [...prev, ...newPreviewUrls]);
     }
     e.target.value = "";
@@ -673,7 +749,7 @@ export function ReviewWriteDialog({
       setSelectedImages(newSelectedImages);
 
       // 미리보기 URL 정리
-      URL.revokeObjectURL(imagePreviewUrls[index]);
+      writer.releasePreview(imagePreviewUrls[index]);
     }
 
     // 미리보기 URL 업데이트
@@ -690,7 +766,7 @@ export function ReviewWriteDialog({
     setSelectedMenuImages(newSelectedImages);
 
     // 미리보기 URL 정리
-    URL.revokeObjectURL(menuImagePreviewUrls[index]);
+    writer.releasePreview(menuImagePreviewUrls[index]);
     const newPreviewUrls = [...menuImagePreviewUrls];
     newPreviewUrls.splice(index, 1);
     setMenuImagePreviewUrls(newPreviewUrls);
@@ -726,7 +802,7 @@ export function ReviewWriteDialog({
             </Button>
             <Button
               asChild
-              className="bg-[#FF5722] hover:bg-[#E64A19] text-white"
+              className="bg-primary hover:bg-primary/90 text-white"
             >
               <Link
                 href={loginHref}
@@ -756,11 +832,11 @@ export function ReviewWriteDialog({
       <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Star className="h-5 w-5 text-[#FF5722]" />
+            <Star className="h-5 w-5 text-primary" />
             {existingReview ? "리뷰 수정" : "리뷰 작성"}
           </DialogTitle>
           <DialogDescription>
-            <span className="font-semibold text-gray-900">{storeName}</span>에
+            <span className="font-semibold text-foreground">{storeName}</span>에
             대한 솔직한 리뷰를 남겨주세요.
           </DialogDescription>
         </DialogHeader>
@@ -771,7 +847,7 @@ export function ReviewWriteDialog({
             <h3 className="text-xl font-bold text-center mb-2">
               전체적으로 어떠셨나요?
             </h3>
-            <p className="text-center text-gray-600 mb-6">
+            <p className="text-center text-muted-foreground mb-6">
               별점을 선택해주세요
             </p>
 
@@ -829,9 +905,9 @@ export function ReviewWriteDialog({
           </div>
 
           {/* 항목별 평점 */}
-          <div className="bg-gray-50 rounded-xl p-6">
-            <h3 className="text-lg font-semibold mb-4 text-gray-900">
-              항목별 평점 <span className="text-gray-500 text-sm">(필수)</span>
+          <div className="bg-muted/50 rounded-xl p-6">
+            <h3 className="text-xl font-semibold mb-4 text-foreground">
+              항목별 평점 <span className="text-muted-foreground text-sm">(필수)</span>
             </h3>
 
             <div className="space-y-6">
@@ -853,8 +929,8 @@ export function ReviewWriteDialog({
                       disabled={reviewBusy}
                       className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium transition-colors ${
                         detailedRatings.taste === option.value
-                          ? "bg-orange-50 border-[#FF5722] text-[#FF5722]"
-                          : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"
+                          ? "bg-orange-50 border-primary text-primary"
+                          : "bg-white border-input text-foreground hover:border-gray-400"
                       }`}
                     >
                       {option.label}
@@ -881,8 +957,8 @@ export function ReviewWriteDialog({
                       disabled={reviewBusy}
                       className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium transition-colors ${
                         detailedRatings.price === option.value
-                          ? "bg-orange-50 border-[#FF5722] text-[#FF5722]"
-                          : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"
+                          ? "bg-orange-50 border-primary text-primary"
+                          : "bg-white border-input text-foreground hover:border-gray-400"
                       }`}
                     >
                       {option.label}
@@ -909,8 +985,8 @@ export function ReviewWriteDialog({
                       disabled={reviewBusy}
                       className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium transition-colors ${
                         detailedRatings.service === option.value
-                          ? "bg-orange-50 border-[#FF5722] text-[#FF5722]"
-                          : "bg-white border-gray-300 text-gray-700 hover:border-gray-400"
+                          ? "bg-orange-50 border-primary text-primary"
+                          : "bg-white border-input text-foreground hover:border-gray-400"
                       }`}
                     >
                       {option.label}
@@ -923,15 +999,15 @@ export function ReviewWriteDialog({
 
           {/* 어떤 음식을 드셨나요? */}
           <div className="border-t pt-6">
-            <h3 className="text-lg font-semibold mb-4 text-gray-900">
+            <h3 className="text-xl font-semibold mb-4 text-foreground">
               어떤 음식을 드셨나요?{" "}
-              <span className="text-gray-500 text-sm">(복수 선택 가능)</span>
+              <span className="text-muted-foreground text-sm">(복수 선택 가능)</span>
             </h3>
 
             <div className="space-y-3">
               {/* 가게 메뉴 */}
               {storeMenus.length === 0 && (
-                <p className="text-sm text-gray-500">
+                <p className="text-sm text-muted-foreground">
                   이 가게는 등록된 메뉴가 없습니다. 드신 음식이 있으면 아래에
                   직접 입력해주세요.
                 </p>
@@ -939,7 +1015,7 @@ export function ReviewWriteDialog({
               {storeMenus.map((menu) => (
                 <div
                   key={menu}
-                  className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-gray-50"
+                  className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-muted/50"
                 >
                   <Checkbox
                     id={menu}
@@ -959,7 +1035,7 @@ export function ReviewWriteDialog({
                 .map((menu) => (
                   <div
                     key={`custom-${menu}`}
-                    className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-gray-50 bg-blue-50"
+                    className="flex items-center space-x-3 p-3 border rounded-lg hover:bg-muted/50 bg-blue-50"
                   >
                     <Checkbox
                       id={`custom-${menu}`}
@@ -972,7 +1048,7 @@ export function ReviewWriteDialog({
                       className="flex-1 cursor-pointer"
                     >
                       {menu}{" "}
-                      <span className="text-xs text-blue-600">(추가됨)</span>
+                      <span className="text-xs text-primary">(추가됨)</span>
                     </Label>
                   </div>
                 ))}
@@ -995,7 +1071,7 @@ export function ReviewWriteDialog({
                         type="button"
                         onClick={() => toggleMenu(menu)}
                         disabled={reviewBusy}
-                        className="ml-1 hover:bg-blue-200 rounded-full p-0.5"
+                        className="ml-1 hover:bg-primary/10 rounded-full p-1"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -1027,7 +1103,7 @@ export function ReviewWriteDialog({
                 />
                 <Button
                   type="button"
-                  className="bg-black text-white hover:bg-gray-800"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
                   onClick={handleAddCustomMenu}
                   disabled={reviewBusy}
                 >
@@ -1040,13 +1116,13 @@ export function ReviewWriteDialog({
           {/* 방문 후기 */}
           <div className="border-t pt-6">
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
-                방문 후기 <span className="text-gray-500 text-sm">(필수)</span>
+              <h3 className="text-xl font-semibold text-foreground">
+                방문 후기 <span className="text-muted-foreground text-sm">(필수)</span>
               </h3>
             </div>
 
-            <div className="bg-gray-50 rounded-lg p-4 mb-4">
-              <p className="text-sm text-gray-600 mb-4">
+            <div className="bg-muted/50 rounded-lg p-4 mb-4">
+              <p className="text-sm text-muted-foreground mb-4">
                 음식, 서비스, 분위기, 위생상태 등의 방문 경험을 적어주세요.
               </p>
               <Textarea
@@ -1060,8 +1136,8 @@ export function ReviewWriteDialog({
                 required
               />
               <div className="flex justify-between items-center mt-2">
-                <div className="flex items-center text-xs text-gray-500">
-                  <span className="w-4 h-4 rounded-full bg-blue-500 text-white text-xs flex items-center justify-center mr-1">
+                <div className="flex items-center text-xs text-muted-foreground">
+                  <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center mr-1">
                     i
                   </span>
                   {review.content.length}/1000자
@@ -1071,9 +1147,9 @@ export function ReviewWriteDialog({
           </div>
 
           {/* 편의시설 키워드 */}
-          <div className="bg-gray-50 rounded-xl p-4">
-            <h3 className="text-lg font-semibold mb-3 text-gray-900">
-              이 식당은 어떤 <span className="text-blue-600">편의시설</span>이
+          <div className="bg-muted/50 rounded-xl p-4">
+            <h3 className="text-xl font-semibold mb-3 text-foreground">
+              이 식당은 어떤 <span className="text-primary">편의시설</span>이
               있었나요? (복수 선택 가능)
             </h3>
             <div className="flex flex-wrap gap-2">
@@ -1089,7 +1165,7 @@ export function ReviewWriteDialog({
                   className={`px-4 py-2 rounded-full text-sm border transition-colors ${
                     selectedKeywords.includes(keyword)
                       ? "bg-blue-100 text-blue-800 border-blue-300"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                      : "bg-white text-muted-foreground border-input hover:bg-muted/50"
                   }`}
                   onClick={() => toggleKeyword(keyword, "restaurant")}
                   disabled={reviewBusy}
@@ -1118,7 +1194,7 @@ export function ReviewWriteDialog({
               />
               <Button
                 type="button"
-                className="mt-2 bg-black text-white hover:bg-gray-800"
+                className="mt-2 bg-primary text-primary-foreground hover:bg-primary/90"
                 onClick={handleAddCustomKeyword}
                 disabled={reviewBusy}
               >
@@ -1129,8 +1205,8 @@ export function ReviewWriteDialog({
 
           {/* 음식점 키워드 */}
           <div>
-            <h3 className="text-lg font-semibold mb-3 text-gray-900">
-              이 식당은 어떤 <span className="text-blue-600">방문목적</span>에
+            <h3 className="text-xl font-semibold mb-3 text-foreground">
+              이 식당은 어떤 <span className="text-primary">방문목적</span>에
               적합한가요? (복수 선택 가능)
             </h3>
             <div className="flex flex-wrap gap-2 mb-4">
@@ -1141,7 +1217,7 @@ export function ReviewWriteDialog({
                   className={`px-4 py-2 rounded-full text-sm border transition-colors ${
                     selectedAtmosphere.includes(keyword)
                       ? "bg-blue-100 text-blue-800 border-blue-300"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                      : "bg-white text-muted-foreground border-input hover:bg-muted/50"
                   }`}
                   onClick={() => toggleKeyword(keyword, "atmosphere")}
                   disabled={reviewBusy}
@@ -1151,8 +1227,8 @@ export function ReviewWriteDialog({
               ))}
             </div>
 
-            <h4 className="text-base font-semibold mb-3 text-gray-900">
-              이 식당의 <span className="text-blue-600">분위기</span>를
+            <h4 className="text-base font-semibold mb-3 text-foreground">
+              이 식당의 <span className="text-primary">분위기</span>를
               선택해주세요. (복수 선택 가능)
             </h4>
             <div className="flex flex-wrap gap-2">
@@ -1163,7 +1239,7 @@ export function ReviewWriteDialog({
                   className={`px-4 py-2 rounded-full text-sm border transition-colors ${
                     selectedAtmosphere.includes(desc)
                       ? "bg-pink-100 text-pink-800 border-pink-300"
-                      : "bg-white text-gray-600 border-gray-300 hover:bg-gray-50"
+                      : "bg-white text-muted-foreground border-input hover:bg-muted/50"
                   }`}
                   onClick={() => toggleKeyword(desc, "atmosphere")}
                   disabled={reviewBusy}
@@ -1177,19 +1253,19 @@ export function ReviewWriteDialog({
           {/* 음식·인테리어·외관 사진 섹션 */}
           <div className="border-t pt-6">
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
+              <h3 className="text-xl font-semibold text-foreground">
                 음식·인테리어·외관 사진{" "}
-                <span className="text-gray-500 text-sm">(선택)</span>
+                <span className="text-muted-foreground text-sm">(선택)</span>
               </h3>
             </div>
 
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center mb-4">
+            <div className="border-2 border-dashed border-input rounded-lg p-6 text-center mb-4">
               <div className="flex flex-col items-center">
-                <ImageIcon className="h-12 w-12 text-gray-400 mb-2" />
-                <p className="text-gray-600 mb-1">
+                <ImageIcon className="h-12 w-12 text-muted-foreground mb-2" />
+                <p className="text-muted-foreground mb-1">
                   본인이 직접 촬영하지 않은 사진
                 </p>
-                <p className="text-sm text-gray-500 mb-4">
+                <p className="text-sm text-muted-foreground mb-4">
                   1000*1000 미만 해상도의 사진은 등록없이 삭제될 수 있습니다.
                 </p>
                 <Input
@@ -1222,7 +1298,7 @@ export function ReviewWriteDialog({
                       alt={`미리보기 ${index + 1}`}
                       width={100}
                       height={100}
-                      className="object-cover rounded-lg border border-gray-200"
+                      className="object-cover rounded-lg border border-border"
                       unoptimized={shouldBeUnoptimized(100, 100, url)}
                     />
                     <button
@@ -1242,19 +1318,19 @@ export function ReviewWriteDialog({
           {/* 메뉴판·영업시간·주차 사진 섹션 */}
           <div className="border-t pt-6">
             <div className="mb-4">
-              <h3 className="text-lg font-semibold text-gray-900">
+              <h3 className="text-xl font-semibold text-foreground">
                 메뉴판·영업시간·주차 사진{" "}
-                <span className="text-gray-500 text-sm">(선택)</span>
+                <span className="text-muted-foreground text-sm">(선택)</span>
               </h3>
             </div>
 
-            <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center mb-4">
+            <div className="border-2 border-dashed border-input rounded-lg p-6 text-center mb-4">
               <div className="flex flex-col items-center">
-                <ImageIcon className="h-12 w-12 text-gray-400 mb-2" />
-                <p className="text-gray-600 mb-1">
+                <ImageIcon className="h-12 w-12 text-muted-foreground mb-2" />
+                <p className="text-muted-foreground mb-1">
                   본인이 직접 촬영하지 않은 사진
                 </p>
-                <p className="text-sm text-gray-500 mb-4">
+                <p className="text-sm text-muted-foreground mb-4">
                   1000*1000 미만의 사진은 등록없이 삭제될 수 있습니다.
                 </p>
                 <Input
@@ -1289,7 +1365,7 @@ export function ReviewWriteDialog({
                       alt={`메뉴 미리보기 ${index + 1}`}
                       width={100}
                       height={100}
-                      className="object-cover rounded-lg border border-gray-200"
+                      className="object-cover rounded-lg border border-border"
                       unoptimized={shouldBeUnoptimized(100, 100, url)}
                     />
                     <button
@@ -1306,6 +1382,19 @@ export function ReviewWriteDialog({
             )}
           </div>
 
+          <ReviewConflictNotice writer={writer} />
+          {existingReview && (
+            <Button
+              type="button"
+              variant="outline"
+              className="text-red-600"
+              disabled={reviewBusy || !writer.canWrite}
+              onClick={handleDelete}
+            >
+              리뷰 삭제
+            </Button>
+          )}
+
           {/* 액션 버튼 */}
           <div className="flex gap-3 pt-4">
             <Button
@@ -1319,10 +1408,10 @@ export function ReviewWriteDialog({
             </Button>
             <Button
               type="submit"
-              className="flex-1 bg-blue-600 hover:bg-blue-700 text-white"
+              className="flex-1 bg-primary text-primary-foreground hover:bg-primary/90"
               disabled={
-                submitting ||
-                uploadingImages ||
+                reviewBusy ||
+                !writer.canWrite ||
                 menuMissing ||
                 review.rating === 0
               }

@@ -274,6 +274,64 @@ test("hidden stores stay invisible to clients", async () => {
   assert.ok((await search(20, "service_role")).some((row) => row.id === 90));
 });
 
+test("clients cannot bypass publication controls or read the audit tables", async () => {
+  const privileges = await sql(`select client,
+      has_function_privilege(client, 'public.set_store_publication(integer,text,text,text[],text)', 'execute'),
+      has_table_privilege(client, 'public.store_changes', 'select'),
+      has_table_privilege(client, 'public.store_data_issues', 'select')
+    from (values ('anon'), ('authenticated')) as roles(client) order by client;`);
+  assert.equal(privileges, "anon|f|f|f\nauthenticated|f|f|f");
+  assert.equal(
+    await sql(`select count(*) from pg_class where relrowsecurity
+      and oid in ('public.store_changes'::regclass, 'public.store_data_issues'::regclass);`),
+    "2",
+  );
+});
+
+test("authenticated users can favorite and review only published stores", async () => {
+  // Supply the platform's INSERT grants only for this transaction. Store 21
+  // proves both writes work for the same user before testing hidden store 90.
+  await sql(`begin;
+    insert into auth.users(id, email)
+      values ('10000000-0000-4000-8000-000000000001', 'local-qa@example.invalid');
+    grant insert on public.favorites, public.reviews to authenticated;
+    set local role authenticated;
+    set local request.jwt.claim.sub = '10000000-0000-4000-8000-000000000001';
+    insert into public.favorites(id, user_id, store_id) values (700, auth.uid(), 21);
+    insert into public.reviews(id, user_id, store_id, rating, content) values (700, auth.uid(), 21, 4, 'test');
+
+    do $verify$ begin
+      begin
+        insert into public.favorites(id, user_id, store_id) values (701, auth.uid(), 90);
+        raise exception 'hidden store accepted a favorite';
+      exception when insufficient_privilege then
+        if sqlerrm not like '%row-level security%' then raise; end if;
+      end;
+      begin
+        insert into public.reviews(id, user_id, store_id, rating, content) values (701, auth.uid(), 90, 4, 'test');
+        raise exception 'hidden store accepted a review';
+      exception when insufficient_privilege then
+        if sqlerrm not like '%row-level security%' then raise; end if;
+      end;
+      begin
+        perform public.admin_set_store_publication(90, 'published', 'test');
+        raise exception 'non-admin published a hidden store';
+      exception when insufficient_privilege then
+        if sqlerrm <> 'administrator only' then raise; end if;
+      end;
+    end $verify$;
+    rollback;`);
+});
+
+test("only structured business hours remain on stores after migration", async () => {
+  assert.equal(
+    await sql(`select column_name from information_schema.columns
+      where table_schema = 'public' and table_name = 'stores'
+        and column_name in ('open_hours', 'break_time', 'business_hours');`),
+    "business_hours",
+  );
+});
+
 test("both functions return the phone number for the map's call button", async () => {
   await sql(
     "update public.stores set phone_number = '02-123-4567' where id = 21;",
@@ -292,7 +350,12 @@ test("both functions return the phone number for the map's call button", async (
 });
 
 test("security mode, search_path and grants are unchanged; arguments and result columns are only appended", async () => {
-  type Contract = { name: string; args: string; result: string };
+  type Contract = {
+    name: string;
+    args: string;
+    result: string;
+    config: string[];
+  };
   const before: Contract[] = JSON.parse(legacyContract);
   const after: Contract[] = JSON.parse(await contract());
   // A second overload would make PostgREST reject the deployed three-argument call.
@@ -308,9 +371,95 @@ test("security mode, search_path and grants are unchanged; arguments and result 
       ...legacyRest
     } = before[index];
     assert.deepEqual(rest, legacyRest);
+    assert.ok(fn.config.includes("search_path=public"), fn.name);
+    assert.match(result, /\bbusiness_hours jsonb\b/);
+    assert.doesNotMatch(result, /\b(open_hours|break_time)\b/);
     assert.equal(result, legacyResult.replace(/\)$/, ", phone_number text)"));
     assert.ok(args.startsWith(legacyArgs), `${fn.name}(${args})`);
   });
+});
+
+test("the combined RPC preserves store order, RLS and the extra pagination row", async () => {
+  const caller = "11111111-1111-4111-8111-111111111111";
+  await sql(`
+    grant select (store_id, rating) on public.reviews to anon, authenticated;
+    create policy "fixture reviews" on public.reviews for select using (
+      content = 'public' or user_id = auth.uid()
+    );
+    insert into auth.users (id, email) values ('${caller}', 'fixture@example.invalid');
+    insert into public.reviews (store_id, rating, content, user_id) values
+      (21, 4, 'public', null), (21, 5, 'public', null),
+      (21, 2, 'private', '${caller}'), (22, 1, 'private', '${caller}'),
+      (23, 5, 'public', null), (90, 4, 'public', null);
+  `);
+  const get = async (role: "anon" | "authenticated", args: string) =>
+    JSON.parse(
+      await sql(`
+      set role ${role};
+      ${role === "authenticated" ? `set request.jwt.claim.sub = '${caller}';` : ""}
+      select json_agg(json_build_array((store->>'id')::int, review_count, rating_sum))
+      from public.get_store_page_with_reviews(${args});
+    `),
+    );
+  const located = `${GANGNAM.lat}, ${GANGNAM.lng}, 5, page_limit => 3`;
+  // 90 is closer but hidden. 23 has a review, but is just the lookahead row.
+  assert.equal(
+    await sql(`set role anon;
+      select bool_and(
+        store::jsonb ?& array['position_lat', 'position_lng', 'phone_number']
+        and not (store::jsonb ?| array['geom', 'ordinality'])
+      ) from public.get_store_page_with_reviews(${located});`),
+    "t",
+  );
+  assert.deepEqual(await get("anon", located), [
+    [21, 2, 9],
+    [22, 0, null],
+    [23, null, null],
+  ]);
+  assert.deepEqual(await get("authenticated", located), [
+    [21, 3, 11],
+    [22, 1, 1],
+    [23, null, null],
+  ]);
+  assert.deepEqual(await get("anon", "page_limit => 3"), [
+    [21, 2, 9],
+    [22, 0, null],
+    [23, null, null],
+  ]);
+  assert.deepEqual(
+    (await get("anon", "page_offset => 2, page_limit => 2"))[0],
+    [23, 1, 5],
+  );
+});
+
+test("the combined RPC is stable, runs as the caller and cannot read revoked reviews", async () => {
+  assert.equal(
+    await sql(`select provolatile = 's' and not prosecdef
+        and has_function_privilege('anon', oid, 'execute')
+        and has_function_privilege('authenticated', oid, 'execute')
+        and not exists (select 1 from aclexplode(proacl) where grantee = 0)
+      from pg_proc where proname = 'get_store_page_with_reviews';`),
+    "t",
+  );
+  const revoked = await psql(`begin;
+    revoke select (store_id, rating) on public.reviews from anon;
+    set local role anon;
+    select * from public.get_store_page_with_reviews();
+    rollback;`);
+  assert.notEqual(revoked.code, 0);
+  assert.match(revoked.stderr, /permission denied for table reviews/i);
+  for (const arg of [
+    "page_limit => 102",
+    "page_limit => null",
+    "page_offset => -1",
+    "user_lat => 0",
+  ]) {
+    const invalid = await psql(
+      `set role anon; select * from public.get_store_page_with_reviews(${arg});`,
+    );
+    assert.notEqual(invalid.code, 0);
+    assert.match(invalid.stderr, /Invalid store page/);
+  }
 });
 
 test("clients read a large table through the geography index, nearest 50 first", async () => {

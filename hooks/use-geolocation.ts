@@ -1,6 +1,6 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { saveUserLocation, type UserLocation } from "@/lib/location-storage";
 import { useCallback, useState } from "react";
@@ -40,7 +40,6 @@ export function useGeolocation() {
     coordinates: null,
   });
 
-  const { toast } = useToast();
   const { t } = useTranslation();
 
   // 에러 코드를 사용자 친화적 메시지로 변환
@@ -193,7 +192,7 @@ export function useGeolocation() {
         );
       });
     },
-    [isSupported, getErrorMessage, toast, t]
+    [isSupported, getErrorMessage, t]
   );
 
   // 위치 감시 시작 (실시간 위치 추적)

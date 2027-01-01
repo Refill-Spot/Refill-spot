@@ -55,7 +55,7 @@ export function MobileHeader({
 
   return (
     <>
-      <div className="grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-x-2 gap-y-3 lg:hidden">
+      <div className="mobile-header grid w-full min-w-0 grid-cols-[1fr_auto] items-center gap-2 lg:hidden">
         <Link
           href="/"
           aria-label="Refill Spot 홈"
@@ -63,10 +63,10 @@ export function MobileHeader({
         >
           <BrandMark size={32} className="shrink-0" />
           <span className="flex flex-col">
-            <span className="whitespace-nowrap text-lg font-semibold leading-6 tracking-tight text-foreground">
+            <span className="whitespace-nowrap text-xl font-semibold leading-6 tracking-tight text-foreground">
               Refill Spot
             </span>
-            <span className="text-[10px] leading-4 text-muted-foreground">
+            <span className="text-xs leading-4 text-muted-foreground">
               무한리필 식당 안내
             </span>
           </span>
@@ -78,7 +78,7 @@ export function MobileHeader({
               size="icon"
               aria-label="메뉴 열기"
               onClick={onMenuClick}
-              className="mr-20 h-11 w-11 text-muted-foreground hover:text-foreground"
+              className="mobile-header-menu mr-20 h-11 w-11 text-muted-foreground hover:text-foreground"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </Button>
@@ -138,7 +138,7 @@ export function MobileHeader({
           aria-label="지역, 역 이름, 가게 이름 검색 열기"
           aria-haspopup="dialog"
           aria-expanded={isSearchDialogOpen}
-          className="col-span-2 h-11 w-full min-w-0 justify-start gap-2 border-input bg-background px-3 text-muted-foreground hover:text-foreground"
+          className="mobile-header-search col-span-2 h-11 w-full min-w-0 justify-start gap-2 rounded-xl border-input bg-muted/50 px-3 text-muted-foreground hover:text-foreground [&_svg]:size-5 [&_svg]:text-primary"
         >
           <Search className="h-4 w-4" aria-hidden="true" />
           <span className="truncate">지역 · 역 · 가게 검색</span>

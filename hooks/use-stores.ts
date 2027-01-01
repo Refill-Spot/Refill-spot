@@ -1,9 +1,9 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import { fetchAllStores, fetchFilteredStores } from "@/lib/api-utils";
-import { coordinateSchema } from "@/lib/validations";
+import { parseCoordinates } from "@/lib/coordinate-input";
 import { Store } from "@/types/store";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -35,7 +35,6 @@ export function useFetchStores(
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<StoreFilters>(initialFilters || {});
-  const { toast } = useToast();
   const { t } = useTranslation();
   const isInitialMount = useRef(true);
   const latestRequest = useRef(0);
@@ -51,7 +50,7 @@ export function useFetchStores(
 
         // 필터 조건 유무 확인
         const hasFilters =
-          coordinateSchema.safeParse(activeFilters).success ||
+          parseCoordinates(activeFilters).success ||
           (activeFilters.categories && activeFilters.categories.length > 0) ||
           activeFilters.minRating ||
           activeFilters.query;
@@ -119,7 +118,7 @@ export function useFetchStores(
         }
       }
     },
-    [toast, t],
+    [t],
   );
 
   useEffect(() => () => {

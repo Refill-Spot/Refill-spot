@@ -1,18 +1,63 @@
 import { errorResponse } from "@/lib/api-response";
-import { summarizeReviews } from "@/lib/review-summary";
+import { summarizeReviewTotals } from "@/lib/review-summary";
+import { storeQuerySchema } from "@/lib/store-query";
+import { getStoreReviewSummaries } from "@/lib/store-review-summary";
 import { mapStoreFromDb } from "@/lib/stores";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { storeQuerySchema } from "@/lib/validations";
-import { StoreFromDb } from "@/types/store";
+import type { StoreFromDb } from "@/types/store";
+import type { Database } from "@/types/supabase";
 import { NextRequest, NextResponse } from "next/server";
 
 interface DbStore extends StoreFromDb {
   distance_km: number;
 }
 
-interface ReviewData {
-  store_id: number;
-  rating: number;
+type PageArgs =
+  Database["public"]["Functions"]["get_store_page_with_reviews"]["Args"];
+
+// Same budget as the separate review summaries.
+const COMBINED_PAGE_TIMEOUT_MS = 4000;
+
+async function tryCombinedPage(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  args: PageArgs,
+  requestSignal: AbortSignal,
+) {
+  // Do not probe for a missing function on databases without this migration.
+  if (process.env.STORE_PAGE_REVIEWS_RPC !== "true") {
+    return null;
+  }
+
+  const signal = AbortSignal.any([
+    requestSignal,
+    AbortSignal.timeout(COMBINED_PAGE_TIMEOUT_MS),
+  ]);
+  let reason: string | undefined;
+  try {
+    const { data, error } = await supabase
+      .rpc("get_store_page_with_reviews", args)
+      .abortSignal(signal);
+    if (
+      !error &&
+      Array.isArray(data) &&
+      data.every((row) => Number.isSafeInteger(row?.store?.id))
+    ) {
+      return data;
+    }
+    reason = error?.code;
+  } catch {
+    reason = "요청 실패";
+  }
+  // Nobody is waiting for a cancelled request, so do not query again.
+  if (requestSignal.aborted) {
+    return "cancelled";
+  }
+  console.error(
+    "통합 매장 조회 실패, 기존 조회 사용:",
+    signal.aborted ? "시간 초과" : reason,
+  );
+  // A review error must not take the store page down. Reuse the same RLS client.
+  return null;
 }
 
 export async function GET(request: NextRequest) {
@@ -57,60 +102,57 @@ export async function GET(request: NextRequest) {
       page_limit: limit + 1,
       page_offset: (page - 1) * limit,
     };
-    const { data: stores, error: storeError } = hasLocation
-      ? await supabase.rpc("get_stores_within_radius", {
-          user_lat: lat,
-          user_lng: lng,
-          radius_km: radius,
-          ...pageArgs,
-        })
-      : await supabase.rpc("get_default_recommended_stores", pageArgs);
+    const location = hasLocation
+      ? { user_lat: lat, user_lng: lng, radius_km: radius }
+      : undefined;
+
+    const combinedPage = await tryCombinedPage(
+      supabase,
+      { ...pageArgs, ...location },
+      request.signal,
+    );
+    if (combinedPage === "cancelled") {
+      return errorResponse(
+        { code: "request_cancelled", message: "요청이 취소되었습니다." },
+        499,
+      );
+    }
+    const { data: stores, error: storeError } = combinedPage
+      ? { data: combinedPage.map((row) => row.store), error: null }
+      : location
+        ? await supabase.rpc("get_stores_within_radius", {
+            ...location,
+            ...pageArgs,
+          })
+        : await supabase.rpc("get_default_recommended_stores", pageArgs);
 
     if (storeError || !Array.isArray(stores)) {
       throw storeError || new Error("Store query did not return an array");
     }
 
     const paginatedStores = (stores as DbStore[]).slice(0, limit);
-    const groupedReviews = new Map<number, ReviewData[]>();
-    let reviewStats: unknown = [];
-    let reviewStatsError: unknown = null;
-
-    // 현재 페이지에 포함된 가게의 자체 리뷰만 조회합니다.
-    if (paginatedStores.length > 0) {
-      const result = await supabase
-        .from("reviews")
-        .select("store_id, rating")
-        .in(
-          "store_id",
+    // 통합 조회가 꺼져 있거나 실패하면 현재 페이지의 리뷰만 집계 함수로 따로 조회합니다.
+    const summaries = combinedPage
+      ? new Map(
+          combinedPage.map((row) => [
+            row.store.id,
+            summarizeReviewTotals(row.review_count, row.rating_sum),
+          ]),
+        )
+      : await getStoreReviewSummaries(
+          supabase,
           paginatedStores.map((store) => store.id),
+          request.signal,
         );
-      reviewStats = result.data;
-      reviewStatsError = result.error;
-      if (reviewStatsError) {
-        console.error("리뷰 통계 조회 오류:", reviewStatsError);
-      }
-      if (Array.isArray(reviewStats)) {
-        for (const review of reviewStats as ReviewData[]) {
-          if (!review || typeof review.store_id !== "number") {
-            continue;
-          }
-          const reviews = groupedReviews.get(review.store_id) || [];
-          reviews.push(review);
-          groupedReviews.set(review.store_id, reviews);
-        }
-      }
-    }
-
-    const formattedStores = paginatedStores.map((store) => ({
-      ...mapStoreFromDb(
+    const formattedStores = paginatedStores.map((store) => {
+      const summary = summaries.get(store.id);
+      return mapStoreFromDb(
         store,
         Number.isFinite(store.distance_km) ? String(store.distance_km) : null,
-      ),
-      ...summarizeReviews(
-        Array.isArray(reviewStats) ? groupedReviews.get(store.id) || [] : null,
-        reviewStatsError,
-      ),
-    }));
+        summary?.avgRating,
+        summary?.reviewCount,
+      );
+    });
 
     return NextResponse.json(
       {

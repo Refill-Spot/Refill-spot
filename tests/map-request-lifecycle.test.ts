@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { reconcileSelectedStore } from "../lib/map-selection";
-import { coordinateSchema } from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type Element = { type: unknown; props: Record<string, any> };
 type Row = { id: number; name: string; address: string };
@@ -161,7 +161,9 @@ const hongdae = "lat=37.557&lng=126.924&source=manual&searchLocation=홍대";
 function loadMapPage(
   query = `${hongdae}&categories=고기`,
   savedLocation: { lat: number; lng: number; source: string } | null = null,
+  desktop = true,
 ) {
+  let onLayoutChange: (() => void) | undefined;
   const harness = hookHarness();
   let searchParams = new URLSearchParams(query);
   const timers = new Map<number, { callback: () => void; delay: number }>();
@@ -207,9 +209,14 @@ function loadMapPage(
       SheetHeader: "SheetHeader",
       SheetTitle: "SheetTitle",
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/hooks/use-geolocation": { useGeolocation: () => ({}) },
-    "@/hooks/use-media-query": { useMediaQuery: () => true },
+    "@/hooks/use-media-query": {
+      useMediaQuery: (_query: string, onChange?: () => void) => {
+        onLayoutChange = onChange;
+        return desktop;
+      },
+    },
     "@/lib/location-storage": {
       getUserLocation: () => savedLocation,
       isLocationValid: () => savedLocation !== null,
@@ -218,7 +225,7 @@ function loadMapPage(
     },
     "@/lib/logger": { apiLogger: logger, geolocationLogger: logger },
     "@/lib/map-selection": { reconcileSelectedStore },
-    "@/lib/validations": { coordinateSchema },
+    "@/lib/coordinate-input": { parseCoordinates },
     "lucide-react": {
       List: "List",
       Loader2: "Loader2",
@@ -335,6 +342,10 @@ function loadMapPage(
     element,
     button,
     snapshot,
+    switchLayout: () => {
+      desktop = !desktop;
+      onLayoutChange?.();
+    },
     cleanup: harness.cleanup,
     setQuery: (query: string) => {
       searchParams = new URLSearchParams(query);
@@ -363,6 +374,54 @@ function loadMapPage(
 function params(url: string) {
   return new URLSearchParams(url.split("?")[1]);
 }
+
+test("the mobile map panel reserves its real height and only overlays an expanded list", async () => {
+  const page = loadMapPage(hongdae, null, false);
+  page.requests[0].succeed(rows(3));
+  await page.flush();
+
+  function layout() {
+    const nodes = elements(page.element("main"));
+    const panel = nodes.find(
+      (node) => node.props["aria-label"] === "모바일 가게 검색 결과",
+    );
+    assert.ok(panel);
+    const stack = nodes.find(
+      (node) =>
+        Array.isArray(node.props.children) &&
+        node.props.children.includes(panel),
+    );
+    assert.ok(stack);
+    const [map] = stack.props.children;
+    assert.match(stack.props.className, /\bflex-col\b/);
+    assert.match(map.props.className, /\bflex-1\b/);
+    assert.doesNotMatch(map.props.className, /13rem/);
+    return panel.props.className.split(" ").includes("absolute");
+  }
+
+  assert.equal(layout(), false);
+  page.button(/^목록 펼치기$/).props.onClick();
+  assert.equal(layout(), true);
+  page.button(/^지도$/).props.onClick();
+  assert.equal(layout(), false);
+  assert.equal(page.requests.length, 1);
+  page.cleanup();
+});
+
+test("legacy search keeps the filtered list when switching the mobile map and results", async () => {
+  const page = loadMapPage(`${hongdae}&search=스시`, null, false);
+  const sushi = { id: 42, name: "리필 스시", address: "서울 마포구" };
+  page.requests[0].succeed([...rows(2), sushi]);
+  await page.flush();
+  for (const label of [/^목록 펼치기$/, /^지도$/, /^목록 펼치기$/]) {
+    page.button(label).props.onClick();
+    await page.flush();
+    assert.deepEqual(page.snapshot().stores, [sushi]);
+  }
+  assert.equal(page.requests.length, 1);
+  assert.equal(params(page.requests[0].url).has("query"), false);
+  page.cleanup();
+});
 
 test("opening a GPS link restores its coordinates without announcing a live fix", async () => {
   const page = loadMapPage("lat=37.557&lng=126.924&source=gps");
@@ -650,6 +709,7 @@ test("more belongs to the directly applied query, not stale URL filters", async 
   const page = loadMapPage();
   page.requests[0].succeed(rows(2), true);
   await page.flush();
+  page.element("Header").props.onFilterToggle();
   page.element("SearchFilters").props.onApplyFilters(
     {
       latitude: 37.56,
@@ -689,6 +749,7 @@ test("applying or resetting panel filters reuses the saved center; explicit same
     page.toasts.at(-1)?.description,
     "이전에 설정한 위치 주변의 가게를 표시합니다.",
   );
+  page.element("Header").props.onFilterToggle();
   const panel = () => page.element("SearchFilters").props;
   assert.equal(panel().locationSource, "manual");
   const mapLocation = page.element("KakaoMap").props.userLocation;
@@ -895,4 +956,29 @@ test("a change made before the previous URL change lands builds on it", async ()
   assert.equal(last().categories, "한식,고기");
   page.cleanup();
   await setImmediate();
+});
+
+test("map mounts one results list and opens the correct filter without refetching on resize", async () => {
+  for (const desktop of [false, true]) {
+    const page = loadMapPage("", null, desktop);
+    page.requests[0].succeed(rows(2));
+    const nodes = async (type: string) =>
+      elements(await page.flush()).filter((item) => item.type === type);
+    assert.equal((await nodes("StoreList")).length, 1);
+    assert.equal((await nodes("SearchFilters")).length, 0);
+    page.element("Header").props.onFilterToggle();
+    const first = desktop ? "Sheet" : "Drawer";
+    const second = desktop ? "Drawer" : "Sheet";
+    assert.equal(page.element(first).props.open, true);
+    assert.equal((await nodes("SearchFilters")).length, 1);
+    page.switchLayout();
+    assert.equal((await nodes("StoreList")).length, 2);
+    assert.equal(page.element(first).props.open, true);
+    page.element(first).props.onOpenChange(false);
+    assert.equal(page.element(first).props.open, false);
+    page.element("Header").props.onFilterToggle();
+    assert.equal(page.element(second).props.open, true);
+    assert.equal(page.requests.length, 1);
+    page.cleanup();
+  }
 });

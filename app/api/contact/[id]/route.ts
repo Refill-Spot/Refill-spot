@@ -2,6 +2,7 @@ import { createRouteHandlerSupabaseClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 import { apiResponse } from "@/lib/api-response";
 import { checkAdminAccessForAPI } from "@/lib/auth-utils";
+import { contactStatusSchema, positiveIdParamSchema } from "@/lib/validations";
 import type { Database } from "@/types/supabase";
 
 type ContactUpdate = Database["public"]["Tables"]["contacts"]["Update"];
@@ -18,9 +19,8 @@ export async function GET(
     }
 
     const { id } = await params;
-    const contactId = parseInt(id);
-
-    if (isNaN(contactId)) {
+    const parsedId = positiveIdParamSchema.safeParse(id);
+    if (!parsedId.success) {
       return apiResponse.error("유효하지 않은 문의사항 ID입니다.", 400);
     }
 
@@ -29,7 +29,7 @@ export async function GET(
     const { data, error } = await supabase
       .from("contacts")
       .select("*")
-      .eq("id", contactId)
+      .eq("id", parsedId.data)
       .single();
 
     if (error) {
@@ -59,30 +59,29 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const contactId = parseInt(id);
-
-    if (isNaN(contactId)) {
+    const parsedId = positiveIdParamSchema.safeParse(id);
+    if (!parsedId.success) {
       return apiResponse.error("유효하지 않은 문의사항 ID입니다.", 400);
     }
 
-    const body = await request.json();
-    const { status } = body;
-
-    if (!status || !["pending", "in_progress", "completed", "closed"].includes(status)) {
+    const parsed = contactStatusSchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
       return apiResponse.error("유효하지 않은 상태값입니다.", 400);
     }
 
     const supabase = createRouteHandlerSupabaseClient(request);
 
     const updateData: ContactUpdate = {
-      status,
+      status: parsed.data.status,
       updated_at: new Date().toISOString(),
     };
 
     const { data, error } = await supabase
       .from("contacts")
       .update(updateData)
-      .eq("id", contactId)
+      .eq("id", parsedId.data)
       .select()
       .single();
 
@@ -116,22 +115,27 @@ export async function DELETE(
     }
 
     const { id } = await params;
-    const contactId = parseInt(id);
-
-    if (isNaN(contactId)) {
+    const parsedId = positiveIdParamSchema.safeParse(id);
+    if (!parsedId.success) {
       return apiResponse.error("유효하지 않은 문의사항 ID입니다.", 400);
     }
 
     const supabase = createRouteHandlerSupabaseClient(request);
 
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from("contacts")
       .delete()
-      .eq("id", contactId);
+      .eq("id", parsedId.data)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       console.error("문의사항 삭제 오류:", error);
       return apiResponse.error("문의사항 삭제 중 오류가 발생했습니다.", 500);
+    }
+
+    if (!deleted) {
+      return apiResponse.error("문의사항을 찾을 수 없습니다.", 404);
     }
 
     return apiResponse.success({

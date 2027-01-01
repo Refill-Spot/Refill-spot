@@ -1,6 +1,7 @@
 import { errorResponse, successResponse } from "@/lib/api-response";
-import { summarizeReviews } from "@/lib/review-summary";
+import { getStoreReviewSummaries } from "@/lib/store-review-summary";
 import { mapStoreFromDb } from "@/lib/stores";
+import { serialIdParamSchema, storeDetailQuerySchema } from "@/lib/validations";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { ReviewFromDb, Store } from "@/types/store";
 import { NextRequest } from "next/server";
@@ -23,13 +24,26 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const storeId = parseInt(id);
-
-  if (isNaN(storeId)) {
+  const parsedId = serialIdParamSchema.safeParse(id);
+  if (!parsedId.success) {
     return errorResponse(
       {
         code: "invalid_id",
         message: "올바르지 않은 가게 ID입니다.",
+      },
+      400,
+    );
+  }
+  const storeId = parsedId.data;
+  const query = storeDetailQuerySchema.safeParse({
+    includeReviews: request.nextUrl.searchParams.getAll("includeReviews"),
+  });
+  if (!query.success) {
+    return errorResponse(
+      {
+        code: "validation_error",
+        message: "요청 데이터가 유효하지 않습니다.",
+        details: query.error.issues,
       },
       400,
     );
@@ -65,32 +79,38 @@ export async function GET(
       throw storeError;
     }
 
-    // 리뷰 조회 (profiles 테이블 조인으로 실제 사용자명 가져오기)
-    const { data: reviews, error: reviewsError } = await supabase
-      .from("reviews")
-      .select(
-        `
-        *,
-        profiles:profiles!inner(username)
-      `,
-      )
-      .eq("store_id", storeId)
-      .order("created_at", { ascending: false });
-
-    if (reviewsError) {
-      console.error("리뷰 조회 오류:", reviewsError);
-      // 리뷰 조회 실패해도 가게 정보는 반환
+    // 프로필 조인이나 본문 행 제한이 통계에 영향을 주지 않도록 분리합니다.
+    const [summaries, reviews] = await Promise.all([
+      getStoreReviewSummaries(supabase, [storeId], request.signal),
+      query.data.includeReviews
+        ? supabase
+            .from("reviews")
+            .select(
+              "id, rating, content, created_at, user_id, profiles:profiles!inner(username)",
+            )
+            .eq("store_id", storeId)
+            .order("created_at", { ascending: false })
+        : null,
+    ]);
+    const baseStore = {
+      ...mapStoreFromDb(store),
+      ...summaries.get(storeId),
+    };
+    if (!reviews) {
+      return successResponse(baseStore);
     }
-
-    // 공통 매핑 함수 사용하여 기본 Store 정보 생성
-    const baseStore = mapStoreFromDb(store);
-
-    // 리뷰 정보 추가하여 FormattedStore 생성
+    if (reviews.error) {
+      console.error("리뷰 조회 오류", reviews.error.code);
+    }
     const formattedStore: FormattedStore = {
       ...baseStore,
-      ...summarizeReviews(reviews, reviewsError),
-      reviews: (reviewsError ? [] : reviews || []).map(
-        (review: ReviewFromDb) => ({
+      reviews: (reviews.error ? [] : reviews.data || []).map(
+        (
+          review: Pick<
+            ReviewFromDb,
+            "id" | "rating" | "content" | "created_at" | "user_id" | "profiles"
+          >,
+        ) => ({
           id: review.id,
           rating: review.rating,
           content: review.content,

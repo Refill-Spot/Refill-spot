@@ -15,7 +15,7 @@ export default function UnauthorizedPage() {
   const router = useRouter();
 
   return (
-    <div className="min-h-screen bg-[#F5F5F5] flex items-center justify-center px-4">
+    <div className="min-h-screen bg-muted/60 py-6 flex items-center justify-center px-4">
       <Card className="max-w-md w-full">
         <CardHeader className="text-center">
           <div className="mx-auto mb-4 w-16 h-16 bg-red-100 rounded-full flex items-center justify-center">
@@ -52,15 +52,15 @@ export default function UnauthorizedPage() {
             </Button>
             <Button
               onClick={() => router.push("/")}
-              className="w-full bg-[#FF5722] hover:bg-[#E64A19]"
+              className="w-full bg-primary hover:bg-primary/90"
             >
               <Home className="w-4 h-4 mr-2" />
               메인 페이지로
             </Button>
           </div>
 
-          <div className="text-center pt-4 border-t border-gray-200">
-            <p className="text-xs text-gray-500">
+          <div className="text-center pt-4 border-t border-border">
+            <p className="text-xs text-muted-foreground">
               관리자 권한 문의: refillspot.official@gmail.com
             </p>
           </div>

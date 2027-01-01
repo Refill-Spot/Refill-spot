@@ -34,7 +34,26 @@ export function summarizeReviews(
     reviewCount += 1;
   }
 
-  if (reviewCount === 0) {
+  return summarizeReviewTotals(reviewCount || null, totalRating);
+}
+
+// A successful empty result is distinct from an unavailable or invalid summary.
+export function summarizeReviewTotals(
+  reviewCount: number | null,
+  totalRating: number | null,
+): ReviewSummary {
+  if (reviewCount === 0 && totalRating === null) {
+    return { reviewCount: 0 };
+  }
+  if (
+    reviewCount === null ||
+    !Number.isSafeInteger(reviewCount) ||
+    reviewCount < 1 ||
+    totalRating === null ||
+    !Number.isFinite(totalRating) ||
+    totalRating < reviewCount ||
+    totalRating > reviewCount * 5
+  ) {
     return {};
   }
 

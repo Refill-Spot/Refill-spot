@@ -1,21 +1,21 @@
-"use client"
+"use client";
 
-import { useState, useEffect } from "react"
+import { useEffect, useState } from "react";
 
-export function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(false)
+export function useMediaQuery(query: string, onChange?: () => void): boolean {
+  const [matches, setMatches] = useState(false);
 
   useEffect(() => {
-    const media = window.matchMedia(query)
-    if (media.matches !== matches) {
-      setMatches(media.matches)
-    }
+    const media = window.matchMedia(query);
+    setMatches(media.matches);
 
-    const listener = () => setMatches(media.matches)
-    media.addEventListener("change", listener)
+    const listener = () => {
+      setMatches(media.matches);
+      onChange?.();
+    };
+    media.addEventListener("change", listener);
+    return () => media.removeEventListener("change", listener);
+  }, [query, onChange]);
 
-    return () => media.removeEventListener("change", listener)
-  }, [matches, query])
-
-  return matches
+  return matches;
 }

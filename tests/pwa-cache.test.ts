@@ -287,6 +287,13 @@ async function loadWorker(
       status = value;
     },
     claims: () => claims,
+    intercepted: async (path: string, method = "GET") => {
+      const request = new Request(new URL(path, origin), { method });
+      const event = new WorkerFetchEvent(request);
+      await dispatch("fetch", event);
+      await event.response;
+      return event.response !== undefined;
+    },
     skips: () => skips,
     install: () => dispatch("install", new WorkerEvent("install")),
     activate: () => dispatch("activate", new WorkerEvent("activate")),
@@ -326,6 +333,41 @@ async function loadWorker(
     },
   };
 }
+
+test("precache skips unused Pages Router assets and route stubs but keeps App Router resources", async () => {
+  const keep = [
+    "/offline",
+    "/_next/static/chunks/main-app-123abc.js",
+    "/_next/static/chunks/polyfills-123abc.js",
+    "/_next/static/chunks/app/_not-found/page-123abc.js",
+    "/_next/static/chunks/app/map/page-123abc.js",
+    "/_next/static/chunks/app/route/page-123abc.js",
+    "/_next/static/chunks/app/admin/page-123abc.js",
+    "/_next/static/chunks/123-456abc.js",
+    "/_next/static/chunks/main-extra-123abc.js",
+    "/_next/static/css/123abc.css",
+    "/_next/static/media/123abc.woff2",
+  ];
+  const skip = [
+    "/_next/static/chunks/main-123abc.js",
+    "/_next/static/chunks/framework-123abc.js",
+    "/_next/static/chunks/pages/_app-123abc.js",
+    "/_next/static/chunks/pages/_error-123abc.js",
+    "/_next/static/build-id/_buildManifest.js",
+    "/_next/static/build-id/_ssgManifest.js",
+    "/_next/static/chunks/app/api/stores/%5Bid%5D/route-123abc.js",
+    "/_next/static/chunks/app/auth/callback/route-123abc.js",
+    "/api/private",
+  ];
+  const entries = [...keep, ...skip].map((url) => ({
+    url,
+    size: 123,
+    revision: url === "/offline" ? "build-id" : null,
+  }));
+  const result = await pwaCache.filterSafePrecacheEntries(entries, undefined);
+  assert.deepEqual(result.manifest, entries.slice(0, keep.length));
+  assert.deepEqual(result.warnings, []);
+});
 
 test("Serwist next config retains registration, build checks and existing webpack settings", async () => {
   let captured: Record<string, any> | undefined;
@@ -419,6 +461,78 @@ test("Serwist next config retains registration, build checks and existing webpac
   assert.equal(webpack.optimization.splitChunks.cacheGroups.custom, true);
   assert.equal(webpack.optimization.splitChunks.cacheGroups.default, false);
   assert.equal(webpack.optimization.splitChunks.cacheGroups.vendors, false);
+  const { homeMap, layoutShared } =
+    webpack.optimization.splitChunks.cacheGroups;
+  assert.equal(layoutShared.minChunks, 2);
+  assert.equal(layoutShared.chunks.test("app/layout"), true);
+  assert.equal(layoutShared.chunks.test("app/page"), true);
+  assert.equal(layoutShared.chunks.test("app/store/[id]/page"), true);
+  assert.equal(layoutShared.chunks.test("app/api/stores/route"), false);
+  const entryContext = (...names: string[]) => ({
+    chunkGraph: {
+      getModuleChunksIterable: () => new Set(names.map((name) => ({ name }))),
+    },
+  });
+  assert.equal(
+    layoutShared.test({}, entryContext("app/layout", "app/page")),
+    true,
+  );
+  assert.equal(
+    layoutShared.test({}, entryContext("app/page", "app/map/page")),
+    false,
+  );
+  assert.equal(homeMap.minChunks, 2);
+  const chunkContext = (count: number) => ({
+    chunkGraph: { getNumberOfModuleChunks: () => count },
+  });
+  const vendor = { nameForCondition: () => "/node_modules/shared/lib.js" };
+  const component = { nameForCondition: () => "/components/map.tsx" };
+  assert.equal(homeMap.test(vendor, chunkContext(2)), true);
+  assert.equal(homeMap.test(vendor, chunkContext(3)), false);
+  assert.equal(homeMap.test(component, chunkContext(3)), true);
+  assert.equal(homeMap.chunks.test("app/page"), true);
+  assert.equal(homeMap.chunks.test("app/map/page"), true);
+  assert.equal(homeMap.chunks.test("app/search/page"), false);
+  assert.equal(homeMap.chunks.test("app/map/layout"), false);
+  for (const options of [
+    { isServer: true, dev: false },
+    { isServer: false, dev: true },
+  ]) {
+    const groups: Record<string, unknown> = config.webpack(
+      { optimization: {} },
+      options,
+    ).optimization.splitChunks.cacheGroups;
+    assert.equal(groups.homeMap, undefined);
+    assert.equal(groups.layoutShared, undefined);
+  }
+});
+
+test("auth callback bypasses Serwist, including default routes and offline fallback", async (context) => {
+  const worker = await loadWorker(context);
+  await worker.install();
+  const before = worker.networkCalls.length;
+  for (const online of [true, false]) {
+    worker.setOnline(online);
+    for (const path of [
+      "/auth/callback",
+      "/auth/callback/?code=fixture",
+      "/auth/callback?code=fixture&next=/reset-password",
+    ]) {
+      for (const method of ["GET", "HEAD", "POST"]) {
+        assert.equal(await worker.intercepted(path, method), false);
+      }
+    }
+  }
+  assert.equal(worker.networkCalls.length, before);
+  worker.setOnline(true);
+  for (const path of [
+    "/auth/callback-extra",
+    "/api/auth/callback",
+    "/reset-password",
+    "https://other.example/auth/callback",
+  ]) {
+    assert.equal(await worker.intercepted(path), true);
+  }
 });
 
 test("actual worker installs only safe build resources and the public offline document", async (context) => {

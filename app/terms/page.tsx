@@ -12,11 +12,11 @@ import { useRouter } from "next/navigation";
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-[#F5F5F5] py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-muted/60 py-6 px-4">
+      <div className="reading-page">
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl text-center">
+            <CardTitle className="text-balance text-center text-2xl">
               Refill-spot 이용약관
             </CardTitle>
             <CardDescription className="text-center">
@@ -25,20 +25,16 @@ export default function TermsPage() {
           </CardHeader>
           <CardContent className="space-y-6">
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제1조 (목적)
-              </h2>
-              <p className="text-gray-700 leading-relaxed">
+              <h2>제1조 (목적)</h2>
+              <p className="text-foreground leading-relaxed">
                 본 이용약관은 "Refill-spot"(이하 "사이트")의 서비스의 이용조건과
                 운영에 관한 제반 사항 규정을 목적으로 합니다.
               </p>
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제2조 (용어의 정의)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제2조 (용어의 정의)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   본 약관에서 사용되는 주요한 용어의 정의는 다음과 같습니다.
                 </p>
@@ -72,10 +68,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제3조 (회사 정보 및 약관 외 준칙)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-4">
+              <h2>제3조 (회사 정보 및 약관 외 준칙)</h2>
+              <div className="text-foreground leading-relaxed space-y-4">
                 <div>
                   <h3 className="font-semibold mb-2">1. 회사 정보</h3>
                   <ul className="space-y-1">
@@ -95,10 +89,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제4조 (이용계약 체결)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제4조 (이용계약 체결)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 이용계약은 회원으로 등록하여 사이트를 이용하려는 자의 본
                   약관 내용에 대한 동의와 가입신청에 대하여 운영자의
@@ -113,10 +105,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제5조 (서비스 이용 신청)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제5조 (서비스 이용 신청)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 회원으로 등록하여 사이트를 이용하려는 이용자는 사이트에서
                   요청하는 제반정보를 제공해야 합니다.
@@ -141,10 +131,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제6조 (개인정보처리방침)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제6조 (개인정보처리방침)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   사이트 및 운영자는 회원가입 시 제공한 개인정보 중 비밀번호를
                   가지고 있지 않으며 이와 관련된 부분은 사이트의
@@ -172,10 +160,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제7조 (운영자의 의무)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제7조 (운영자의 의무)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 운영자는 이용회원으로부터 제기되는 의견이나 불만이
                   정당하다고 인정할 경우에는 가급적 빨리 처리하여야 합니다.
@@ -194,10 +180,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제8조 (회원의 의무)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제8조 (회원의 의무)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 회원은 본 약관에서 규정하는 사항과 운영자가 정한 제반 규정,
                   공지사항 및 운영정책 등 사이트가 공지하는 사항 및 관계 법령을
@@ -222,10 +206,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제9조 (서비스 이용 시간)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제9조 (서비스 이용 시간)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 서비스 이용 시간은 업무상 또는 기술상 특별한 지장이 없는 한
                   연중무휴 24시간을 원칙으로 합니다.
@@ -268,10 +250,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제10조 (서비스 이용 해지)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제10조 (서비스 이용 해지)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 회원이 사이트와의 이용계약을 해지하고자 하는 경우에는 회원
                   본인이 온라인을 통하여 등록해지 신청을 하여야 합니다. 한편,
@@ -287,10 +267,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제11조 (서비스 이용 제한)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제11조 (서비스 이용 제한)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   회원은 다음 각호에 해당하는 행위를 하여서는 아니 되며 해당
                   행위를 한 경우에 사이트는 회원의 서비스 이용 제한 및 적법한
@@ -322,10 +300,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제12조 (게시물의 관리)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제12조 (게시물의 관리)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 사이트의 게시물과 자료의 관리 및 운영의 책임은 운영자에게
                   있습니다. 운영자는 항상 불량 게시물 및 자료에 대하여
@@ -375,10 +351,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제13조 (게시물의 보관)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제13조 (게시물의 보관)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 사이트 운영자가 불가피한 사정으로 본 사이트를 중단하게 될
                   경우, 회원에게 사전 공지를 하고 게시물의 이전이 쉽도록 모든
@@ -393,10 +367,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제14조 (게시물에 대한 저작권)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제14조 (게시물에 대한 저작권)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 회원이 사이트 내에 게시한 게시물의 저작권은 게시한 회원에게
                   귀속됩니다. 또한 사이트는 게시자의 동의 없이 게시물을
@@ -416,10 +388,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제15조 (손해배상)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제15조 (손해배상)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 본 사이트의 발생한 모든 민, 형법상 책임은 회원 본인에게
                   1차적으로 있습니다.
@@ -433,10 +403,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제16조 (면책)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제16조 (면책)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 운영자는 회원이 사이트의 서비스 제공으로부터 기대되는
                   이익을 얻지 못하였거나 서비스 자료에 대한 취사선택 또는
@@ -488,10 +456,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제17조 (광고 및 마케팅 정책)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제17조 (광고 및 마케팅 정책)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>1. 광고 게재: 서비스 관련 광고를 게재할 수 있습니다.</p>
                 <p>
                   2. 마케팅 활용: 이용자는 회원가입 시 또는 서비스 이용 중
@@ -502,10 +468,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제18조 (공지 및 통지)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제18조 (공지 및 통지)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 운영자가 회원에게 통지하는 경우 다음 방법을 사용합니다:
                   홈페이지 공지사항, 이메일, 서비스 내 알림
@@ -522,10 +486,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제19조 (약관 개정)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제19조 (약관 개정)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 개정 사유: 법령 개정, 서비스 정책 변경, 중대한 서비스 개선
                   등 필요한 경우 본 약관을 개정할 수 있습니다.
@@ -543,10 +505,8 @@ export default function TermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제20조 (분쟁 해결)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제20조 (분쟁 해결)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   1. 이 약관과 관련하여 발생한 분쟁에 대해서는
                   서울중앙지방법원을 관할 법원으로 합니다.
@@ -559,11 +519,11 @@ export default function TermsPage() {
               </div>
             </section>
 
-            <div className="mt-8 p-6 bg-gray-50 rounded-lg">
-              <h3 className="text-lg font-semibold mb-4 text-[#FF5722]">
+            <div className="mt-6 p-6 bg-muted/50 rounded-lg">
+              <h3 className="text-xl font-semibold mb-4 text-primary">
                 사업자 정보
               </h3>
-              <div className="text-sm text-gray-600 space-y-1">
+              <div className="text-sm text-muted-foreground space-y-1">
                 <p>상호: Refill-spot</p>
                 <p>대표자: 이동휘</p>
                 <p>사업장 소재지: **</p>
@@ -572,8 +532,8 @@ export default function TermsPage() {
               </div>
             </div>
 
-            <div className="mt-8 p-4 bg-blue-50 rounded-lg">
-              <h3 className="text-lg font-semibold mb-2 text-blue-800">부칙</h3>
+            <div className="mt-6 p-4 bg-blue-50 rounded-lg">
+              <h3 className="text-xl font-semibold mb-2 text-blue-800">부칙</h3>
               <p className="text-sm text-blue-700">
                 이 약관은 2025년 7월 11일부터 시행합니다.
               </p>

@@ -9,36 +9,18 @@ import { create } from "zustand";
 import type { useStoreStore } from "../lib/store";
 import * as businessHours from "../lib/business-hours";
 import { getSafeReturnUrl } from "../lib/utils";
-import * as validations from "../lib/validations";
+import { parseCoordinates } from "../lib/coordinate-input";
 
 type StoreHook = typeof useStoreStore;
 type QueryResult = { data: any; error: unknown };
-type QueryCall = {
-  table: string;
-  operation: "select" | "insert" | "delete";
-  columns?: string;
-  filters: Array<[string, unknown]>;
-  signal?: AbortSignal;
-};
-type QueryPlan = {
-  table: string;
-  operation?: QueryCall["operation"];
+type PagePlan = {
+  method?: "GET" | "DELETE";
   result: QueryResult | Promise<QueryResult>;
   started?: () => void;
+  nextCursor?: number | null;
+  success?: boolean;
 };
-type QueryChain = {
-  select: (columns: string) => QueryChain;
-  eq: (column: string, value: unknown) => QueryChain;
-  in: (column: string, value: unknown) => QueryChain;
-  delete: () => QueryChain;
-  insert: () => QueryChain;
-  maybeSingle: () => QueryChain;
-  abortSignal: (signal: AbortSignal) => QueryChain;
-  then: (
-    onFulfilled: (result: QueryResult) => unknown,
-    onRejected: (error: unknown) => unknown,
-  ) => Promise<unknown>;
-};
+
 type ProfileQuery = {
   select: () => ProfileQuery;
   eq: () => ProfileQuery;
@@ -101,70 +83,56 @@ function loadModule(
 }
 
 function loadStore() {
-  const plans: QueryPlan[] = [];
-  const calls: QueryCall[] = [];
-  const supabase = {
-    from: (table: string) => {
-      const call: QueryCall = { table, operation: "select", filters: [] };
-      const query: QueryChain = {
-        select: (columns: string) => {
-          call.columns = columns;
-          return query;
+  const plans: PagePlan[] = [];
+  const calls: { url: string; owner: string; signal?: AbortSignal }[] = [];
+  const client = loadModule(
+    "lib/favorites-client.ts",
+    { zustand: { create } },
+    {
+      fetch: async (
+        url: string,
+        options: {
+          method?: string;
+          signal?: AbortSignal;
+          headers: Record<string, string>;
         },
-        eq: (column: string, value: unknown) => {
-          call.filters.push([column, value]);
-          return query;
-        },
-        in: (column: string, value: unknown) => {
-          call.filters.push([column, value]);
-          return query;
-        },
-        delete: () => {
-          call.operation = "delete";
-          return query;
-        },
-        insert: () => {
-          call.operation = "insert";
-          return query;
-        },
-        maybeSingle: () => query,
-        abortSignal: (signal: AbortSignal) => {
-          call.signal = signal;
-          return query;
-        },
-        then: (
-          onFulfilled: (result: QueryResult) => unknown,
-          onRejected: (error: unknown) => unknown,
-        ) => {
-          calls.push(call);
-          const plan = plans.shift();
-          assert.ok(plan, `Unplanned ${table} ${call.operation}`);
-          assert.equal(table, plan.table);
-          assert.equal(call.operation, plan.operation ?? "select");
-          plan.started?.();
-          // Deliberately ignore aborts: late responses must be harmless even without transport cancellation.
-          return Promise.resolve(plan.result).then(onFulfilled, onRejected);
-        },
-      };
-      return query;
+      ) => {
+        calls.push({
+          url,
+          owner: options.headers["X-Favorites-Owner"],
+          signal: options.signal,
+        });
+        const plan = plans.shift();
+        assert.ok(plan, `Unplanned ${url}`);
+        assert.equal(options.method ?? "GET", plan.method ?? "GET");
+        plan.started?.();
+        // Ignore aborts on purpose to exercise the request identity guards.
+        const result = await plan.result;
+        return {
+          ok: !result.error,
+          json: async () => ({
+            success: plan.success ?? !result.error,
+            error: result.error,
+            data: result.data,
+            nextCursor: plan.nextCursor ?? null,
+          }),
+        };
+      },
     },
-  };
+  );
   const unexpected = () => {
     throw new Error("Unrelated store action called");
   };
   const { useStoreStore: store } = loadModule("lib/store.ts", {
     zustand: { create },
-    "@/lib/validations": validations,
-    "@/lib/supabase/client": { supabaseBrowser: supabase },
+    "@/lib/coordinate-input": { parseCoordinates },
+    "@/lib/favorites-client": client,
     "@/lib/api-utils": {
       fetchAllStores: unexpected,
       fetchFilteredStores: unexpected,
     },
-    "@/lib/stores": {
-      mapStoreFromDb: (row: any) => ({ ...row }),
-    },
   }) as { useStoreStore: StoreHook };
-  return { store, plans, calls };
+  return { store, plans, calls, client };
 }
 
 function favoriteState(store: StoreHook) {
@@ -191,6 +159,19 @@ function savedStore(id: number, name = `Store ${id}`) {
   };
 }
 
+test("empty favorites take one API request with no client-side store lookup", async () => {
+  const { store, plans, calls } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  plans.push({ result: success([]) });
+  await store.getState().fetchFavorites("A");
+  assert.deepEqual(favoriteState(store).ids, []);
+  assert.equal(favoriteState(store).loaded, true);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    ["/api/favorites?view=cards"],
+  );
+});
+
 for (const staleOutcome of ["success", "error", "rejection"] as const) {
   for (const finishCurrentFirst of [false, true]) {
     test(`late A ${staleOutcome} cannot alter B state (${finishCurrentFirst ? "B finished" : "B loading"})`, async () => {
@@ -201,16 +182,13 @@ for (const staleOutcome of ["success", "error", "rejection"] as const) {
       const currentStarted = deferred<void>();
       plans.push(
         {
-          table: "favorites",
           result: old.promise,
           started: () => oldStarted.resolve(),
         },
         {
-          table: "favorites",
           result: current.promise,
           started: () => currentStarted.resolve(),
         },
-        { table: "stores", result: success([savedStore(2)]) },
       );
       store.getState().setFavoritesOwner("A");
       const requestA = store.getState().fetchFavorites("A");
@@ -220,7 +198,7 @@ for (const staleOutcome of ["success", "error", "rejection"] as const) {
       await currentStarted.promise;
       assert.equal(calls[0].signal?.aborted, true);
       if (finishCurrentFirst) {
-        current.resolve(success([{ store_id: 2 }]));
+        current.resolve(success([savedStore(2)]));
         await requestB;
       }
       const before = favoriteState(store);
@@ -230,18 +208,20 @@ for (const staleOutcome of ["success", "error", "rejection"] as const) {
         old.resolve(
           staleOutcome === "error"
             ? failure("late A error")
-            : success([{ store_id: 1 }]),
+            : success([savedStore(1)]),
         );
       }
       await requestA;
       assert.deepEqual(favoriteState(store), before);
       if (!finishCurrentFirst) {
-        current.resolve(success([{ store_id: 2 }]));
+        current.resolve(success([savedStore(2)]));
         await requestB;
       }
       assert.deepEqual(favoriteState(store).ids, [2]);
-      assert.equal(calls.filter((call) => call.table === "stores").length, 1);
-      assert.deepEqual(calls[1].filters, [["user_id", "B"]]);
+      assert.deepEqual(
+        calls.map((call) => call.owner),
+        ["A", "B"],
+      );
     });
   }
 }
@@ -250,21 +230,21 @@ for (const staleOutcome of [
   success([savedStore(1)]),
   failure("old details failed"),
 ]) {
-  test(`late store-details result cannot replay A after B loads (${staleOutcome.error ? "error" : "success"})`, async () => {
+  test(`late second page cannot replay A after B loads (${staleOutcome.error ? "error" : "success"})`, async () => {
     const { store, plans } = loadStore();
     const oldDetails = deferred<QueryResult>();
     const started = deferred<void>();
     plans.push(
-      { table: "favorites", result: success([{ store_id: 1 }]) },
+      { nextCursor: 20, result: success([savedStore(9)]) },
       {
-        table: "stores",
         result: oldDetails.promise,
         started: () => started.resolve(),
       },
-      { table: "favorites", result: success([]) },
+      { result: success([]) },
     );
     store.getState().setFavoritesOwner("A");
-    const requestA = store.getState().fetchFavorites("A");
+    await store.getState().fetchFavorites("A");
+    const requestA = store.getState().fetchFavorites("A", "more");
     await started.promise;
     store.getState().setFavoritesOwner("B");
     await store.getState().fetchFavorites("B");
@@ -281,11 +261,10 @@ test("late A success cannot clear B load failure or publish an empty success", a
   const started = deferred<void>();
   plans.push(
     {
-      table: "favorites",
       result: old.promise,
       started: () => started.resolve(),
     },
-    { table: "favorites", result: failure("B failed") },
+    { result: failure("B failed") },
   );
   store.getState().setFavoritesOwner("A");
   const requestA = store.getState().fetchFavorites("A");
@@ -293,7 +272,7 @@ test("late A success cannot clear B load failure or publish an empty success", a
   store.getState().setFavoritesOwner("B");
   await store.getState().fetchFavorites("B");
   const before = favoriteState(store);
-  assert.equal(before.error, "B failed");
+  assert.ok(before.error);
   old.resolve(success([]));
   await requestA;
   assert.deepEqual(favoriteState(store), before);
@@ -306,11 +285,10 @@ for (const changeOwner of [false, true]) {
     const started = deferred<void>();
     plans.push(
       {
-        table: "favorites",
         result: old.promise,
         started: () => started.resolve(),
       },
-      { table: "favorites", result: success([]) },
+      { result: success([]) },
     );
     store.getState().setFavoritesOwner("A");
     const oldRequest = store.getState().fetchFavorites("A");
@@ -319,7 +297,7 @@ for (const changeOwner of [false, true]) {
       store.getState().setFavoritesOwner("B");
       store.getState().setFavoritesOwner("A");
     }
-    await store.getState().fetchFavorites("A");
+    await store.getState().fetchFavorites("A", "retry");
     const before = favoriteState(store);
     old.resolve(failure("obsolete request"));
     await oldRequest;
@@ -329,16 +307,12 @@ for (const changeOwner of [false, true]) {
 
 test("logout clears cached favorites and invalidates pending results without permitting stale fetches", async () => {
   const { store, plans, calls } = loadStore();
-  plans.push(
-    { table: "favorites", result: success([{ store_id: 1 }]) },
-    { table: "stores", result: success([savedStore(1)]) },
-  );
+  plans.push({ result: success([savedStore(1)]) });
   store.getState().setFavoritesOwner("A");
   await store.getState().fetchFavorites("A");
   const late = deferred<QueryResult>();
   const started = deferred<void>();
   plans.push({
-    table: "favorites",
     result: late.promise,
     started: () => started.resolve(),
   });
@@ -351,142 +325,173 @@ test("logout clears cached favorites and invalidates pending results without per
   assert.equal(loggedOut.loading, false);
   assert.equal(loggedOut.loaded, false);
   assert.equal(loggedOut.error, null);
-  assert.equal(calls[2].signal?.aborted, true);
-  late.resolve(success([{ store_id: 1 }]));
+  assert.equal(calls[1].signal?.aborted, true);
+  late.resolve(success([savedStore(1)]));
   await pending;
   await store.getState().fetchFavorites("A");
   assert.deepEqual(favoriteState(store), loggedOut);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
 });
 
 test("load failures remain distinct from a successfully loaded empty list and retry clears error", async () => {
   const { store, plans } = loadStore();
   store.getState().setFavoritesOwner("A");
   for (const result of [failure("cannot load favorites"), success(null)]) {
-    plans.push({ table: "favorites", result });
+    plans.push({ result });
     await store.getState().fetchFavorites("A");
     assert.equal(store.getState().favoritesLoading, false);
     assert.equal(store.getState().favoritesLoaded, false);
     assert.ok(store.getState().favoritesError);
   }
-  plans.push(
-    { table: "favorites", result: success([{ store_id: 1 }]) },
-    { table: "stores", result: success(null) },
-  );
+  plans.push({ result: success([{ store_id: 1 }]) });
   await store.getState().fetchFavorites("A");
   assert.ok(store.getState().favoritesError);
-  plans.push({ table: "favorites", result: success([]) });
+  plans.push({ result: success([]) });
   await store.getState().fetchFavorites("A");
   assert.equal(store.getState().favoritesLoaded, true);
   assert.equal(store.getState().favoritesError, null);
   assert.deepEqual(favoriteState(store).ids, []);
 });
 
-for (const operation of ["select", "delete", "insert"] as const) {
-  test(`${operation} errors propagate to the actual toggleFavorite caller`, async () => {
+test("concurrent reads are shared and failed pagination preserves cards and cursor for retry", async () => {
+  const { store, plans, calls } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  plans.push({ result: success([savedStore(4)]), nextCursor: 36 });
+  const first = store.getState().fetchFavorites("A");
+  const second = store.getState().fetchFavorites("A");
+  assert.equal(first, second);
+  await first;
+  plans.push({ result: failure("retry") });
+  await store.getState().fetchFavorites("A", "more");
+  assert.equal(store.getState().favoritesNextCursor, 36);
+  assert.ok(store.getState().favoritesError);
+  assert.deepEqual(favoriteState(store).ids, [4]);
+  plans.push({ result: success([savedStore(4), savedStore(2)]) });
+  await store.getState().fetchFavorites("A", "more");
+  assert.equal(store.getState().favoritesNextCursor, null);
+  assert.equal(store.getState().favoritesError, null);
+  assert.deepEqual(favoriteState(store).ids, [4, 2]);
+  await store.getState().fetchFavorites("A", "more");
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [
+      "/api/favorites?view=cards",
+      "/api/favorites?view=cards&before=36",
+      "/api/favorites?view=cards&before=36",
+    ],
+  );
+});
+
+test("only an acknowledged deletion removes the saved store and the cached heart", async () => {
+  const { store, plans, calls, client } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  client.setSaved("A", 1, true);
+  plans.push({ result: success([savedStore(1), savedStore(2)]) });
+  await store.getState().fetchFavorites("A");
+  for (const result of [failure("denied"), success(null)]) {
+    plans.push({ method: "DELETE", result, success: false });
+    await assert.rejects(store.getState().removeFavorite(1, "A"));
+    assert.deepEqual(favoriteState(store).ids, [1, 2]);
+    assert.equal(client.useFavoriteIds.getState().storeIds.has(1), true);
+  }
+  const deletion = deferred<QueryResult>();
+  plans.push({ method: "DELETE", result: deletion.promise });
+  const remove = store.getState().removeFavorite(1, "A");
+  assert.equal(await store.getState().removeFavorite(1, "A"), false);
+  assert.deepEqual(favoriteState(store).ids, [1, 2]);
+  deletion.resolve(success(null));
+  assert.equal(await remove, true);
+  assert.deepEqual(favoriteState(store).ids, [2]);
+  assert.equal(client.useFavoriteIds.getState().storeIds.has(1), false);
+  assert.equal(calls.length, 4);
+  assert.ok(
+    calls
+      .slice(1)
+      .every(
+        (call) =>
+          call.url === "/api/favorites?store_id=1" && call.owner === "A",
+      ),
+  );
+});
+
+test("a card reload in flight cannot restore a successfully deleted favorite", async () => {
+  const { store, plans, calls } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  const pending = deferred<QueryResult>();
+  plans.push(
+    { result: success([savedStore(1)]) },
+    { result: pending.promise },
+    { method: "DELETE", result: success(null) },
+  );
+  await store.getState().fetchFavorites("A");
+  const loading = store.getState().fetchFavorites("A");
+  await store.getState().removeFavorite(1, "A");
+  assert.equal(calls[1].signal?.aborted, true);
+  pending.resolve(success([savedStore(1)]));
+  await loading;
+  assert.deepEqual(favoriteState(store).ids, []);
+  assert.equal(favoriteState(store).loading, false);
+});
+
+test("deleting during a first-page refresh keeps the last committed pagination cursor", async () => {
+  const { store, plans, calls } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  const firstPage = Array.from({ length: 100 }, (_, i) => savedStore(i + 1));
+  const deletion = deferred<QueryResult>();
+  const refresh = deferred<QueryResult>();
+  plans.push(
+    { result: success(firstPage), nextCursor: 36 },
+    { method: "DELETE", result: deletion.promise },
+    { result: refresh.promise, nextCursor: 35 },
+    { result: success([savedStore(101)]) },
+  );
+  await store.getState().fetchFavorites("A");
+  const removing = store.getState().removeFavorite(10, "A");
+  const loading = store.getState().fetchFavorites("A");
+  deletion.resolve(success(null));
+  assert.equal(await removing, true);
+  assert.equal(calls[2].signal?.aborted, true);
+  refresh.resolve(success(firstPage));
+  await loading;
+  assert.equal(store.getState().favoritesNextCursor, 36);
+  assert.equal(store.getState().favorites.length, 99);
+  assert.match(text(loadPage(store, "A").render()), /즐겨찾기 더 보기/);
+  await store.getState().fetchFavorites("A", "more");
+  assert.equal(calls[3].url, "/api/favorites?view=cards&before=36");
+  assert.equal(calls.length, 4);
+  assert.equal(store.getState().favoritesNextCursor, null);
+  assert.equal(favoriteState(store).ids.includes(10), false);
+  assert.equal(favoriteState(store).ids.at(-1), 101);
+});
+
+for (const restore of [true, false]) {
+  test(`a late removal cannot change the next session (restore A: ${restore})`, async () => {
     const { store, plans, calls } = loadStore();
     store.getState().setFavoritesOwner("A");
-    const error = new Error(`${operation} rejected`);
-    if (operation !== "select") {
-      plans.push({
-        table: "favorites",
-        result: success(operation === "delete" ? { id: 7 } : null),
-      });
-    }
-    plans.push({
-      table: "favorites",
-      operation,
-      result: { data: null, error },
-    });
     await assert.rejects(
-      store.getState().toggleFavorite(1, "A"),
-      (caught) => caught === error,
+      store.getState().removeFavorite(1, "B"),
+      /로그인이 필요합니다/,
     );
-    assert.equal(calls.length, operation === "select" ? 1 : 2);
-    assert.equal(store.getState().favoritesLoading, false);
+    assert.equal(calls.length, 0);
+    const deletion = deferred<QueryResult>();
+    plans.push(
+      { method: "DELETE", result: deletion.promise },
+      { result: success([savedStore(1)]) },
+    );
+    const mutation = store.getState().removeFavorite(1, "A");
+    const rejected = assert.rejects(mutation, /사용자가 변경되었습니다/);
+    store.getState().setFavoritesOwner("B");
+    if (restore) {
+      store.getState().setFavoritesOwner("A");
+    }
+    await store.getState().fetchFavorites(restore ? "A" : "B");
+    const before = favoriteState(store);
+    deletion.resolve(success(null));
+    await rejected;
+    assert.deepEqual(favoriteState(store), before);
+    assert.equal(calls.length, 2);
   });
 }
-
-test("successful mutation waits for favorites refresh rather than reporting before it settles", async () => {
-  const { store, plans } = loadStore();
-  const refresh = deferred<QueryResult>();
-  const started = deferred<void>();
-  plans.push(
-    { table: "favorites", result: success({ id: 7 }) },
-    { table: "favorites", operation: "delete", result: success(null) },
-    {
-      table: "favorites",
-      result: refresh.promise,
-      started: () => started.resolve(),
-    },
-  );
-  store.getState().setFavoritesOwner("A");
-  let settled = false;
-  const mutation = store
-    .getState()
-    .toggleFavorite(1, "A")
-    .then(() => {
-      settled = true;
-    });
-  await started.promise;
-  assert.equal(settled, false);
-  assert.equal(store.getState().favoritesLoading, true);
-  refresh.resolve(success([]));
-  await mutation;
-  assert.equal(settled, true);
-  assert.equal(store.getState().favoritesLoaded, true);
-});
-
-test("account changes during mutation lookup prevent a write and mismatched callers cannot query", async () => {
-  const { store, plans, calls } = loadStore();
-  const lookup = deferred<QueryResult>();
-  const started = deferred<void>();
-  plans.push({
-    table: "favorites",
-    result: lookup.promise,
-    started: () => started.resolve(),
-  });
-  store.getState().setFavoritesOwner("A");
-  const mutation = store.getState().toggleFavorite(1, "A");
-  const rejection = assert.rejects(mutation, /사용자가 변경되었습니다/);
-  await started.promise;
-  store.getState().setFavoritesOwner("B");
-  store.getState().setFavoritesOwner("A");
-  lookup.resolve(success({ id: 7 }));
-  await rejection;
-  await assert.rejects(
-    store.getState().toggleFavorite(1, "B"),
-    /로그인이 필요합니다/,
-  );
-  assert.equal(calls.length, 1);
-});
-
-test("late completed mutation cannot refresh or change the next account", async () => {
-  const { store, plans, calls } = loadStore();
-  const deletion = deferred<QueryResult>();
-  const started = deferred<void>();
-  plans.push(
-    { table: "favorites", result: success({ id: 7 }) },
-    {
-      table: "favorites",
-      operation: "delete",
-      result: deletion.promise,
-      started: () => started.resolve(),
-    },
-    { table: "favorites", result: success([]) },
-  );
-  store.getState().setFavoritesOwner("A");
-  const mutation = store.getState().toggleFavorite(1, "A");
-  const rejection = assert.rejects(mutation, /사용자가 변경되었습니다/);
-  await started.promise;
-  store.getState().setFavoritesOwner("B");
-  await store.getState().fetchFavorites("B");
-  const before = favoriteState(store);
-  deletion.resolve(success(null));
-  await rejection;
-  assert.deepEqual(favoriteState(store), before);
-  assert.equal(calls.length, 3);
-});
 
 const jsxRuntime = {
   jsx: (type: unknown, props: Record<string, any>) => ({ type, props }),
@@ -552,7 +557,7 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
     "@/hooks/use-pwa-detection": {
       usePWADetection: () => ({ navigateConditionally: () => {} }),
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/lib/store": {
       useStoreStore: Object.assign(() => store.getState(), {
         getState: store.getState,
@@ -560,7 +565,6 @@ function loadPage(store: StoreHook, userId: string | null, loading = false) {
     },
     "@/lib/image-utils": { shouldBeUnoptimized: () => false },
     "@/lib/business-hours": businessHours,
-    "@/hooks/use-favorites": { invalidateFavorites() {} },
   };
   for (const [id, names] of [
     ["@/components/external-ratings", ["ExternalRatings"]],
@@ -643,6 +647,55 @@ test("favorites card labels mixed menus neutrally and shows only structured hour
   }
 });
 
+test("card review counts distinguish confirmed zero and unavailable summaries", () => {
+  const { store } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  store.setState({
+    favoritesLoaded: true,
+    favorites: [
+      { ...savedStore(1), avgRating: 4.6, reviewCount: 10001 },
+      { ...savedStore(2), reviewCount: 0 },
+      savedStore(3),
+    ] as any,
+  });
+  const content = text(loadPage(store, "A").render());
+  assert.match(content, /자체 평점 4.6 · 리뷰 10001개/);
+  assert.match(content, /아직 작성된 자체 리뷰가 없습니다/);
+  assert.match(content, /자체 리뷰 정보 없음/);
+});
+
+test("the more button keeps previous cards through failure and retries the same cursor", async () => {
+  const { store, plans, calls } = loadStore();
+  store.getState().setFavoritesOwner("A");
+  plans.push({ result: success([savedStore(8)]), nextCursor: 42 });
+  await store.getState().fetchFavorites("A");
+  const page = loadPage(store, "A");
+  const button = (label: string) => {
+    const found = elements(page.render()).find(
+      (item) => item.type === "Button" && text(item) === label,
+    );
+    assert.ok(found);
+    return found.props;
+  };
+  const pending = deferred<QueryResult>();
+  plans.push({ result: pending.promise });
+  const more = button("즐겨찾기 더 보기").onClick();
+  assert.equal(button("불러오는 중").disabled, true);
+  assert.match(text(page.render()), /Store 8/);
+  pending.resolve(failure("no access"));
+  await more;
+  assert.match(
+    text(page.render()),
+    /Store 8.*다음 즐겨찾기를 불러오지 못했습니다/,
+  );
+  plans.push({ result: success([savedStore(7)]) });
+  await button("다시 시도").onClick();
+  assert.equal(calls[1].url, "/api/favorites?view=cards&before=42");
+  assert.equal(calls[1].url, calls[2].url);
+  assert.match(text(page.render()), /Store 8.*Store 7/);
+  assert.doesNotMatch(text(page.render()), /즐겨찾기 더 보기|다시 시도/);
+});
+
 test("favorites page hides unauthenticated, loading and mismatched-owner cached data before redirect", () => {
   const { store } = loadStore();
   store.setState({
@@ -675,7 +728,7 @@ test("favorites page hides unauthenticated, loading and mismatched-owner cached 
 test("favorites page renders load error with retry rather than a false empty result", async () => {
   const { store, plans } = loadStore();
   store.getState().setFavoritesOwner("A");
-  plans.push({ table: "favorites", result: failure("private DB error") });
+  plans.push({ result: failure("private DB error") });
   await store.getState().fetchFavorites("A");
   const page = loadPage(store, "A");
   const tree = page.render();
@@ -687,7 +740,7 @@ test("favorites page renders load error with retry rather than a false empty res
     (item) => item.type === "Button" && text(item) === "다시 시도",
   );
   assert.ok(retry);
-  plans.push({ table: "favorites", result: success([]) });
+  plans.push({ result: success([]) });
   await retry.props.onClick();
   assert.match(text(page.render()), /저장된 즐겨찾기가 없습니다/);
 });
@@ -702,7 +755,7 @@ test("batched invalidation and same-account restoration trigger a new load inste
   store.getState().setFavoritesOwner("A");
   page.render();
   assert.equal(page.effects.length, 2);
-  plans.push({ table: "favorites", result: success([]) });
+  plans.push({ result: success([]) });
   page.effects[1]();
   await setImmediate();
   assert.equal(store.getState().favoritesLoaded, true);
@@ -711,19 +764,15 @@ test("batched invalidation and same-account restoration trigger a new load inste
 
 test("failed delete produces only an error toast, never a success toast", async () => {
   const { store, plans } = loadStore();
+  store.getState().setFavoritesOwner("A");
   store.setState({
-    favoritesOwnerId: "A",
     favoritesLoaded: true,
     favorites: [savedStore(1)] as any,
   });
-  plans.push(
-    { table: "favorites", result: success({ id: 7 }) },
-    {
-      table: "favorites",
-      operation: "delete",
-      result: failure("delete denied"),
-    },
-  );
+  plans.push({
+    method: "DELETE",
+    result: failure("delete denied"),
+  });
   const page = loadPage(store, "A");
   const remove = elements(page.render()).find(
     (item) => item.type === "AlertDialogAction",
@@ -741,15 +790,11 @@ test("late delete from the previous account cannot toast or refresh the new acco
   const started = deferred<void>();
   store.getState().setFavoritesOwner("A");
   store.setState({ favoritesLoaded: true, favorites: [savedStore(1)] as any });
-  plans.push(
-    { table: "favorites", result: success({ id: 7 }) },
-    {
-      table: "favorites",
-      operation: "delete",
-      result: deletion.promise,
-      started: () => started.resolve(),
-    },
-  );
+  plans.push({
+    method: "DELETE",
+    result: deletion.promise,
+    started: () => started.resolve(),
+  });
   const page = loadPage(store, "A");
   const remove = elements(page.render()).find(
     (item) => item.type === "AlertDialogAction",
@@ -848,7 +893,7 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
         }
       },
     },
-    "@/components/ui/use-toast": { useToast: () => ({ toast: () => {} }) },
+    "@/components/ui/use-toast": { toast: () => {} },
     "@/lib/logger": { authLogger: { error: () => {}, debug: () => {} } },
     "@/lib/store": { useStoreStore: store },
     "@/lib/supabase/client": { supabaseBrowser: supabase },
@@ -919,24 +964,28 @@ function loadAuth(store: StoreHook, url = "https://test.invalid/favorites") {
   };
 }
 
-test("Google login from localhost requests a callback on the same port and preserves the original store", async () => {
-  const { store } = loadStore();
-  const destination = "/store/2087?tab=reviews";
-  const auth = loadAuth(
-    store,
-    `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
-  );
-  await auth.render().signInWithGoogle();
-  assert.equal(auth.oauthRequests.length, 1);
-  const [request] = auth.oauthRequests;
-  assert.equal(request.provider, "google");
-  const redirect = new URL(request.options.redirectTo);
-  assert.equal(
-    redirect.origin + redirect.pathname,
-    "http://localhost:3100/auth/callback",
-  );
-  assert.equal(redirect.searchParams.get("returnUrl"), destination);
-});
+for (const provider of ["google", "kakao"] as const) {
+  test(`${provider} login keeps the local callback port and original store`, async () => {
+    const { store } = loadStore();
+    const destination = "/store/2087?tab=reviews";
+    const auth = loadAuth(
+      store,
+      `http://localhost:3100/login?returnUrl=${encodeURIComponent(destination)}`,
+    );
+    const { signInWithGoogle, signInWithKakao } = auth.render();
+    const signIn = provider === "google" ? signInWithGoogle : signInWithKakao;
+    await signIn();
+    assert.equal(auth.oauthRequests.length, 1);
+    const [request] = auth.oauthRequests;
+    assert.equal(request.provider, provider);
+    const redirect = new URL(request.options.redirectTo);
+    assert.equal(
+      redirect.origin + redirect.pathname,
+      "http://localhost:3100/auth/callback",
+    );
+    assert.equal(redirect.searchParams.get("returnUrl"), destination);
+  });
+}
 
 test("AuthContext clears favorites before publishing changed/null user and before signout resolves", async () => {
   const { store } = loadStore();
@@ -1018,7 +1067,6 @@ test("SIGNED_OUT event invalidates cached and in-flight favorites before publish
   const late = deferred<QueryResult>();
   const started = deferred<void>();
   plans.push({
-    table: "favorites",
     result: late.promise,
     started: () => started.resolve(),
   });

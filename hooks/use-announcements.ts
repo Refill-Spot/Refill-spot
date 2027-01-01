@@ -1,6 +1,6 @@
 "use client";
 
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useTranslation } from "@/hooks/use-translation";
 import {
   Announcement,
@@ -38,7 +38,6 @@ export function useAnnouncements(
   const [params, setParams] = useState<GetAnnouncementsParams>(
     initialParams || { page: 1, limit: 10 }
   );
-  const { toast } = useToast();
   const { t } = useTranslation();
   const isFetching = useRef(false);
   const isInitialMount = useRef(true);
@@ -96,7 +95,7 @@ export function useAnnouncements(
       isFetching.current = false;
       isInitialMount.current = false;
     }
-  }, [params, toast]);
+  }, [params]);
 
   const refetch = useCallback(() => {
     fetchAnnouncements();
@@ -136,7 +135,6 @@ export function useAnnouncement(id: string): UseAnnouncementState & {
     error: null,
   });
 
-  const { toast } = useToast();
   const { t } = useTranslation();
   const isFetching = useRef(false);
 
@@ -192,7 +190,7 @@ export function useAnnouncement(id: string): UseAnnouncementState & {
     } finally {
       isFetching.current = false;
     }
-  }, [id, toast]);
+  }, [id]);
 
   const refetch = useCallback(() => {
     fetchAnnouncement();
@@ -221,7 +219,6 @@ export function useAnnouncementMutations(): UseAnnouncementMutationsState & {
     error: null,
   });
 
-  const { toast } = useToast();
   const { t } = useTranslation();
 
   const createAnnouncement = useCallback(
@@ -272,7 +269,7 @@ export function useAnnouncementMutations(): UseAnnouncementMutationsState & {
         setState((prev) => ({ ...prev, creating: false }));
       }
     },
-    [toast]
+    []
   );
 
   const updateAnnouncement = useCallback(
@@ -325,7 +322,7 @@ export function useAnnouncementMutations(): UseAnnouncementMutationsState & {
         setState((prev) => ({ ...prev, updating: false }));
       }
     },
-    [toast]
+    []
   );
 
   const deleteAnnouncement = useCallback(
@@ -373,7 +370,7 @@ export function useAnnouncementMutations(): UseAnnouncementMutationsState & {
         setState((prev) => ({ ...prev, deleting: false }));
       }
     },
-    [toast]
+    []
   );
 
   return {

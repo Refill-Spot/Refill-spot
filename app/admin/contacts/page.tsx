@@ -18,7 +18,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import {
   ArrowLeft,
   Search,
@@ -57,7 +57,7 @@ const statusMap = {
     color: "bg-green-100 text-green-800",
     icon: CheckCircle,
   },
-  closed: { label: "종료", color: "bg-gray-100 text-gray-800", icon: XCircle },
+  closed: { label: "종료", color: "bg-muted text-foreground", icon: XCircle },
 };
 
 const typeMap = {
@@ -68,7 +68,6 @@ const typeMap = {
 
 export default function AdminContactsPage() {
   const router = useRouter();
-  const { toast } = useToast();
   const { user, loading: authLoading } = useAuth();
   const userId = user?.id;
 
@@ -132,7 +131,7 @@ export default function AdminContactsPage() {
     } finally {
       setLoading(false);
     }
-  }, [pagination.page, pagination.limit, filters.status, filters.type, toast]);
+  }, [pagination.page, pagination.limit, filters.status, filters.type]);
 
   const updateContactStatus = useCallback(
     async (contactId: number, status: string) => {
@@ -178,7 +177,7 @@ export default function AdminContactsPage() {
         });
       }
     },
-    [fetchContacts, toast],
+    [fetchContacts],
   );
 
   // 관리자 권한 확인
@@ -235,10 +234,10 @@ export default function AdminContactsPage() {
   // 로딩 중이거나 관리자가 아닌 경우
   if (isAdminChecking) {
     return (
-      <div className="min-h-screen bg-[#F5F5F5] flex items-center justify-center">
+      <div className="min-h-screen bg-muted/60 flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin w-8 h-8 border-2 border-[#FF5722] border-t-transparent rounded-full mx-auto mb-4"></div>
-          <p className="text-gray-600">권한을 확인하는 중...</p>
+          <div className="animate-spin w-8 h-8 border-2 border-primary border-t-transparent rounded-full mx-auto mb-4"></div>
+          <p className="text-muted-foreground">권한을 확인하는 중...</p>
         </div>
       </div>
     );
@@ -249,20 +248,21 @@ export default function AdminContactsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F5F5]">
+    <div className="min-h-screen bg-muted/60">
       {/* 헤더 */}
-      <div className="bg-white border-b border-gray-200 sticky top-0 z-10">
+      <div className="bg-card border-b border-border sticky top-0 z-10">
         <div className="max-w-7xl mx-auto px-4 py-4">
           <div className="flex items-center gap-4">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => router.back()}
+              aria-label="이전 페이지로 돌아가기"
               className="p-2"
             >
               <ArrowLeft className="w-5 h-5" />
             </Button>
-            <h1 className="text-lg font-semibold text-gray-900">
+            <h1 className="text-xl font-semibold text-foreground">
               문의사항 관리
             </h1>
             <div className="ml-auto flex gap-2">
@@ -287,16 +287,16 @@ export default function AdminContactsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-2 gap-3 max-md:[&>:last-child]:col-span-2 md:grid-cols-3">
                   <div>
-                    <Label>상태</Label>
+                    <Label htmlFor="contact-status">상태</Label>
                     <Select
                       value={filters.status}
                       onValueChange={(value) =>
                         handleFilterChange("status", value)
                       }
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="contact-status">
                         <SelectValue placeholder="전체" />
                       </SelectTrigger>
                       <SelectContent>
@@ -309,14 +309,14 @@ export default function AdminContactsPage() {
                     </Select>
                   </div>
                   <div>
-                    <Label>유형</Label>
+                    <Label htmlFor="contact-type">유형</Label>
                     <Select
                       value={filters.type}
                       onValueChange={(value) =>
                         handleFilterChange("type", value)
                       }
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="contact-type">
                         <SelectValue placeholder="전체" />
                       </SelectTrigger>
                       <SelectContent>
@@ -330,10 +330,11 @@ export default function AdminContactsPage() {
                     </Select>
                   </div>
                   <div>
-                    <Label>검색</Label>
+                    <Label htmlFor="contact-query">검색</Label>
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
                       <Input
+                        id="contact-query"
                         placeholder="이름, 이메일 검색"
                         value={filters.search}
                         onChange={(e) =>
@@ -353,14 +354,14 @@ export default function AdminContactsPage() {
             {/* 문의사항 리스트 */}
             <div className="space-y-3">
               {loading ? (
-                <div className="text-center py-8">
-                  <div className="animate-spin w-6 h-6 border-2 border-[#FF5722] border-t-transparent rounded-full mx-auto"></div>
-                  <p className="mt-2 text-gray-500">로딩중...</p>
+                <div className="text-center py-6">
+                  <div className="animate-spin w-6 h-6 border-2 border-primary border-t-transparent rounded-full mx-auto"></div>
+                  <p className="mt-2 text-muted-foreground">로딩중...</p>
                 </div>
               ) : contacts.length === 0 ? (
                 <Card>
-                  <CardContent className="text-center py-8">
-                    <p className="text-gray-500">문의사항이 없습니다.</p>
+                  <CardContent className="text-center py-6">
+                    <p className="text-muted-foreground">문의사항이 없습니다.</p>
                   </CardContent>
                 </Card>
               ) : (
@@ -375,16 +376,16 @@ export default function AdminContactsPage() {
                       key={contact.id}
                       className={`cursor-pointer transition-all hover:shadow-md ${
                         selectedContact?.id === contact.id
-                          ? "ring-2 ring-[#FF5722]"
+                          ? "ring-2 ring-primary"
                           : ""
                       }`}
                       onClick={() => setSelectedContact(contact)}
                     >
                       <CardContent className="p-4">
-                        <div className="flex items-start justify-between">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div className="flex-1">
                             <div className="flex items-center gap-2 mb-2">
-                              <TypeIcon className="w-4 h-4 text-[#FF5722]" />
+                              <TypeIcon className="w-4 h-4 text-primary" />
                               <span className="font-medium">
                                 {typeInfo.label}
                               </span>
@@ -393,23 +394,23 @@ export default function AdminContactsPage() {
                                 {statusInfo.label}
                               </Badge>
                             </div>
-                            <h3 className="font-semibold text-gray-900 mb-1">
+                            <h3 className="font-semibold text-foreground mb-1">
                               {contact.name}
                             </h3>
-                            <p className="text-sm text-gray-600 mb-2">
+                            <p className="text-sm text-muted-foreground mb-2">
                               {contact.email}
                             </p>
-                            <p className="text-sm text-gray-700 line-clamp-2">
+                            <p className="text-sm leading-relaxed text-foreground">
                               {contact.message}
                             </p>
                             {contact.store_name && (
-                              <p className="text-sm text-[#FF5722] mt-1">
+                              <p className="text-sm text-primary mt-1">
                                 가게: {contact.store_name}
                               </p>
                             )}
                           </div>
-                          <div className="text-right">
-                            <p className="text-xs text-gray-500">
+                          <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-end">
+                            <p className="text-xs text-muted-foreground">
                               {formatDate(contact.created_at)}
                             </p>
                             <Button
@@ -419,7 +420,7 @@ export default function AdminContactsPage() {
                                 e.stopPropagation();
                                 setSelectedContact(contact);
                               }}
-                              className="mt-2"
+                              aria-label={contact.name + " 문의 상세 보기"}
                             >
                               <Eye className="w-4 h-4" />
                             </Button>
@@ -478,14 +479,14 @@ export default function AdminContactsPage() {
                     <div className="flex items-center gap-2 mt-1">
                       {(() => {
                         const TypeIcon = typeMap[selectedContact.type].icon;
-                        return <TypeIcon className="w-4 h-4 text-[#FF5722]" />;
+                        return <TypeIcon className="w-4 h-4 text-primary" />;
                       })()}
                       <span>{typeMap[selectedContact.type].label}</span>
                     </div>
                   </div>
 
                   <div>
-                    <Label className="text-sm font-medium">상태</Label>
+                    <Label htmlFor="detail-status" className="text-sm font-medium">상태</Label>
                     <div className="mt-2">
                       <Select
                         value={selectedContact.status}
@@ -493,7 +494,7 @@ export default function AdminContactsPage() {
                           updateContactStatus(selectedContact.id, value)
                         }
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="detail-status">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -510,16 +511,16 @@ export default function AdminContactsPage() {
                     <Label className="text-sm font-medium">연락처 정보</Label>
                     <div className="space-y-2 mt-2">
                       <div className="flex items-center gap-2">
-                        <User className="w-4 h-4 text-gray-500" />
+                        <User className="w-4 h-4 text-muted-foreground" />
                         <span className="text-sm">{selectedContact.name}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Mail className="w-4 h-4 text-gray-500" />
+                        <Mail className="w-4 h-4 text-muted-foreground" />
                         <span className="text-sm">{selectedContact.email}</span>
                       </div>
                       {selectedContact.phone && (
                         <div className="flex items-center gap-2">
-                          <Phone className="w-4 h-4 text-gray-500" />
+                          <Phone className="w-4 h-4 text-muted-foreground" />
                           <span className="text-sm">
                             {selectedContact.phone}
                           </span>
@@ -533,14 +534,14 @@ export default function AdminContactsPage() {
                       <Label className="text-sm font-medium">가게 정보</Label>
                       <div className="space-y-2 mt-2">
                         <div className="flex items-center gap-2">
-                          <Store className="w-4 h-4 text-gray-500" />
+                          <Store className="w-4 h-4 text-muted-foreground" />
                           <span className="text-sm">
                             {selectedContact.store_name}
                           </span>
                         </div>
                         {selectedContact.store_address && (
                           <div className="flex items-center gap-2">
-                            <MapPin className="w-4 h-4 text-gray-500" />
+                            <MapPin className="w-4 h-4 text-muted-foreground" />
                             <span className="text-sm">
                               {selectedContact.store_address}
                             </span>
@@ -552,14 +553,14 @@ export default function AdminContactsPage() {
 
                   <div>
                     <Label className="text-sm font-medium">문의 내용</Label>
-                    <div className="mt-2 p-3 bg-gray-50 rounded-md">
-                      <p className="text-sm text-gray-700 whitespace-pre-wrap">
+                    <div className="mt-2 p-3 bg-muted/50 rounded-md">
+                      <p className="text-sm text-foreground whitespace-pre-wrap">
                         {selectedContact.message}
                       </p>
                     </div>
                   </div>
 
-                  <div className="text-xs text-gray-500 pt-2 border-t">
+                  <div className="text-xs text-muted-foreground pt-2 border-t">
                     <p>접수: {formatDate(selectedContact.created_at)}</p>
                     <p>수정: {formatDate(selectedContact.updated_at)}</p>
                   </div>
@@ -567,9 +568,9 @@ export default function AdminContactsPage() {
               </Card>
             ) : (
               <Card>
-                <CardContent className="text-center py-8">
+                <CardContent className="text-center py-6">
                   <MessageSquare className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-                  <p className="text-gray-500">
+                  <p className="text-muted-foreground">
                     문의사항을 선택하여 상세 정보를 확인하세요.
                   </p>
                 </CardContent>

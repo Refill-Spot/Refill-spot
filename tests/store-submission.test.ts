@@ -522,9 +522,7 @@ function loadPage() {
       }
       if (name === "@/components/ui/use-toast") {
         return {
-          useToast: () => ({
-            toast: (value: Record<string, string>) => toasts.push(value),
-          }),
+          toast: (value: Record<string, string>) => toasts.push(value),
         };
       }
       if (name === "lucide-react") {

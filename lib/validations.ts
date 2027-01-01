@@ -1,29 +1,18 @@
 import { z } from "zod";
+import { REPORT_REASONS } from "./review-report";
+import {
+  latitudeSchema,
+  longitudeSchema,
+  distanceKmSchema,
+  categoriesSchema,
+  querySchema,
+  minRatingSchema,
+  sortSchema,
+  numericQuerySchema,
+  paginationQuerySchema,
+} from "./store-query";
 
-const latitudeSchema = z.number().finite().min(-90).max(90);
-const longitudeSchema = z.number().finite().min(-180).max(180);
-const distanceKmSchema = z.number().finite().positive().max(50);
-const categoriesSchema = z.array(z.string().trim().min(1).max(50)).max(20);
-const querySchema = z
-  .string()
-  .trim()
-  .max(100)
-  .regex(/^[^\u0000-\u001f\u007f]*$/);
-const minRatingSchema = z.number().finite().min(0).max(5);
-const sortSchema = z.enum(["default", "distance", "rating"]);
-const pageSchema = z.number().finite().int().min(1).max(10000);
-const limitSchema = z.number().finite().int().min(1).max(100);
-
-const numericQuerySchema = z
-  .string()
-  .trim()
-  .regex(/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/)
-  .pipe(z.coerce.number<string>().finite());
-const integerQuerySchema = z
-  .string()
-  .trim()
-  .regex(/^\d+$/)
-  .pipe(z.coerce.number<string>().finite().int());
+export { paginationQuerySchema, storeQuerySchema } from "./store-query";
 
 // 좌표 스키마 (위도, 경도)
 export const coordinateSchema = z.object({
@@ -71,10 +60,12 @@ export const storeFilterSchema = z
     { message: "위도와 경도를 함께 제공해야 합니다.", path: ["longitude"] },
   );
 
-// GET /api/stores 반경은 km 단위이며, 문자열 전체를 검증한 후 숫자로 변환합니다.
-export const paginationQuerySchema = z.object({
-  page: integerQuerySchema.pipe(pageSchema).prefault("1"),
-  limit: integerQuerySchema.pipe(limitSchema).prefault("20"),
+// Preserve the existing detail response unless explicitly opted out.
+export const storeDetailQuerySchema = z.object({
+  includeReviews: z
+    .array(z.enum(["true", "false"]))
+    .max(1)
+    .transform(([value]) => value !== "false"),
 });
 
 export const contactQuerySchema = paginationQuerySchema.extend({
@@ -236,28 +227,6 @@ export const contactSubmissionSchema =
     }
   });
 
-export const storeQuerySchema = z
-  .object({
-    lat: numericQuerySchema.pipe(latitudeSchema).optional(),
-    lng: numericQuerySchema.pipe(longitudeSchema).optional(),
-    radius: numericQuerySchema.pipe(distanceKmSchema).prefault("5"),
-    minRating: numericQuerySchema.pipe(minRatingSchema).prefault("0"),
-    categories: z
-      .string()
-      .max(1019)
-      .transform((value) => value.split(","))
-      .pipe(categoriesSchema)
-      .optional(),
-    query: querySchema.optional(),
-    sort: sortSchema.default("default"),
-    ...paginationQuerySchema.shape,
-  })
-  .strict()
-  .refine(({ lat, lng }) => (lat === undefined) === (lng === undefined), {
-    message: "위도와 경도를 함께 제공해야 합니다.",
-    path: ["lng"],
-  });
-
 // imatch는 LIKE의 %, _, * 별칭을 해석하지 않습니다. 정규식과 PostgREST
 // 인용 문자열을 각각 이스케이프하여 검색어가 필터 문법으로 해석되지 않게 합니다.
 export function buildStoreSearchFilter(query: string): string {
@@ -292,8 +261,40 @@ export const favoriteSchema = z.object({
   store_id: z.number().int().positive().safe(),
 });
 
-export const storeIdQuerySchema = z
+// Validate the entire decimal string before conversion. Leading zeroes are valid.
+export const positiveIdParamSchema = z
   .string()
   .regex(/^\d+$/)
   .transform(Number)
   .pipe(favoriteSchema.shape.store_id);
+
+export const storeIdQuerySchema = positiveIdParamSchema;
+
+// stores.id and reviews.id are PostgreSQL SERIAL columns.
+export const serialIdParamSchema = positiveIdParamSchema.pipe(
+  z.number().max(2_147_483_647),
+);
+
+export const contactStatusSchema = contactQuerySchema
+  .pick({ status: true })
+  .required();
+
+export const reviewReportSchema = z.object({
+  reason: z.enum(REPORT_REASONS.map(({ value }) => value)),
+  description: z.string().max(500).trim().nullish(),
+});
+
+// Announcement IDs are opaque strings. Never normalize a path into another ID.
+export const announcementIdSchema = z
+  .string()
+  .regex(/^[^\s/\\?#\u0000-\u001f\u007f]+$/)
+  .refine((id) => id !== "." && id !== "..");
+
+const announcementText = z.string().refine((value) => value.trim().length > 0);
+
+export const announcementBodySchema = z.object({
+  title: announcementText,
+  content: announcementText,
+  is_important: z.boolean().optional(),
+  is_published: z.boolean().optional(),
+});

@@ -100,7 +100,7 @@ export function ReviewReportDialog({
               className="mt-2 min-h-[80px]"
               maxLength={500}
             />
-            <div className="text-xs text-gray-500 mt-1">
+            <div className="text-xs text-muted-foreground mt-1">
               {description.length}/500자
             </div>
           </div>

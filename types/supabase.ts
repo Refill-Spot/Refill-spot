@@ -486,6 +486,10 @@ export interface Database {
     };
     Views: { [key in never]: never };
     Functions: {
+      claim_auth_callback: {
+        Args: { p_fingerprint: string };
+        Returns: boolean;
+      };
       reserve_managed_image: {
         Args: {
           p_bucket_id: ManagedImageBucket;
@@ -510,7 +514,27 @@ export interface Database {
         };
         Returns: ManagedImageDeletionAcknowledgement[];
       };
+      get_store_review_summaries: {
+        Args: { p_store_ids: number[] };
+        Returns: {
+          store_id: number;
+          review_count: number | null;
+          avg_rating: number | null;
+        }[];
+      };
       // These recommendation contracts come from app/api/stores/route.ts.
+      get_store_page_with_reviews: {
+        Args: StorePageArgs & {
+          user_lat?: number;
+          user_lng?: number;
+          radius_km?: number;
+        };
+        Returns: {
+          store: Omit<RecommendedStoreRow, "geom">;
+          review_count: number | null;
+          rating_sum: number | null;
+        }[];
+      };
       get_stores_within_radius: {
         Args: {
           user_lat: number;

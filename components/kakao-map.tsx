@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { useGeolocation } from "@/hooks/use-geolocation";
 import { loadKakaoMaps } from "@/lib/kakao-sdk";
 import { mapLogger } from "@/lib/logger";
@@ -58,6 +58,23 @@ function safelyCleanup(cleanup: () => void) {
   } catch {
     console.error("지도 리소스 정리에 실패했습니다.");
   }
+}
+
+// Tailwind sm 미만. 넓은 화면은 지도 타일이 많아 일찍 받으면 첫 사진이 늦어질 수 있습니다.
+const PHONE_WIDTH = "(max-width: 639px)";
+
+// 목록은 화면에 들어온 가게에만 <img>를 붙이므로, 있으면 사진 요청이 시작된 것입니다.
+function isFirstPhotoRequested(stores: Store[]) {
+  const store = stores.find(({ imageUrls }) =>
+    imageUrls?.some((url) => url.trim()),
+  );
+  return Boolean(
+    store &&
+    document
+      .querySelector(`[data-store-select-id="${store.id}"]`)
+      ?.closest("article")
+      ?.querySelector("img"),
+  );
 }
 
 export default function KakaoMap({
@@ -122,7 +139,6 @@ export default function KakaoMap({
   isControlledRef.current = propSelectedStore !== undefined;
   onStoreSelectRef.current = onStoreSelect;
   onLocationChangeRef.current = onLocationChange;
-  const { toast } = useToast();
   const geolocation = useGeolocation();
   const [locationError, setLocationError] = useState<string | null>(null);
   const userLocationMarkerRef = useRef<any>(null);
@@ -136,6 +152,8 @@ export default function KakaoMap({
     lng: number;
     stores: Store[];
   } | null>(null);
+  // 휴대전화에서 지도보다 목록과 첫 사진 요청이 먼저 준비된 첫 결과. 마커를 기다리지 않고 표시합니다.
+  const readyStoresRef = useRef<Store[] | null>(null);
   const userLocationRef = useRef(userLocation);
   userLocationRef.current = userLocation;
 
@@ -525,6 +543,13 @@ export default function KakaoMap({
       };
       listen("zoom_changed", handleZoomChange);
 
+      readyStoresRef.current =
+        window.matchMedia(PHONE_WIDTH).matches &&
+        !selectedStoreRef.current &&
+        isFirstPhotoRequested(storesRef.current)
+          ? storesRef.current
+          : null;
+
       // 지도 초기화 완료를 알리는 상태 설정
       setMap(newMap);
       setIsMapInitialized(true);
@@ -812,8 +837,11 @@ export default function KakaoMap({
       return;
     }
 
-    // 지도가 준비될 때까지 약간의 지연
+    // 지도가 준비될 때까지 약간의 지연. 먼저 준비된 첫 결과는 지연 없이 표시해
+    // 곧 버려질 초기 위치의 지도 타일을 받지 않게 합니다.
+    const delay = readyStoresRef.current === stores ? 0 : 100;
     const timeoutId = setTimeout(() => {
+      readyStoresRef.current = null;
       // 지도가 여전히 유효한지 다시 확인
       if (!isCurrentMap(map) || !window.kakao?.maps) {
         console.log("⚠️ 지도 상태가 변경됨. 마커 추가 중단");
@@ -939,7 +967,7 @@ export default function KakaoMap({
           variant: "destructive",
         });
       }
-    }, 100); // 100ms 지연
+    }, delay);
 
     return () => clearTimeout(timeoutId);
   }, [
@@ -953,7 +981,6 @@ export default function KakaoMap({
     updateMarkerSelection,
     clearStoreMarkers,
     isCurrentMap,
-    toast,
   ]);
 
   const selectedMenu = selectedStore
@@ -965,22 +992,22 @@ export default function KakaoMap({
     : undefined;
 
   return (
-    <div className="w-full h-full bg-gray-100 relative">
+    <div className="w-full h-full bg-muted relative">
       {sdkError && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%_-_2rem)] max-w-md rounded-lg border border-red-300 bg-white p-4 shadow-lg">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%_-_2rem)] max-w-md rounded-lg border border-red-300 bg-card p-4 shadow-lg">
           <div role="alert">
             <h3 className="mb-2 font-bold text-red-600">
               {sdkError.kind === "initialization"
                 ? "지도를 표시할 수 없습니다."
                 : "지도와 지역/주소 검색을 사용할 수 없습니다."}
             </h3>
-            <p className="text-sm text-gray-700">{sdkError.message}</p>
+            <p className="text-sm text-foreground">{sdkError.message}</p>
             {sdkError.kind === "initialization" && (
-              <p className="mt-2 text-sm text-gray-700">
+              <p className="mt-2 text-sm text-foreground">
                 지역/주소 검색은 계속 사용할 수 있습니다.
               </p>
             )}
-            <p className="mt-2 text-sm text-gray-700">
+            <p className="mt-2 text-sm text-foreground">
               기존 가게 목록은 목록 보기에서 확인할 수 있으며, 필터의 검색어
               입력으로 가게 이름 등을 검색할 수 있습니다.
             </p>
@@ -997,7 +1024,7 @@ export default function KakaoMap({
         </div>
       )}
       {isMapLoading && !sdkError && (
-        <p className="absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded bg-white px-4 py-2 text-sm shadow">
+        <p className="absolute top-4 left-1/2 -translate-x-1/2 z-30 rounded bg-card px-4 py-2 text-sm shadow">
           지도를 불러오는 중입니다.
         </p>
       )}
@@ -1005,13 +1032,13 @@ export default function KakaoMap({
       {locationError && !sdkError && isMapInitialized && (
         <div
           role="alert"
-          className="absolute top-16 left-1/2 transform -translate-x-1/2 z-50 bg-white border border-red-300 rounded shadow-lg p-4 flex flex-col items-center max-w-xs w-full"
+          className="absolute top-16 left-1/2 transform -translate-x-1/2 z-50 bg-card border border-red-300 rounded shadow-lg p-4 flex flex-col items-center max-w-xs w-full"
         >
           <div className="text-red-500 font-bold mb-2">위치 정보 오류</div>
-          <div className="text-sm text-gray-700 mb-3 text-center">
+          <div className="text-sm text-foreground mb-3 text-center">
             {locationError}
           </div>
-          <div className="text-xs text-gray-500 mb-2">
+          <div className="text-xs text-muted-foreground mb-2">
             수동으로 지역/주소를 검색해보세요.
           </div>
         </div>
@@ -1036,7 +1063,7 @@ export default function KakaoMap({
               "--preview-top": `${previewPosition.top}px`,
             } as CSSProperties
           }
-          className="absolute bottom-3 left-3 right-3 z-20 max-h-[45%] overflow-y-auto rounded-2xl border border-border/60 bg-card p-5 text-card-foreground shadow-[0_8px_30px_-10px_rgba(0,0,0,0.2)] md:bottom-auto md:left-[var(--preview-left)] md:right-auto md:top-[var(--preview-top)] md:max-h-[calc(100%_-_1.5rem)] md:w-80 md:max-w-[calc(100%_-_1.5rem)]"
+          className="absolute bottom-3 left-3 right-3 z-20 max-h-[45%] overflow-y-auto rounded-2xl border border-border/60 bg-card p-4 text-card-foreground shadow-[0_8px_30px_-10px_rgba(0,0,0,0.2)] md:bottom-auto md:left-[var(--preview-left)] md:right-auto md:top-[var(--preview-top)] md:max-h-[calc(100%_-_1.5rem)] md:w-80 md:max-w-[calc(100%_-_1.5rem)]"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.stopPropagation();
@@ -1122,7 +1149,7 @@ export default function KakaoMap({
             {selectedStore.phoneNumber?.trim() && (
               <a
                 href={`tel:${selectedStore.phoneNumber}`}
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`${selectedStore.name} 전화 ${selectedStore.phoneNumber}`}
               >
                 <Phone className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1135,10 +1162,10 @@ export default function KakaoMap({
 
       {/* 수동 검색 버튼 */}
       {showSearchButton && isMapInitialized && !sdkError && (
-        <div className="absolute top-4 left-1/2 transform -translate-x-1/2 z-30">
+        <div className="map-area-search absolute top-[var(--map-action-top,1rem)] left-1/2 z-30 -translate-x-1/2">
           <Button
             onClick={handleManualSearch}
-            className="bg-[#FF5722] hover:bg-[#E64A19] text-white shadow-lg px-6 py-2 text-sm font-medium"
+            className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm px-6 py-2 text-sm font-medium"
           >
             이 지역에서 검색
           </Button>
@@ -1146,36 +1173,36 @@ export default function KakaoMap({
       )}
 
       {/* 지도 컨트롤 */}
-      <div className="absolute top-4 left-4 flex flex-col gap-2 z-10 md:top-auto md:bottom-4">
+      <div className="map-controls absolute top-4 left-4 flex flex-col gap-2 z-10 md:top-auto md:bottom-4">
         <Button
           variant="secondary"
           size="icon"
-          className="bg-white shadow-md h-8 w-8"
+          className="h-10 w-10 border bg-card shadow-sm"
           disabled={!isMapInitialized || isMapLoading}
           onClick={() => map?.setLevel(map.getLevel() - 1)}
           aria-label="확대"
         >
-          <span className="text-lg font-bold">+</span>
+          <span className="text-xl font-bold">+</span>
         </Button>
         <Button
           variant="secondary"
           size="icon"
-          className="bg-white shadow-md h-8 w-8"
+          className="h-10 w-10 border bg-card shadow-sm"
           disabled={!isMapInitialized || isMapLoading}
           onClick={() => map?.setLevel(map.getLevel() + 1)}
           aria-label="축소"
         >
-          <span className="text-lg font-bold">-</span>
+          <span className="text-xl font-bold">-</span>
         </Button>
         <Button
           variant="secondary"
           size="icon"
-          className="bg-white shadow-md h-8 w-8"
+          className="h-10 w-10 border bg-card shadow-sm"
           disabled={!isMapInitialized || isMapLoading}
           onClick={getCurrentLocation}
           aria-label="현재 위치"
         >
-          <MapPin className="h-4 w-4 text-[#2196F3]" />
+          <MapPin className="h-4 w-4 text-primary" />
         </Button>
       </div>
     </div>

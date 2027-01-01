@@ -12,11 +12,11 @@ import { useRouter } from "next/navigation";
 
 export default function LocationTermsPage() {
   return (
-    <div className="min-h-screen bg-[#F5F5F5] py-8 px-4">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-muted/60 py-6 px-4">
+      <div className="reading-page">
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl text-center">
+            <CardTitle className="text-balance text-center text-2xl">
               Refill-spot 위치기반서비스 이용약관
             </CardTitle>
             <CardDescription className="text-center">
@@ -25,10 +25,8 @@ export default function LocationTermsPage() {
           </CardHeader>
           <CardContent className="space-y-6">
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 1 조 (목적)
-              </h2>
-              <p className="text-gray-700 leading-relaxed">
+              <h2>제 1 조 (목적)</h2>
+              <p className="text-foreground leading-relaxed">
                 본 약관은 회원(Refill-spot 서비스 약관에 동의한 자를 말합니다.
                 이하 "회원"이라고 합니다.)이 Refill-spot(이하 "회사"라고
                 합니다.)이 제공하는 Refill-spot 서비스(이하 "서비스"라고
@@ -38,10 +36,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 2 조 (이용약관의 효력 및 변경)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 2 조 (이용약관의 효력 및 변경)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 본 약관은 서비스를 신청한 고객 또는 개인위치정보주체가 본
                   약관에 동의하고 회사가 정한 소정의 절차에 따라 서비스의
@@ -78,20 +74,16 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 3 조 (관계법령의 적용)
-              </h2>
-              <p className="text-gray-700 leading-relaxed">
+              <h2>제 3 조 (관계법령의 적용)</h2>
+              <p className="text-foreground leading-relaxed">
                 본 약관은 신의성실의 원칙에 따라 공정하게 적용하며, 본 약관에
                 명시되지 아니한 사항에 대하여는 관계법령 또는 상관례에 따릅니다.
               </p>
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 4 조 (서비스의 내용)
-              </h2>
-              <p className="text-gray-700 leading-relaxed">
+              <h2>제 4 조 (서비스의 내용)</h2>
+              <p className="text-foreground leading-relaxed">
                 회사가 제공하는 서비스는 아래와 같습니다.
                 <br />
                 ① 서비스명 : Refill-spot
@@ -101,10 +93,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 5 조 (서비스 이용요금)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 5 조 (서비스 이용요금)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>① 회사가 제공하는 서비스는 기본적으로 무료입니다.</p>
                 <p>
                   ② 무선 서비스 이용 시 발생하는 데이터 통신료는 별도이며 가입한
@@ -118,10 +108,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 6 조 (서비스내용변경 통지 등)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 6 조 (서비스내용변경 통지 등)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사가 서비스 내용을 변경하거나 종료하는 경우 회사는 회원의
                   등록된 전자우편 주소로 이메일을 통하여 서비스 내용의 변경 사항
@@ -136,15 +124,13 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 7 조 (서비스이용의 제한 및 중지)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 7 조 (서비스이용의 제한 및 중지)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 아래 각 호의 1에 해당하는 사유가 발생한 경우에는
                   회원의 서비스 이용을 제한하거나 중지시킬 수 있습니다.
                 </p>
-                <ol className="list-decimal pl-6">
+                <ol className="list-none space-y-1 pl-4" role="list">
                   <li>
                     1. 회원이 회사 서비스의 운영을 고의 또는 중과실로 방해하는
                     경우
@@ -173,10 +159,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 8 조 (개인위치정보의 이용 또는 제공)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 8 조 (개인위치정보의 이용 또는 제공)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 개인위치정보를 이용하여 서비스를 제공하고자 하는
                   경우에는 미리 이용약관에 명시한 후 개인위치정보주체의 동의를
@@ -197,7 +181,7 @@ export default function LocationTermsPage() {
                   통보합니다. 단, 아래 각 호의 1에 해당하는 경우에는 회원이 미리
                   특정하여 지정한 통신 단말장치 또는 전자우편주소로 통보합니다.
                 </p>
-                <ol className="list-decimal pl-6">
+                <ol className="list-none space-y-1 pl-4" role="list">
                   <li>
                     1. 개인위치정보를 수집한 당해 통신단말장치가 문자, 음성 또는
                     영상의 수신기능을 갖추지 아니한 경우
@@ -216,10 +200,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 9 조 (개인위치정보의 보유 목적 및 보유 기간)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 9 조 (개인위치정보의 보유 목적 및 보유 기간)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   회사는 위치기반서비스 제공을 위해 아래와 같이 개인위치정보를
                   보유합니다.
@@ -246,10 +228,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 10 조 (개인위치정보주체의 권리)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 10 조 (개인위치정보주체의 권리)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회원은 회사에 대하여 언제든지 개인위치정보를 이용한
                   위치기반서비스 제공 및 개인위치정보의 제3자 제공에 대한 동의의
@@ -267,7 +247,7 @@ export default function LocationTermsPage() {
                   정정을 요구할 수 있습니다. 이 경우 회사는 정당한 사유 없이
                   회원의 요구를 거절할 수 없습니다.
                 </p>
-                <ol className="list-decimal pl-6">
+                <ol className="list-none space-y-1 pl-4" role="list">
                   <li>1. 본인에 대한 위치정보 수집, 이용, 제공사실 확인자료</li>
                   <li>
                     2. 본인의 개인위치정보가 위치정보의 보호 및 이용 등에 관한
@@ -283,10 +263,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 11 조 (법정대리인의 권리)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 11 조 (법정대리인의 권리)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 14세 미만의 회원에 대해서는 개인위치정보를 이용한
                   위치기반서비스 제공 및 개인위치정보의 제3자 제공에 대한 동의를
@@ -301,7 +279,7 @@ export default function LocationTermsPage() {
                   아동과 그 법정대리인의 동의를 받아야 합니다. 단, 아래의 경우는
                   제외합니다.
                 </p>
-                <ol className="list-decimal pl-6">
+                <ol className="list-none space-y-1 pl-4" role="list">
                   <li>
                     1. 위치정보 및 위치기반서비스 제공에 따른 요금정산을 위하여
                     위치정보 이용, 제공사실 확인자료가 필요한 경우
@@ -315,10 +293,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 12 조 (8세 이하의 아동 등의 보호의무자의 권리)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 12 조 (8세 이하의 아동 등의 보호의무자의 권리)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 아래의 경우에 해당하는 자(이하 "8세 이하의
                   아동"등이라 한다)의 위치정보의 보호 및 이용 등에 관한 법률
@@ -326,7 +302,7 @@ export default function LocationTermsPage() {
                   등의 생명 또는 신체보호를 위하여 개인위치정보의 이용 또는
                   제공에 동의하는 경우에는 본인의 동의가 있는 것으로 봅니다.
                 </p>
-                <ol className="list-decimal pl-6">
+                <ol className="list-none space-y-1 pl-4" role="list">
                   <li>1. 8세 이하의 아동</li>
                   <li>2. 피성년후견인</li>
                   <li>
@@ -351,10 +327,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 13 조 (위치정보관리책임자의 지정)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 13 조 (위치정보관리책임자의 지정)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 위치정보를 적절히 관리․보호하고 개인위치정보주체의
                   불만을 원활히 처리할 수 있도록 실질적인 책임을 질 수 있는
@@ -368,10 +342,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 14 조 (손해배상)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 14 조 (손해배상)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사가 위치정보의 보호 및 이용 등에 관한 법률 제15조 내지
                   제26조의 규정을 위반한 행위로 회원에게 손해가 발생한 경우
@@ -389,16 +361,14 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 15 조 (면책)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 15 조 (면책)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 다음 각 호의 경우로 서비스를 제공할 수 없는 경우 이로
                   인하여 회원에게 발생한 손해에 대해서는 책임을 부담하지
                   않습니다.
                 </p>
-                <ol className="list-decimal pl-6">
+                <ol className="list-none space-y-1 pl-4" role="list">
                   <li>
                     1. 천재지변 또는 이에 준하는 불가항력의 상태가 있는 경우
                   </li>
@@ -421,10 +391,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 16 조 (규정의 준용)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 16 조 (규정의 준용)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>① 본 약관은 대한민국법령에 의하여 규정되고 이행됩니다.</p>
                 <p>
                   ② 본 약관에 규정되지 않은 사항에 대해서는 관련법령 및 상관습에
@@ -434,10 +402,8 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 17 조 (분쟁의 조정 및 기타)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 17 조 (분쟁의 조정 및 기타)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>
                   ① 회사는 위치정보와 관련된 분쟁에 대해 당사자간 협의가
                   이루어지지 아니하거나 협의를 할 수 없는 경우에는
@@ -454,18 +420,16 @@ export default function LocationTermsPage() {
             </section>
 
             <section>
-              <h2 className="text-lg font-semibold mb-3 text-[#FF5722]">
-                제 18 조 (회사의 연락처 사업자 정보 및 위치정보 관리책임자)
-              </h2>
-              <div className="text-gray-700 leading-relaxed space-y-2">
+              <h2>제 18 조 (회사의 연락처 사업자 정보 및 위치정보 관리책임자)</h2>
+              <div className="text-foreground leading-relaxed space-y-2">
                 <p>1. 상 호 : Refill-spot</p>
                 <p>2. 주 소 : **</p>
                 <p>3. 위치정보 관리책임자 : 이동휘</p>
               </div>
             </section>
 
-            <div className="mt-8 p-4 bg-blue-50 rounded-lg">
-              <h3 className="text-lg font-semibold mb-2 text-blue-800">부칙</h3>
+            <div className="mt-6 p-4 bg-blue-50 rounded-lg">
+              <h3 className="text-xl font-semibold mb-2 text-blue-800">부칙</h3>
               <p className="text-sm text-blue-700">
                 제1조 (시행일) 본 약관은 2025년 7월 11일부터 적용됩니다.
               </p>

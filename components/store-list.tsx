@@ -12,13 +12,97 @@ import {
 import { Store } from "@/types/store";
 import { Heart, Star } from "lucide-react";
 import Image from "next/image";
-import { memo, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 interface StoreListProps {
   stores: Store[];
   selectedStore: Store | null;
   onStoreSelect: (store: Store) => void;
 }
+
+// Native lazy loading can fetch photos well beyond a clipped results panel.
+// Keep the slot in layout and attach the original image on first visibility.
+const StorePhoto = memo(function StorePhoto({
+  src,
+  alt,
+  first,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  first: boolean;
+  onError: (src: string) => void;
+}) {
+  const slot = useRef<HTMLSpanElement>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const [visible, setVisible] = useState(false);
+  // Next Image reassigns src when its error callback changes.
+  const handleError = useCallback(() => onError(src), [onError, src]);
+
+  useEffect(() => {
+    const target = slot.current;
+    if (!target) {
+      return;
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        observer.disconnect();
+        setVisible(true);
+      }
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
+  // Next Image reassigns src on mount when onError is set. Start the first
+  // visible photo after that assignment to avoid restarting a cached request.
+  useLayoutEffect(() => {
+    if (
+      visible &&
+      image.current &&
+      typeof IntersectionObserver !== "undefined"
+    ) {
+      image.current.loading = first ? "eager" : "lazy";
+    }
+  }, [first, visible]);
+
+  if (!visible) {
+    return (
+      <span
+        ref={slot}
+        className="absolute inset-0"
+        role="img"
+        aria-label={alt}
+      />
+    );
+  }
+
+  return (
+    <Image
+      ref={image}
+      src={src}
+      alt={alt}
+      fill
+      sizes="80px"
+      className="object-cover"
+      loading="lazy"
+      unoptimized={shouldBeUnoptimized(80, 68, src)}
+      onError={handleError}
+    />
+  );
+});
 
 function StoreList({
   stores = [],
@@ -27,6 +111,9 @@ function StoreList({
 }: StoreListProps) {
   const listRef = useRef<HTMLElement>(null);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
+  const handleImageError = useCallback((src: string) => {
+    setFailedImages((previous) => new Set(previous).add(src));
+  }, []);
   const { user } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
   const { isPWA, navigateConditionally } = usePWADetection();
@@ -49,7 +136,7 @@ function StoreList({
     <section ref={listRef} className="bg-card" aria-label="가게 목록">
       <div>
         {stores.length > 0 ? (
-          stores.map((store) => {
+          stores.map((store, index) => {
             const imageUrl = store.imageUrls?.find((url) => url.trim())?.trim();
             const menu = getRepresentativeMenu(store);
             const distanceLabel = formatStoreDistance(store.distance);
@@ -65,35 +152,28 @@ function StoreList({
               <article
                 key={store.id}
                 data-selected={selectedStore?.id === store.id}
-                className={`relative flex gap-3 border-b border-l-2 border-border px-4 py-4 transition-colors hover:bg-muted/40 ${
+                className={`relative grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_min-content] gap-x-3 border-b border-l-2 border-border px-4 py-4 transition-colors lg:py-3 hover:bg-muted/40 ${
                   selectedStore?.id === store.id
                     ? "border-l-primary bg-muted/60"
                     : "border-l-transparent"
                 }`}
               >
                 {imageUrl && !failedImages.has(imageUrl) && (
-                  <figure className="relative order-2 mt-10 h-[64px] w-[64px] flex-shrink-0 overflow-hidden rounded-sm bg-muted">
-                    <Image
+                  <figure
+                    className={`relative col-start-2 row-start-1 h-[68px] w-20 self-start overflow-hidden rounded-xl bg-muted ${user ? "mt-9" : ""}`}
+                  >
+                    <StorePhoto
+                      key={imageUrl}
                       src={imageUrl}
+                      first={index === 0}
                       alt={`${store.name} 대표 사진`}
-                      fill
-                      sizes="64px"
-                      className="object-cover"
-                      loading="lazy"
-                      unoptimized={shouldBeUnoptimized(64, 64, imageUrl)}
-                      onError={() =>
-                        setFailedImages((previous) =>
-                          new Set(previous).add(imageUrl),
-                        )
-                      }
+                      onError={handleImageError}
                     />
                   </figure>
                 )}
 
-                <div className="min-w-0 flex-1">
-                  <h3
-                    className={`break-words text-sm font-semibold leading-5 text-foreground ${user ? "pr-9" : ""}`}
-                  >
+                <div className="col-start-1 row-span-2 row-start-1 min-w-0 self-center">
+                  <h3 className="break-words text-base font-bold leading-6 tracking-tight text-foreground">
                     <button
                       type="button"
                       data-store-select-id={store.id}
@@ -107,8 +187,8 @@ function StoreList({
                   </h3>
 
                   {menu ? (
-                    <div className="mt-2 flex flex-col gap-1">
-                      <span className="break-words text-xs text-foreground">
+                    <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                      <span className="break-words text-sm text-foreground">
                         {menu.name}
                         {menu.type && (
                           <span className="ml-1 text-muted-foreground">
@@ -116,7 +196,7 @@ function StoreList({
                           </span>
                         )}
                       </span>
-                      <span className="break-words text-base font-semibold tabular-nums text-foreground">
+                      <span className="break-words text-base font-semibold tabular-nums text-primary">
                         {menu.price.trim()}
                       </span>
                     </div>
@@ -128,10 +208,10 @@ function StoreList({
                     </p>
                   )}
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="inline-flex items-center gap-1 text-foreground">
                       <Star
-                        className={`h-3 w-3 ${rating !== null ? "fill-current" : "text-muted-foreground"}`}
+                        className={`h-3.5 w-3.5 ${rating !== null ? "fill-current text-primary" : "text-muted-foreground"}`}
                         aria-hidden="true"
                       />
                       <span className="font-medium">
@@ -144,20 +224,18 @@ function StoreList({
                       </span>
                     </span>
                     {distanceLabel && (
-                      <span className="text-muted-foreground">
+                      <span className="border-l pl-3 text-muted-foreground">
                         {distanceLabel}
                       </span>
                     )}
                   </div>
 
-                  <address className="mt-1.5 text-xs not-italic text-muted-foreground">
-                    <span className="line-clamp-1 break-words">
-                      {store.address}
-                    </span>
+                  <address className="mt-1 text-sm not-italic text-muted-foreground">
+                    <span className="break-words">{store.address}</span>
                   </address>
                   {!menu && store.categories.length > 0 && (
                     <p
-                      className="mt-1 text-xs text-muted-foreground"
+                      className="text-xs text-muted-foreground"
                       aria-label="카테고리"
                     >
                       {store.categories.slice(0, 2).join(" · ")}
@@ -165,28 +243,28 @@ function StoreList({
                         ` +${store.categories.length - 2}`}
                     </p>
                   )}
-                  <a
-                    href={`/store/${store.id}`}
-                    target={isPWA ? undefined : "_blank"}
-                    rel={isPWA ? undefined : "noopener noreferrer"}
-                    className="relative z-20 mt-2 inline-flex min-h-9 items-center text-xs font-medium underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-                    aria-label={`${store.name} 전체 상세${isPWA ? "" : " (새 탭)"}`}
-                    onClick={(event) => {
-                      if (
-                        isPWA &&
-                        !event.metaKey &&
-                        !event.ctrlKey &&
-                        !event.shiftKey &&
-                        !event.altKey
-                      ) {
-                        event.preventDefault();
-                        navigateConditionally(`/store/${store.id}`);
-                      }
-                    }}
-                  >
-                    전체 상세{isPWA ? "" : " ↗"}
-                  </a>
                 </div>
+                <a
+                  href={`/store/${store.id}`}
+                  target={isPWA ? undefined : "_blank"}
+                  rel={isPWA ? undefined : "noopener noreferrer"}
+                  className="relative z-20 col-start-2 row-start-2 inline-flex min-h-8 min-w-16 items-center justify-center rounded-md text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                  aria-label={`${store.name} 전체 상세${isPWA ? "" : " (새 탭)"}`}
+                  onClick={(event) => {
+                    if (
+                      isPWA &&
+                      !event.metaKey &&
+                      !event.ctrlKey &&
+                      !event.shiftKey &&
+                      !event.altKey
+                    ) {
+                      event.preventDefault();
+                      navigateConditionally(`/store/${store.id}`);
+                    }
+                  }}
+                >
+                  전체 상세{isPWA ? "" : " ↗"}
+                </a>
 
                 {user && (
                   <Button
@@ -208,7 +286,7 @@ function StoreList({
           })
         ) : (
           <div
-            className="px-4 py-8 text-center"
+            className="px-4 py-6 text-center"
             role="status"
             aria-live="polite"
           >

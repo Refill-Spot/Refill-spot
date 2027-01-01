@@ -24,8 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CalendarDays, Clock, User, AlertCircle, Plus, MoreHorizontal, Edit, Trash2, Eye } from "lucide-react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { ko } from "date-fns/locale";
+import { announcementDate } from "@/lib/announcement-date";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
@@ -89,22 +88,6 @@ export default function AdminAnnouncementsPage() {
     }
   };
 
-  const formatDate = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "yyyy-MM-dd", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const formatDateTime = (dateString: string) => {
-    try {
-      return format(new Date(dateString), "MM-dd HH:mm", { locale: ko });
-    } catch {
-      return dateString;
-    }
-  };
-
   const truncateContent = (content: string, maxLength: number = 100) => {
     if (content.length <= maxLength) {
 return content;
@@ -114,7 +97,7 @@ return content;
 
   if (adminCheckLoading) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-6xl mx-auto">
           <Skeleton className="h-8 w-48 mb-6" />
           <div className="space-y-4">
@@ -133,9 +116,9 @@ return content;
 
   if (loading && announcements.length === 0) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-6xl mx-auto">
-          <div className="mb-8 flex justify-between items-center">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <Skeleton className="h-8 w-48" />
             <Skeleton className="h-10 w-32" />
           </div>
@@ -155,7 +138,7 @@ return content;
 
   if (error) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-6xl mx-auto">
           <Alert variant="destructive">
             <AlertCircle className="h-4 w-4" />
@@ -174,12 +157,12 @@ return content;
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-6">
       <div className="max-w-6xl mx-auto">
         {/* 헤더 */}
-        <div className="mb-8 flex justify-between items-center">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold mb-2">공지사항 관리</h1>
+            <h1 className="text-2xl font-bold mb-2">공지사항 관리</h1>
             <p className="text-muted-foreground">
               공지사항을 작성, 수정, 삭제할 수 있습니다.
             </p>
@@ -195,7 +178,7 @@ return content;
         {/* 공지사항 테이블 */}
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center justify-between">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2">
               <span>공지사항 목록 ({pagination.total}개)</span>
               <Button onClick={refetch} variant="outline" size="sm">
                 새로고침
@@ -204,8 +187,8 @@ return content;
           </CardHeader>
           <CardContent className="p-0">
             {announcements.length === 0 ? (
-              <div className="text-center py-12">
-                <div className="text-muted-foreground text-lg mb-4">
+              <div className="text-center py-6">
+                <div className="text-muted-foreground text-xl mb-4">
                   공지사항이 없습니다.
                 </div>
                 <Button asChild>
@@ -215,23 +198,23 @@ return content;
                 </Button>
               </div>
             ) : (
-              <Table>
+              <Table className="table-fixed [&_td]:px-2 [&_th]:px-2 sm:[&_td]:px-3 sm:[&_th]:px-3">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-[50px]">상태</TableHead>
+                    <TableHead className="w-20 sm:w-24">상태</TableHead>
                     <TableHead>제목</TableHead>
-                    <TableHead className="hidden md:table-cell w-[200px]">내용</TableHead>
-                    <TableHead className="w-[100px]">작성자</TableHead>
-                    <TableHead className="hidden sm:table-cell w-[120px]">작성일</TableHead>
-                    <TableHead className="hidden sm:table-cell w-[120px]">게시일</TableHead>
-                    <TableHead className="w-[80px]">작업</TableHead>
+                    <TableHead className="hidden md:table-cell w-1/4">내용</TableHead>
+                    <TableHead className="w-16 lg:w-24">작성자</TableHead>
+                    <TableHead className="hidden sm:table-cell w-28">작성일</TableHead>
+                    <TableHead className="hidden sm:table-cell w-28">게시일</TableHead>
+                    <TableHead className="w-14 sm:w-16">작업</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {announcements.map((announcement) => (
                     <TableRow key={announcement.id}>
                       <TableCell>
-                        <div className="flex flex-col gap-1">
+                        <div className="flex flex-col items-start gap-1">
                           {announcement.is_important && (
                             <Badge variant="destructive" className="text-xs">
                               중요
@@ -256,7 +239,7 @@ return content;
                         </div>
                       </TableCell>
                       <TableCell className="hidden md:table-cell">
-                        <div className="text-sm text-muted-foreground">
+                        <div className="text-sm leading-relaxed text-muted-foreground">
                           {truncateContent(announcement.content)}
                         </div>
                       </TableCell>
@@ -267,13 +250,13 @@ return content;
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">
                         <div className="text-sm text-muted-foreground">
-                          {formatDateTime(announcement.created_at)}
+                          {announcementDate(announcement.created_at, "short")}
                         </div>
                       </TableCell>
                       <TableCell className="hidden sm:table-cell">
                         <div className="text-sm text-muted-foreground">
                           {announcement.published_at 
-                            ? formatDateTime(announcement.published_at)
+                            ? announcementDate(announcement.published_at, "short")
                             : "-"
                           }
                         </div>
@@ -281,7 +264,7 @@ return content;
                       <TableCell>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm">
+                            <Button variant="ghost" size="icon" aria-label={announcement.title + " 작업 메뉴"}>
                               <MoreHorizontal className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -319,7 +302,7 @@ return content;
 
         {/* 페이지네이션 */}
         {pagination.totalPages > 1 && (
-          <div className="mt-8 flex justify-center">
+          <div className="mt-6 flex justify-center">
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"

@@ -112,7 +112,7 @@ export default function NewAnnouncementPage() {
 
   if (adminCheckLoading) {
     return (
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-6">
         <div className="max-w-4xl mx-auto">
           <Skeleton className="h-10 w-32 mb-6" />
           <Card>
@@ -138,13 +138,13 @@ export default function NewAnnouncementPage() {
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
+    <div className="container mx-auto px-4 py-6">
       <div className="max-w-4xl mx-auto">
         {/* 네비게이션 */}
         <div className="mb-6">
           <Button variant="ghost" asChild className="mb-4">
             <Link href="/admin/announcements">
-              <ArrowLeft className="h-4 w-4 mr-2" />
+              <ArrowLeft className="h-4 w-4" />
               공지사항 관리로 돌아가기
             </Link>
           </Button>
@@ -190,7 +190,7 @@ export default function NewAnnouncementPage() {
                 placeholder="공지사항 내용을 입력하세요"
                 value={formData.content}
                 onChange={(e) => handleInputChange("content", e.target.value)}
-                className={`min-h-[200px] ${formErrors.content ? "border-destructive" : ""}`}
+                className={`min-h-44 ${formErrors.content ? "border-destructive" : ""}`}
               />
               {formErrors.content && (
                 <p className="text-sm text-destructive">{formErrors.content}</p>
@@ -202,8 +202,8 @@ export default function NewAnnouncementPage() {
 
             {/* 옵션 */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="space-y-0.5">
+              <div className="flex items-center justify-between gap-4">
+                <div className="space-y-1">
                   <Label htmlFor="important">중요 공지사항</Label>
                   <p className="text-sm text-muted-foreground">
                     중요 공지사항으로 설정하면 목록 상단에 표시됩니다.
@@ -223,12 +223,12 @@ export default function NewAnnouncementPage() {
               <div className="space-y-2">
                 <Label>미리보기</Label>
                 <Card className="bg-muted/50">
-                  <CardContent className="pt-6">
+                  <CardContent className="p-4">
                     {formData.title && (
-                      <h3 className="text-lg font-semibold mb-2 flex items-center gap-2">
+                      <h3 className="mb-2 flex items-start gap-2 text-base font-semibold">
                         {formData.title}
                         {formData.is_important && (
-                          <span className="text-xs bg-destructive text-destructive-foreground px-2 py-1 rounded">
+                          <span className="shrink-0 whitespace-nowrap text-xs bg-destructive text-destructive-foreground px-2 py-1 rounded">
                             중요
                           </span>
                         )}
@@ -249,13 +249,13 @@ export default function NewAnnouncementPage() {
             ) : null}
 
             {/* 버튼 */}
-            <div className="flex gap-2 pt-4">
+            <div className="flex flex-wrap gap-2 pt-4 [&>*]:grow [&>*]:px-2 sm:[&>*]:grow-0 sm:[&>*]:px-4">
               <Button
                 onClick={() => handleSubmit(true)}
                 variant="outline"
                 disabled={creating}
               >
-                <Save className="h-4 w-4 mr-2" />
+                <Save className="h-4 w-4" />
                 임시저장
               </Button>
               
@@ -263,7 +263,7 @@ export default function NewAnnouncementPage() {
                 onClick={() => handleSubmit(false)}
                 disabled={creating}
               >
-                <Eye className="h-4 w-4 mr-2" />
+                <Eye className="h-4 w-4" />
                 게시하기
               </Button>
             </div>

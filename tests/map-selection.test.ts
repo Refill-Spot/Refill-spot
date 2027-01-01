@@ -30,6 +30,7 @@ test("a marker selected during replacement cannot survive an excluding response"
 
 test("a retained selection uses the accepted object and its refreshed preview data", () => {
   const oldMarker = store(1, { distance: "5", avgRating: 2, reviewCount: 1 });
+  const before = structuredClone(oldMarker);
   const refreshed = store(1, {
     name: "새 가게 이름",
     address: "새 주소",
@@ -39,14 +40,11 @@ test("a retained selection uses the accepted object and its refreshed preview da
     position: { lat: 37.6, lng: 127.1, x: 127.1, y: 37.6 },
   });
 
-  const selected = reconcileSelectedStore(oldMarker, [store(2), refreshed]);
-
-  assert.equal(selected, refreshed);
-  assert.notEqual(selected, oldMarker);
-  assert.equal(selected?.distance, "0.2");
-  assert.equal(selected?.name, "새 가게 이름");
-  assert.deepEqual(selected?.position, refreshed.position);
-  assert.equal(oldMarker.distance, "5");
+  assert.equal(
+    reconcileSelectedStore(oldMarker, [store(2), refreshed]),
+    refreshed,
+  );
+  assert.deepEqual(oldMarker, before);
 });
 
 test("a delayed old marker click resolves against the current accepted results", () => {

@@ -333,7 +333,11 @@ const selectedStore = Object.freeze({
 const stores = Object.freeze([selectedStore]);
 const location = Object.freeze({ lat: 37.557, lng: 126.924 });
 
-function loadMap(initial: Record<string, any> = {}) {
+function loadMap(
+  initial: Record<string, any> = {},
+  requestedPhotoStoreId: number | null = null,
+  viewportWidth = 390,
+) {
   const hooks = hookHarness();
   const sdk = fakeSdk();
   const attempts: Array<ReturnType<typeof deferred<any>>> = [];
@@ -342,10 +346,19 @@ function loadMap(initial: Record<string, any> = {}) {
   const movements: Coordinates[] = [];
   const searches: Coordinates[] = [];
   const toasts: unknown[] = [];
+  const toast = (message: unknown) => toasts.push(message);
   const timers = new Map<number, { callback: () => void; delay: number }>();
   const observers: Array<{ callback: () => void; disconnected: boolean }> = [];
   let nextTimer = 0;
-  const browser: { kakao?: { maps: unknown } } = {};
+  const browser: {
+    kakao?: { maps: unknown };
+    matchMedia: (query: string) => { matches: boolean };
+  } = {
+    matchMedia: (query) => ({
+      matches:
+        viewportWidth <= Number(/^\(max-width: (\d+)px\)$/.exec(query)?.[1]),
+    }),
+  };
   const mapContainer = {
     clientWidth: 900,
     clientHeight: 600,
@@ -362,7 +375,7 @@ function loadMap(initial: Record<string, any> = {}) {
     react: hooks.hooks,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "@/components/ui/button": { Button: "Button" },
-    "@/components/ui/use-toast": { useToast: () => ({ toast }) },
+    "@/components/ui/use-toast": { toast },
     "@/hooks/use-geolocation": {
       useGeolocation: () => geolocation,
     },
@@ -385,7 +398,6 @@ function loadMap(initial: Record<string, any> = {}) {
     ),
     "next/link": { default: "Link" },
   };
-  const toast = (message: unknown) => toasts.push(message);
   const geolocation = {
     getCurrentPosition() {
       const request = deferred<Coordinates>();
@@ -414,6 +426,13 @@ function loadMap(initial: Record<string, any> = {}) {
     exports: exported,
     Error,
     window: browser,
+    document: {
+      // 사진 요청이 시작된 가게의 목록 항목에만 <img>가 있다.
+      querySelector: (selector: string) =>
+        selector === `[data-store-select-id="${requestedPhotoStoreId}"]`
+          ? { closest: () => ({ querySelector: () => ({}) }) }
+          : null,
+    },
     console: { error() {}, log() {}, warn() {} },
     setTimeout: schedule,
     clearTimeout: (id: number) => timers.delete(id),
@@ -955,5 +974,112 @@ test("fitting the search results is the last camera move, so far results stay in
     map.runTimers(delay);
   }
   assert.equal(instance.operations.at(-1), "bounds");
+  map.unmount();
+});
+
+const photoStore = Object.freeze({
+  ...selectedStore,
+  imageUrls: Object.freeze(["https://example.org/store.jpg"]),
+});
+const photoStores = Object.freeze([photoStore]);
+
+for (const width of [390, 639]) {
+  test(`the first markers skip the extra wait on a ${width}px phone when the list and its first photo were ready before the map`, async () => {
+    const map = loadMap(
+      { selectedStore: null, stores: photoStores },
+      photoStore.id,
+      width,
+    );
+    await map.succeed();
+    map.runTimers(0);
+    assert.equal(
+      map.sdk.markers.filter((marker) => marker.store === photoStore).length,
+      1,
+    );
+    assert.equal(
+      map.sdk.instances[0].operations.filter(
+        (operation) => operation === "bounds",
+      ).length,
+      1,
+    );
+    assert.deepEqual(map.movements, []);
+    map.unmount();
+  });
+}
+
+for (const [reason, selected, requestedPhotoStoreId, width] of [
+  ["the first photo has not been requested", null, null, 390],
+  ["a store is already selected", photoStore, photoStore.id, 390],
+  ["the screen is 640px wide", null, photoStore.id, 640],
+  ["the screen is 1440px wide", null, photoStore.id, 1440],
+] as const) {
+  test(`the first markers keep the 100ms wait when ${reason}`, async () => {
+    const map = loadMap(
+      { selectedStore: selected, stores: photoStores },
+      requestedPhotoStoreId,
+      width,
+    );
+    await map.succeed();
+    map.runTimers(0);
+    assert.equal(map.sdk.markers.filter((marker) => marker.store).length, 0);
+    map.runTimers(100);
+    assert.equal(map.sdk.markers.filter((marker) => marker.store).length, 1);
+    map.unmount();
+  });
+}
+
+test("results that arrive after the map keep the 100ms wait", async () => {
+  const map = loadMap(
+    { selectedStore: null, stores: Object.freeze([]) },
+    photoStore.id,
+  );
+  await map.succeed();
+  map.render({ stores: photoStores });
+  map.runTimers(0);
+  assert.equal(map.sdk.markers.filter((marker) => marker.store).length, 0);
+  map.runTimers(100);
+  assert.equal(map.sdk.markers.filter((marker) => marker.store).length, 1);
+  map.unmount();
+});
+
+for (const shown of [false, true]) {
+  test(`new results keep the 100ms wait when they replace ${shown ? "shown" : "pending"} first markers`, async () => {
+    const map = loadMap(
+      { selectedStore: null, stores: photoStores },
+      photoStore.id,
+    );
+    await map.succeed();
+    if (shown) {
+      map.runTimers(0);
+    }
+    const next = Object.freeze({ ...photoStore, id: 20 });
+    map.render({ stores: Object.freeze([next]) });
+    map.runTimers(0);
+    assert.ok(!map.sdk.markers.some((marker) => marker.store === next));
+    map.runTimers(100);
+    assert.deepEqual(
+      Array.from(
+        map.sdk.clusters.at(-1)?.members ?? [],
+        (marker) => marker.store,
+      ),
+      [next],
+    );
+    map.unmount();
+  });
+}
+
+test("redrawing the same results after the first markers keeps the 100ms wait", async () => {
+  const map = loadMap(
+    { selectedStore: null, stores: photoStores },
+    photoStore.id,
+  );
+  await map.succeed();
+  map.runTimers(0);
+  const created = map.sdk.markers.length;
+  map.render({ enableClustering: false });
+  map.runTimers(0);
+  assert.equal(map.sdk.markers.length, created);
+  map.runTimers(100);
+  assert.ok(map.sdk.markers.length > created);
   map.unmount();
 });

@@ -12,18 +12,24 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useToast } from "@/components/ui/use-toast";
+import { toast } from "@/components/ui/use-toast";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { claimCallback } from "@/public/auth-claim.mjs";
 import {
   createPasswordRecovery,
   INVALID_RECOVERY_LINK,
+  passwordUpdateFailureMessage,
+  recoveryFailureMessage,
   type PasswordRecovery,
 } from "@/lib/password-recovery";
 import { AlertCircle, CheckCircle, Lock } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 
-const initializeRecovery = createPasswordRecovery(supabaseBrowser.auth);
+const initializeRecovery = createPasswordRecovery(
+  supabaseBrowser.auth,
+  claimCallback,
+);
 
 function ResetPasswordContent() {
   const [password, setPassword] = useState("");
@@ -39,8 +45,6 @@ function ResetPasswordContent() {
   const [linkError, setLinkError] = useState<string | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { toast } = useToast();
-
   const code = searchParams.get("code");
   const flowId = searchParams.get("sb_flow_id");
 
@@ -56,9 +60,9 @@ function ResetPasswordContent() {
           setRecovery(session);
         }
       },
-      () => {
+      (reason: unknown) => {
         if (active) {
-          setLinkError(INVALID_RECOVERY_LINK);
+          setLinkError(recoveryFailureMessage(reason));
         }
       },
     );
@@ -150,11 +154,7 @@ function ResetPasswordContent() {
         router.push("/");
       }, 3000);
     } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "비밀번호 변경 중 오류가 발생했습니다.",
-      );
+      setError(passwordUpdateFailureMessage(err as Error));
       toast({
         title: "오류",
         description: "비밀번호 변경 중 오류가 발생했습니다.",
@@ -190,7 +190,7 @@ function ResetPasswordContent() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F5F5F5] px-4">
+    <div className="min-h-screen flex items-center justify-center bg-muted/60 py-6 px-4">
       <div className="w-full max-w-md">
         <Card>
           <CardHeader className="space-y-1">
@@ -207,7 +207,8 @@ function ResetPasswordContent() {
                 <AlertCircle className="h-4 w-4" />
                 <AlertTitle>오류</AlertTitle>
                 <AlertDescription>{linkError || error}</AlertDescription>
-                {(linkError || error === INVALID_RECOVERY_LINK) && (
+                {(linkError === INVALID_RECOVERY_LINK ||
+                  error === INVALID_RECOVERY_LINK) && (
                   <div className="mt-3">
                     <Button
                       onClick={() => router.push("/forgot-password")}
@@ -274,7 +275,7 @@ function ResetPasswordContent() {
                         </span>
                       </div>
                     )}
-                    <p className="text-xs text-gray-500 mt-1">
+                    <p className="text-xs text-muted-foreground mt-1">
                       비밀번호는 최소 8자 이상, 대소문자, 숫자, 특수문자를
                       포함해야 합니다.
                     </p>
@@ -303,7 +304,7 @@ function ResetPasswordContent() {
 
                   <Button
                     type="submit"
-                    className="w-full bg-[#FF5722] hover:bg-[#E64A19]"
+                    className="w-full bg-primary hover:bg-primary/90"
                     disabled={loading}
                   >
                     {loading ? "비밀번호 변경 중..." : "비밀번호 변경"}
@@ -313,14 +314,14 @@ function ResetPasswordContent() {
             ) : (
               !recovery &&
               !linkError && (
-                <div className="text-center text-gray-500">
+                <div className="text-center text-muted-foreground">
                   비밀번호 재설정 링크를 확인 중입니다...
                 </div>
               )
             )}
           </CardContent>
           <CardFooter className="flex justify-center">
-            <div className="text-center text-sm text-gray-500 mt-8">
+            <div className="text-center text-sm text-muted-foreground mt-6">
               Refill-spot &copy; {new Date().getFullYear()}
             </div>
           </CardFooter>
@@ -334,7 +335,7 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#F5F5F5]">
+        <div className="min-h-screen flex items-center justify-center bg-muted/60 py-6">
           Loading...
         </div>
       }

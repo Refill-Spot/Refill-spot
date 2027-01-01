@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthWeakPasswordError,
+} from "@supabase/supabase-js";
+import {
   createPasswordRecovery,
   INVALID_RECOVERY_LINK,
+  passwordUpdateFailureMessage,
   RECOVERY_ALREADY_OPEN,
   RECOVERY_STORAGE_UNAVAILABLE,
   recoveryFailureMessage,
@@ -182,6 +188,7 @@ test("page keeps recoverable errors separate from form eligibility and has one e
     page,
     /auth\.(signOut|exchangeCodeForSession|updateUser)/,
   );
+  assert.doesNotMatch(page, /err\.message/);
   assert.match(client, /detectSessionInUrl: false/);
 });
 
@@ -231,4 +238,55 @@ test("recovery cannot exchange without coordination and never displays internal 
   assert.equal(calls.exchanges, 0);
   assert.equal(calls.signOut, 0);
   assert.deepEqual(calls.updates, []);
+});
+
+test("비밀번호 변경이 거절된 이유를 한국어로 안내한다", () => {
+  assert.match(
+    passwordUpdateFailureMessage(
+      new AuthWeakPasswordError("Password should contain", 422, ["characters"]),
+    ),
+    /대소문자, 숫자, 특수문자/,
+  );
+  assert.match(
+    passwordUpdateFailureMessage(
+      new AuthApiError(
+        "New password should be different from the old password.",
+        422,
+        "same_password",
+      ),
+    ),
+    /기존 비밀번호와 같습니다/,
+  );
+  assert.match(
+    passwordUpdateFailureMessage(
+      new AuthApiError("Rate limit", 429, "over_request_rate_limit"),
+    ),
+    /요청이 많습니다/,
+  );
+  assert.match(
+    passwordUpdateFailureMessage(
+      new AuthRetryableFetchError("Failed to fetch", 0),
+    ),
+    /인터넷 연결/,
+  );
+});
+
+test("재설정 안내는 그대로 보여 주고 모르는 영문 오류는 숨긴다", async () => {
+  const { auth, state } = mockAuth();
+  const recovery = await createPasswordRecovery(auth, allowClaim)("code");
+  const failure = (password: string) =>
+    recovery
+      .updatePassword(password)
+      .then(
+        () => assert.fail("변경되면 안 된다"),
+        passwordUpdateFailureMessage,
+      );
+
+  state.updateError = new AuthApiError("Internal", 500, "unexpected_failure");
+  const first = failure("first");
+  assert.match(await failure("second"), /진행 중/);
+  assert.match(await first, /^비밀번호를 변경하지 못했습니다/);
+
+  state.currentUser = null;
+  assert.equal(await failure("third"), INVALID_RECOVERY_LINK);
 });

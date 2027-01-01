@@ -6,6 +6,8 @@ export const RECOVERY_ALREADY_OPEN =
 export const RECOVERY_STORAGE_UNAVAILABLE =
   "중복 요청을 확인할 수 없어 재설정을 시작하지 않았습니다. 사이트 데이터 저장을 허용한 뒤 처음 요청한 브라우저에서 링크를 열어 주세요.";
 
+const UPDATE_IN_PROGRESS = "비밀번호 변경이 진행 중입니다.";
+
 export function recoveryFailureMessage(error: unknown) {
   if (
     error instanceof Error &&
@@ -15,6 +17,32 @@ export function recoveryFailureMessage(error: unknown) {
     return error.message;
   }
   return INVALID_RECOVERY_LINK;
+}
+
+export function passwordUpdateFailureMessage(
+  error: Error & { status?: number; code?: string },
+) {
+  if (
+    error.message === INVALID_RECOVERY_LINK ||
+    error.message === UPDATE_IN_PROGRESS
+  ) {
+    return error.message;
+  }
+  // SDK는 응답을 받지 못한 요청의 status를 0으로 둔다.
+  if (error.status === 0) {
+    return "서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.";
+  }
+
+  switch (error.code) {
+    case "weak_password":
+      return "이 비밀번호는 사용할 수 없습니다. 대소문자, 숫자, 특수문자를 모두 넣어 다른 비밀번호를 입력해 주세요.";
+    case "same_password":
+      return "새 비밀번호가 기존 비밀번호와 같습니다. 다른 비밀번호를 입력해 주세요.";
+    case "over_request_rate_limit":
+      return "요청이 많습니다. 잠시 후 다시 시도해 주세요.";
+    default:
+      return "비밀번호를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  }
 }
 
 type RecoveryAuth = {
@@ -102,7 +130,7 @@ export function createPasswordRecovery(
             throw new Error(INVALID_RECOVERY_LINK);
           }
           if (updating) {
-            throw new Error("비밀번호 변경이 진행 중입니다.");
+            throw new Error(UPDATE_IN_PROGRESS);
           }
           updating = true;
           try {

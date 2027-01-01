@@ -18,6 +18,7 @@ import { claimCallback } from "@/public/auth-claim.mjs";
 import {
   createPasswordRecovery,
   INVALID_RECOVERY_LINK,
+  passwordUpdateFailureMessage,
   recoveryFailureMessage,
   type PasswordRecovery,
 } from "@/lib/password-recovery";
@@ -153,11 +154,7 @@ function ResetPasswordContent() {
         router.push("/");
       }, 3000);
     } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "비밀번호 변경 중 오류가 발생했습니다.",
-      );
+      setError(passwordUpdateFailureMessage(err as Error));
       toast({
         title: "오류",
         description: "비밀번호 변경 중 오류가 발생했습니다.",
